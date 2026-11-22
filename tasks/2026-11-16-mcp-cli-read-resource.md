@@ -337,12 +337,14 @@ run yet; include the agent-chat version that first has `wrap`.
 
 Supersedes the 2026-11-19 "option 1 only" decision above. The goal is now
 future-proofing (pages show up automatically if a server adds them), not a
-visible win today. Still blocked on agent-chat releasing `wrap`.
+visible win today.
 
 Order:
 
-1. **Release `wrap` in agent-chat** (blocks everything below). Record the
-   first agent-chat version that has it.
+1. **Release `wrap` in agent-chat.** DONE: first in agent-chat 0.20.0
+   (verified 2026-11-22: `agent-chat -h` lists `agent-chat wrap`,
+   `agent-chat wrap --version` prints `agent-chat wrap 0.20.0 (484c0c8)`;
+   0.19.1's `-h` has no `wrap`).
 2. **Wrap swe-swe's own 4 servers in native-MCP mode**, under ALL 4 Wrap
    safety rules (probe `agent-chat -h` for "agent-chat wrap" then
    `agent-chat wrap --version`, else write today's plain commands; resolve
