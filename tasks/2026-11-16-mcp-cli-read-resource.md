@@ -332,3 +332,40 @@ visible effect until a page server sits behind the fleet).
 Blocked on: agent-chat releasing `wrap` (on its `mcp-apps` branch, b233268).
 Do the docs page AFTER that release, so it never names a command users can't
 run yet; include the agent-chat version that first has `wrap`.
+
+## Revised direction (2026-11-22): wrap our own 4 + opt-in discovery command
+
+Supersedes the 2026-11-19 "option 1 only" decision above. The goal is now
+future-proofing (pages show up automatically if a server adds them), not a
+visible win today. Still blocked on agent-chat releasing `wrap`.
+
+Order:
+
+1. **Release `wrap` in agent-chat** (blocks everything below). Record the
+   first agent-chat version that has it.
+2. **Wrap swe-swe's own 4 servers in native-MCP mode**, under ALL 4 Wrap
+   safety rules (probe `agent-chat -h` for "agent-chat wrap" then
+   `agent-chat wrap --version`, else write today's plain commands; resolve
+   once; fail open; `SWE_SWE_NO_WRAP=1`). Reverses "wrapping our own 4 ...
+   don't". Note: 3 of the 4 (agent-chat, preview, swe-swe) are ours, so the
+   only server that can grow pages without us knowing is playwright -- the
+   win is mostly there. The risk is one broken `wrap` hiding all 4 at once,
+   chat included, which is exactly what the safety rules cover. About 1 day:
+   entrypoint + host_agent_config wiring for 7 agents, probe, golden-update,
+   e2e with the kill switch on and off.
+3. **New `/swe-swe:mcp-apps` slash command** (not in `/swe-swe:setup`, which
+   covers git/auth/env and is already 154 lines). It:
+   - lists the servers the user added to the agent's config (Claude first;
+     other agents' config formats later);
+   - asks each running server directly whether it has pages (lists its
+     `ui://` resources / tools carrying a UI resource) -- no online search:
+     faster, never stale, works for private servers;
+   - shows which ones have pages and offers to wrap only the ones the user
+     picks, confirming before each config change.
+   This amends the Wrap safety "Scope" line: user-added servers are still
+   never touched automatically, only on explicit per-server consent. About
+   half a day for Claude only. Source in
+   `cmd/swe-swe/slash-commands/swe-swe/` (md + toml) + golden-update.
+
+The docs page (old option 1) folds into step 3's command text plus a short
+docs/ note for wrapping by hand.
