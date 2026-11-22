@@ -156,6 +156,8 @@ test-server:
 	@rm -rf /tmp/swe-swe-server-test
 	@mkdir -p /tmp/swe-swe-server-test
 	@cp -r $(SERVER_TEMPLATE)/* /tmp/swe-swe-server-test/
+	@mkdir -p /tmp/swe-swe-server-test/testdata
+	@cp cmd/swe-swe/templates/host/swe-swe-env.sh /tmp/swe-swe-server-test/testdata/
 	@mkdir -p /tmp/swe-swe-server-test/container-templates/.swe-swe/docs
 	@cp $(CONTAINER_TEMPLATES)/.swe-swe/docs/* /tmp/swe-swe-server-test/container-templates/.swe-swe/docs/
 	@mv /tmp/swe-swe-server-test/go.mod.txt /tmp/swe-swe-server-test/go.mod

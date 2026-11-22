@@ -209,15 +209,15 @@ A second guard blocks the built-in `Artifact` tool for the same class of reason:
 Drop a `.swe-swe/env` file at the root of your workspace to set per-project environment variables. The file is read in two complementary places:
 
 1. **Agent processes** (Codex, Claude, Gemini, Goose, etc.): swe-swe-server's `loadEnvFile` parses the file as `KEY=VALUE` lines and merges entries into the agent process's environment via `execve`. `$VAR` and `${VAR}` references are expanded against the parent server's env.
-2. **Login shells** (the right-side "Terminal" tab Shell session, plus any `bash -l` you spawn manually): `/etc/profile.d/zz-swe-swe-env.sh` sources the same file with `set -a`. This is required because `bash -l` sources `/etc/profile`, which on Debian unconditionally resets `PATH` — without this re-application, any `PATH=...` line in `.swe-swe/env` would be silently clobbered for login shells.
+2. **Login shells** (the right-side "Terminal" tab Shell session, plus any `bash -l` you spawn manually): `/etc/profile.d/zz-swe-swe-env.sh` reads the same file with the same rules and exports each entry. It reads the file as plain data and never runs it as shell code. This is required because `bash -l` sources `/etc/profile`, which on Debian unconditionally resets `PATH` — without this re-application, any `PATH=...` line in `.swe-swe/env` would be silently clobbered for login shells.
 
-**Format rules** (kept narrow so both parsers agree):
+**Format rules** (both readers follow them identically):
 
-- One `KEY=value` per line.
+- One `KEY=value` per line; the value is everything after the first `=`, with surrounding whitespace trimmed.
 - Lines starting with `#` and blank lines are ignored.
-- `$VAR` / `${VAR}` references are expanded.
-- Values containing spaces or shell metacharacters **must be quoted** (`MSG="hello world"`) — the bash sourcing path requires it.
-- No `export` prefix needed; both paths handle export automatically.
+- `$VAR` / `${VAR}` references are expanded (against earlier lines, then the environment).
+- Values are **literal**: do not quote them. `MSG="hello world"` sets `MSG` to `"hello world"` including the quote characters. Spaces, `&`, `;` and backticks are kept as-is and never executed, so `SAS=sv=1&sig=a b` works unquoted.
+- No `export` prefix; every entry is exported automatically.
 
 **Example:**
 
