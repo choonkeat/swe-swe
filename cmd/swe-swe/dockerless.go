@@ -232,8 +232,19 @@ var dockerlessOpenShimNames = []string{"xdg-open", "open", "x-www-browser", "www
 const dockerlessOpenShim = `#!/bin/sh
 URL="${1:-}"
 [ -z "$URL" ] && exit 0
-curl -sf "http://localhost:$SWE_SERVER_PORT/proxy/${SESSION_UUID}/preview/__agent-reverse-proxy-debug__/open?url=$(printf '%s' "$URL" | jq -sRr @uri)&key=$MCP_AUTH_KEY" >/dev/null 2>&1 &
-echo "-> Preview: $URL" >&2
+# Mirror the browser UI: localhost URLs and bare paths load in the Preview
+# pane; any other URL raises the link banner (it cannot render in an iframe).
+case "$URL" in
+    *://localhost|*://localhost[:/?#]*|*://127.0.0.1|*://127.0.0.1[:/?#]*) DEST="Preview" ;;
+    *://*) DEST="Link banner" ;;
+    *) DEST="Preview" ;;
+esac
+if curl -sf --max-time 5 "http://localhost:$SWE_SERVER_PORT/proxy/${SESSION_UUID}/preview/__agent-reverse-proxy-debug__/open?url=$(printf '%s' "$URL" | jq -sRr @uri)&key=$MCP_AUTH_KEY" >/dev/null 2>&1; then
+    echo "-> $DEST: $URL" >&2
+else
+    echo "swe-swe-open: could not reach swe-swe server; open this URL yourself: $URL" >&2
+    exit 1
+fi
 `
 
 // writeDockerlessOpenShim writes swe-swe-open (0755) into binDir and creates

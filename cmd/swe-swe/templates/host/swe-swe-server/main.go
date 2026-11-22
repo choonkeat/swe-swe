@@ -6281,6 +6281,29 @@ func registerVNCPathRoute(mux *http.ServeMux, sess *Session, vncProxy http.Handl
 	mux.Handle(prefix+"/", http.StripPrefix(prefix, remoteBrowserVNCKeepalive(sess, vncProxy)))
 }
 
+// openControlParent decides where an open/xdg-open request from a shell
+// sub-session (the Terminal pane) goes. That sub-session has its own UUID and
+// its own preview DebugHub, but the only page watching that hub is the small
+// single-slot terminal inside the Terminal iframe, so the open was silently
+// lost while the shim still printed "-> Preview: <url>". Sending it to the
+// parent session's proxy lets the page the user is looking at show the link
+// banner (external URL) or switch to Preview (localhost), the same as an
+// open from the agent. Falls back to the sub-session itself when the parent
+// is gone. Caller holds sessionsMu (read).
+func openControlParent(path string, sess *Session) (*Session, bool) {
+	if sess.ParentUUID == "" {
+		return nil, false
+	}
+	if uuid, ok := proxyOpenControlPath(path); !ok || uuid != sess.UUID {
+		return nil, false
+	}
+	parent, ok := sessions[sess.ParentUUID]
+	if !ok || parent.SessionMux == nil {
+		return nil, false
+	}
+	return parent, true
+}
+
 func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
 	// Extract session UUID from /proxy/{uuid}/{preview|agentchat}/...
 	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/proxy/"), "/", 2)
@@ -6292,6 +6315,14 @@ func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
 
 	sessionsMu.RLock()
 	sess, ok := sessions[sessionUUID]
+	if ok {
+		if parent, rerouted := openControlParent(r.URL.Path, sess); rerouted {
+			r = r.Clone(r.Context())
+			r.URL.Path = "/proxy/" + parent.UUID + strings.TrimPrefix(r.URL.Path, "/proxy/"+sess.UUID)
+			r.URL.RawPath = ""
+			sess = parent
+		}
+	}
 	sessionsMu.RUnlock()
 	if !ok || sess.SessionMux == nil {
 		http.NotFound(w, r)
