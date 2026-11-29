@@ -242,7 +242,13 @@ test('default timers (no injection) drive a real attempt without throwing', asyn
     assert.strictEqual(iframe.srcHistory[0], 'https://files.example/');
     assert.strictEqual(overlay, 'connecting');
     // Let the real watchdog fire once -> a cache-busted retry is scheduled.
-    await new Promise((r) => setTimeout(r, 60));
+    // Watchdog (20ms) + backoff (<=20ms) is ~40ms on an idle box, but a busy
+    // `make test` can delay real timers well past that, so poll until the
+    // retry lands (2s ceiling) instead of sleeping a fixed 60ms.
+    const deadline = Date.now() + 2000;
+    while (iframe.srcHistory.length < 2 && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 10));
+    }
     sup.stop();
     assert.ok(iframe.srcHistory.length >= 2, 'watchdog produced a retry');
     assert.match(iframe.srcHistory[1], /_r=\d+/);
