@@ -58,8 +58,8 @@ func claudeContentBashCommand(c claudeContent) string {
 }
 
 // claudeProjectsRoot is where Claude Code persists session jsonl files. The
-// directory under projectsRoot is the cwd path with slashes replaced by
-// dashes.
+// directory under projectsRoot is the cwd path with every character outside
+// [a-zA-Z0-9] replaced by a dash.
 func claudeProjectsRoot() string {
 	if v := os.Getenv("CLAUDE_HOME"); v != "" {
 		return filepath.Join(v, "projects")
@@ -68,9 +68,9 @@ func claudeProjectsRoot() string {
 	return filepath.Join(home, ".claude", "projects")
 }
 
-// findClaudeSession locates the source .jsonl for the given session id by
+// FindClaudeSession locates the source .jsonl for the given session id by
 // scanning every project subdirectory under claudeProjectsRoot.
-func findClaudeSession(sessionID string) (string, error) {
+func FindClaudeSession(sessionID string) (string, error) {
 	root := claudeProjectsRoot()
 	entries, err := os.ReadDir(root)
 	if err != nil {
@@ -89,7 +89,7 @@ func findClaudeSession(sessionID string) (string, error) {
 }
 
 func forkClaude(opts Opts) (*Result, error) {
-	src, err := findClaudeSession(opts.SourceSessionID)
+	src, err := FindClaudeSession(opts.SourceSessionID)
 	if err != nil {
 		return nil, err
 	}

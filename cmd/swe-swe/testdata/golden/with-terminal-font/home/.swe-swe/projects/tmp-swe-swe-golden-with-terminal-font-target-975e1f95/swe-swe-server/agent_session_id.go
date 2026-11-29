@@ -139,20 +139,34 @@ func injectAgentSessionID(assistant string, argv []string) ([]string, string) {
 	return argv, ""
 }
 
+// encodeClaudeProjectDir encodes a workdir the way Claude Code names its
+// ~/.claude/projects/<dir> rollout folder: every character outside [a-zA-Z0-9]
+// becomes a dash (e.g. /repos/example.com-a_b/workspace ->
+// -repos-example-com-a-b-workspace). Claude does this with a JS regex, so a
+// character outside the BMP (two UTF-16 code units) becomes two dashes.
+//
+// Claude also truncates names over 200 chars and appends a hash, which is not
+// reproduced here: when the session id is known, look the rollout up by id
+// (agentSessionFilePath) rather than trusting this name.
+func encodeClaudeProjectDir(workDir string) string {
+	var b strings.Builder
+	for _, r := range workDir {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9':
+			b.WriteRune(r)
+		case r > 0xFFFF:
+			b.WriteString("--")
+		default:
+			b.WriteByte('-')
+		}
+	}
+	return b.String()
+}
+
 // agentSessionDir returns the filesystem directory where the agent writes its
 // session-state file for `workDir`, or "" if we don't have a watcher path for
 // the agent. The returned directory may not yet exist (e.g. codex creates a
 // date-stamped subdir on first run).
-// encodeClaudeProjectDir encodes a workdir the way Claude Code names its
-// ~/.claude/projects/<dir> rollout folder: every path separator AND dot is
-// replaced with a dash (e.g. /repos/github.com-x/workspace ->
-// -repos-github-com-x-workspace). Replacing only "/" left dots intact, so any
-// workdir containing "." (notably github.com-... repo paths) never matched the
-// real folder and fork/resume could not locate the rollout.
-func encodeClaudeProjectDir(workDir string) string {
-	return strings.NewReplacer("/", "-", ".", "-").Replace(workDir)
-}
-
 func agentSessionDir(assistant, workDir string) string {
 	home, err := os.UserHomeDir()
 	if err != nil {

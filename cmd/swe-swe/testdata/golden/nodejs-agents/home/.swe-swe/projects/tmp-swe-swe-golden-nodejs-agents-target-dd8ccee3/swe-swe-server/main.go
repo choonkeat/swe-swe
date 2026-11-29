@@ -9291,12 +9291,15 @@ func agentSessionFilePath(assistant, workDir, agentSessionID string) (string, er
 		if workDir == "" {
 			return "", fmt.Errorf("empty workdir")
 		}
-		encoded := encodeClaudeProjectDir(workDir)
-		home, err := os.UserHomeDir()
-		if err != nil {
-			return "", err
+		// Prefer the workdir's own folder; otherwise search every project
+		// folder by id, since the name can't always be derived from workDir.
+		if dir := agentSessionDir("claude", workDir); dir != "" {
+			direct := filepath.Join(dir, agentSessionID+".jsonl")
+			if _, err := os.Stat(direct); err == nil {
+				return direct, nil
+			}
 		}
-		return filepath.Join(home, ".claude", "projects", encoded, agentSessionID+".jsonl"), nil
+		return forkconvo.FindClaudeSession(agentSessionID)
 	case "codex":
 		// codex stores rollouts under ~/.codex/sessions/YYYY/MM/DD/rollout-...-<id>.jsonl.
 		// We don't know the timestamp; walk the tree under the YYYY root and
@@ -9375,7 +9378,7 @@ func sessionTailBusy(assistant, workDir, agentSessionID string) *bool {
 // findLatestClaudeSessionInWorkDir returns the session id (filename minus
 // .jsonl) of the most recently modified Claude .jsonl in the project
 // directory that corresponds to workDir. Claude stores sessions under
-// ~/.claude/projects/<workDir-with-slashes-replaced-by-dashes>/.
+// ~/.claude/projects/<encoded workDir>/ (see encodeClaudeProjectDir).
 //
 // The mtime heuristic is fine for the MVP because we only have one active
 // claude per workdir during the e2e flow. The Session struct should grow
