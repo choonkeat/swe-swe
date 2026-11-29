@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -186,5 +188,70 @@ func TestAgentSessionDir_ReplacesDotsInWorkdir(t *testing.T) {
 	want := tmp + "/projects/-repos-github-com-choonkeat-x-workspace"
 	if got != want {
 		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+// Claude Code names the project folder by replacing every character outside
+// [a-zA-Z0-9] with "-", one dash per UTF-16 code unit (it is a JS regex).
+func TestEncodeClaudeProjectDir(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"/repos/example_owner/workspace", "-repos-example-owner-workspace"},
+		{"/repos/a b+c@d~e/workspace", "-repos-a-b-c-d-e-workspace"},
+		{"/repos/caf\u00e9/x", "-repos-caf--x"},
+		{"/repos/\U0001F600/x", "-repos----x"},
+		{"/repos/Abc-123", "-repos-Abc-123"},
+	} {
+		if got := encodeClaudeProjectDir(tc.in); got != tc.want {
+			t.Errorf("encodeClaudeProjectDir(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+// The fork ACTIVE-tail guard must find the rollout by id even when the folder
+// name cannot be derived from the workdir (e.g. Claude truncates and hashes
+// names over 200 chars).
+func TestAgentSessionFilePath_ClaudeFindsByID(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_HOME", "")
+	const id = "11111111-2222-3333-4444-555555555555"
+	workDir := "/repos/" + strings.Repeat("x", 300)
+	dir := filepath.Join(home, ".claude", "projects", encodeClaudeProjectDir(workDir)[:200]+"-abc123")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	want := filepath.Join(dir, id+".jsonl")
+	if err := os.WriteFile(want, []byte("{}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	got, err := agentSessionFilePath("claude", workDir, id)
+	if err != nil || got != want {
+		t.Errorf("got %q, %v; want %q", got, err, want)
+	}
+	if _, err := agentSessionFilePath("claude", workDir, "66666666-2222-3333-4444-555555555555"); err == nil {
+		t.Error("expected an error for an unknown session id")
+	}
+}
+
+// A copy of the same id in another project must not win over the workdir's own.
+func TestAgentSessionFilePath_ClaudePrefersWorkDir(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("CLAUDE_HOME", "")
+	const id = "11111111-2222-3333-4444-555555555555"
+	var want string
+	for _, name := range []string{"-aaa-other", "-repos-example-owner-workspace"} {
+		dir := filepath.Join(home, ".claude", "projects", name)
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		want = filepath.Join(dir, id+".jsonl")
+		if err := os.WriteFile(want, []byte("{}\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := agentSessionFilePath("claude", "/repos/example_owner/workspace", id)
+	if err != nil || got != want {
+		t.Errorf("got %q, %v; want %q", got, err, want)
 	}
 }
