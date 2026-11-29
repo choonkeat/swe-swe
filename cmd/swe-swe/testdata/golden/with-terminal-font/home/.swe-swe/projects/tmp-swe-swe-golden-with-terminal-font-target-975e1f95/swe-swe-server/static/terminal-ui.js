@@ -2299,6 +2299,10 @@ class TerminalUI extends HTMLElement {
                                     // back to us and lands in the Files pane instead. Absent
                                     // when filesProxyPort hasn't arrived -- agent-chat then
                                     // keeps its previous parent-relative link behaviour.
+                                    // terminal_link tells agent-chat we answer
+                                    // agent-chat-open-terminal, so it may offer its
+                                    // "Agent stuck?" link. Older agent-chats ignore it.
+                                    u.searchParams.set('terminal_link', '1');
                                     const filesBase = this._filesBaseUrl();
                                     if (filesBase) {
                                         u.searchParams.set('files_url', filesBase + '/');
@@ -5531,6 +5535,17 @@ class TerminalUI extends HTMLElement {
                 this.switchMobileNav('preview');
                 this.activeTab = 'preview';
                 this.setPreviewURL(e.data.url);
+            }
+            // When user clicks "Agent stuck?" in Agent Chat, show them the
+            // Agent Terminal. Reveal only: typing here could answer a prompt.
+            if (e.data && e.data.type === 'agent-chat-open-terminal') {
+                const slot = this._slotForPane('agent-terminal');
+                if (slot) {
+                    this.setActiveInSlot(slot, 'agent-terminal', { persist: false });
+                } else {
+                    this.autoAddPaneToHome('agent-terminal', { activate: true });
+                }
+                this.switchMobileNav('agent-terminal');
             }
             // When user clicks a workspace-file link in Agent Chat, load it in
             // the Files pane instead of a new browser tab. Mirrors the Preview
