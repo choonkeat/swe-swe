@@ -446,6 +446,10 @@ func startBrowserProcs(id string, display, cdpPort, cdpInternalPort, vncPort, vn
 	b := &browserProcs{}
 	displayStr := fmt.Sprintf(":%d", display)
 
+	// Let Chromium trust the SSL certificates configured for this
+	// environment; see browser_nss_trust.go.
+	syncChromiumTrust()
+
 	// 1. Xvfb on a unique display, Unix socket only (no TCP).
 	xvfbCmd := exec.Command("Xvfb", displayStr, "-screen", "0", "1024x768x24", "-nolisten", "tcp")
 	// Own process group: see killBrowserProc.

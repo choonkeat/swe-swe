@@ -47,7 +47,10 @@ function setButtonLoading(button, loading) {
 // can scrub or commit it either. So when there IS an uncommitted log, offer the
 // choice; when there isn't, stay out of the way with the plain confirm.
 function endSession(uuid, button) {
+    // The chat-log check is a round trip too; show the click landed.
+    setButtonLoading(button, true);
     fetchChatLogStatus(uuid).then(function(info) {
+        setButtonLoading(button, false);
         if (info && info.enabled && info.exists && !info.committed) {
             openEndSessionDialog(uuid, button, info);
             return;
@@ -123,6 +126,9 @@ function doEndSessionFromCard(uuid, button, chatlog) {
         onError: function(msg) {
             setButtonLoading(button, false);
             alert(msg);
+        },
+        onCancel: function() {
+            setButtonLoading(button, false);
         }
     });
 }

@@ -99,9 +99,13 @@ mcp__swe-swe-playwright__browser_snapshot()
 | `browser_tabs` | List/create/close tabs |
 | `browser_close` | Close the browser page |
 
-## Enterprise SSL Certificates
+## SSL Certificates
 
-Chromium in the swe-swe container uses certificates from the system CA store, which are installed at container startup by the entrypoint script.
+SSL certificates configured for the environment are trusted by the Agent View
+browser too. Chromium on Linux does NOT read certificates added to the system
+CA store (`update-ca-certificates`); it only trusts extra certificates that are
+in its own NSS database (`$HOME/.pki/nssdb`). swe-swe-server copies them across
+automatically.
 
 ### How It Works
 
@@ -110,9 +114,18 @@ Chromium in the swe-swe container uses certificates from the system CA store, wh
    - `SSL_CERT_FILE`
    - `NODE_EXTRA_CA_CERTS_BUNDLE`
 
-2. Certificates are copied to `$HOME/.swe-swe/projects/{path}/certs/`
+2. Certificates are copied to `$HOME/.swe-swe/projects/{path}/certs/` and the
+   Dockerfile installs them into the system CA store
+   (`/usr/local/share/ca-certificates/`) for curl, git, go and node.
 
-3. At container startup, the entrypoint script installs certs to the system CA store
+3. Before each Agent View Chromium starts, swe-swe-server imports every root
+   in `/usr/local/share/ca-certificates/` plus any file named by those three
+   env vars into Chromium's NSS database with `certutil` (`libnss3-tools`,
+   installed in the image). Files holding more than 20 certificates (a full
+   public bundle) are skipped. This also covers dockerless hosts that followed
+   [dockerless-mac-vm.md](dockerless-mac-vm.md) section 3a; install
+   `libnss3-tools` there. Without `certutil` the server logs a warning and the
+   browser starts anyway.
 
 ## Troubleshooting
 

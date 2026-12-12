@@ -281,6 +281,7 @@
     }
 
     function resetDialog() {
+        clearStartBusy();
         modeSelect.value = '';
         dialogState.mode = '';
         dialogState.pendingPrefill = null;
@@ -712,6 +713,7 @@
 
     // Start stays greyed while "+ New" holds a name that can't be used.
     function applyBranchBlockToStart() {
+        if (startPending) return; // a create is in flight; keep "Starting..."
         var checking = !!dialogState.nameCheck && dialogState.nameCheck.state === 'checking';
         [startTerminalBtn, startChatBtn].forEach(function(b) {
             if (!b.dataset.label) b.dataset.label = b.textContent;
@@ -723,6 +725,35 @@
             startTerminalBtn.disabled = false; startChatBtn.disabled = false;
         }
     }
+
+    // Start was clicked and the create POST is in flight: the server can take
+    // seconds to set the session up before it redirects, and an unchanged
+    // button reads as "my tap did not register" -- so a second tap made a
+    // second session. Show it working and lock both Start buttons.
+    var startPending = false;
+    function setStartBusy(sessionMode) {
+        startPending = true;
+        [startTerminalBtn, startChatBtn].forEach(function(b) {
+            if (!b.dataset.label) b.dataset.label = b.textContent;
+            b.disabled = true;
+            b.setAttribute('aria-busy', 'true');
+        });
+        (sessionMode === 'chat' ? startChatBtn : startTerminalBtn).textContent = 'Starting...';
+    }
+    function clearStartBusy() {
+        startPending = false;
+        [startTerminalBtn, startChatBtn].forEach(function(b) {
+            b.removeAttribute('aria-busy');
+            if (b.dataset.label) b.textContent = b.dataset.label;
+        });
+    }
+    // Back from the session page restores this page from the back/forward
+    // cache with the buttons still locked; unlock them.
+    window.addEventListener('pageshow', function(e) {
+        if (!e.persisted || !startPending) return;
+        clearStartBusy();
+        applyBranchBlockToStart();
+    });
 
     // Read "+ New branch" (or, without cards, the plain branch box).
     function onBranchTyped() {
@@ -1418,7 +1449,19 @@
     }
 
     // Prepare repo and show post-prepare fields
+    // One prepare at a time: a clone can take a while, and a second Next /
+    // Clone click (or Enter in the box) used to start a second clone of the
+    // same repo alongside the first.
+    var preparePending = false;
+    function setPrepareButtonsDisabled(disabled) {
+        [cloneNextBtn, createNextBtn, cloneCredSubmit].forEach(function(b) {
+            if (b) b.disabled = disabled;
+        });
+    }
     function prepareRepo(body) {
+        if (preparePending) return;
+        preparePending = true;
+        setPrepareButtonsDisabled(true);
         showLoading('Preparing repository...');
         modeSelect.disabled = true;
         if (whereCombo) whereCombo.setAttribute('disabled', '');
@@ -1517,6 +1560,8 @@
             showError(err.message || 'Failed to prepare repository');
         })
         .finally(function() {
+            preparePending = false;
+            setPrepareButtonsDisabled(false);
             modeSelect.disabled = false;
             if (whereCombo) whereCombo.removeAttribute('disabled');
         });
@@ -1764,6 +1809,7 @@
     // longer materializes a session (no-ghost-session invariant), so the
     // staged intent is what grants permission to create.
     function startSession(sessionMode) {
+        if (startPending) return;
         // Read the branch box once more, so text typed and followed straight
         // by Start is what gets sent.
         onBranchTyped();
@@ -1854,6 +1900,7 @@
             form.appendChild(onceInput);
         }
         document.body.appendChild(form);
+        setStartBusy(sessionMode);
         form.submit();
     }
 
