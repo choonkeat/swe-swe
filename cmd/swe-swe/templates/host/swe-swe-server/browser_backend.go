@@ -162,7 +162,9 @@ func startSessionAgentView(sess *Session) (status string, err error) {
 
 // stopSessionAgentView tears down whichever backend a session used.
 func stopSessionAgentView(sess *Session) {
-	if sess.RemoteBrowserID != "" {
+	// The proxy/tunnel check too: a lost remote allocation clears
+	// RemoteBrowserID but leaves the local CDP proxy holding sess.CDPPort.
+	if sess.RemoteBrowserID != "" || sess.RemoteCDPProxyServer != nil || sess.AgentViewTunnel != nil {
 		stopRemoteAgentView(sess)
 		return
 	}
