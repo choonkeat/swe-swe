@@ -61,6 +61,23 @@ export function resetAttempts(state) {
 }
 
 /**
+ * How long a WebSocket may sit in CONNECTING before we give up on it.
+ * Starts at 10s and doubles per failed attempt, capped at 60s. A fixed
+ * short limit (it used to be 5s) never succeeds on a high-latency link
+ * such as plane wifi: the TLS handshake plus the upgrade round trip
+ * through the tunnel can take longer than that every single time, so
+ * the page retried forever and never connected.
+ * @param {{attempts: number}} state - Current reconnection state
+ * @returns {number} Timeout in milliseconds
+ */
+export const CONNECT_TIMEOUT_BASE = 10000;
+export const CONNECT_TIMEOUT_MAX = 60000;
+export function getConnectTimeout(state) {
+    const attempts = state?.attempts ?? 0;
+    return Math.min(CONNECT_TIMEOUT_BASE * Math.pow(2, attempts), CONNECT_TIMEOUT_MAX);
+}
+
+/**
  * Format delay for countdown display.
  * @param {number} delayMs - Delay in milliseconds
  * @returns {number} Delay in whole seconds (rounded up)

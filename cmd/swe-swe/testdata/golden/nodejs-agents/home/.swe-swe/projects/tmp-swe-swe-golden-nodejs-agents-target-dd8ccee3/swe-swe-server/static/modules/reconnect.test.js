@@ -13,6 +13,7 @@ import {
     nextAttempt,
     resetAttempts,
     formatCountdown,
+    getConnectTimeout,
     probeUntilReady
 } from './reconnect.js';
 
@@ -393,4 +394,23 @@ test('probeUntilReady rejects on AbortSignal (mid-probe)', async () => {
     } finally {
         globalThis.fetch = originalFetch;
     }
+});
+
+// getConnectTimeout tests
+test('getConnectTimeout starts at 10s, well above a slow-link handshake', () => {
+    assert.strictEqual(getConnectTimeout(createReconnectState()), 10000);
+});
+
+test('getConnectTimeout doubles per failed attempt and caps at 60s', () => {
+    let state = createReconnectState();
+    const seen = [];
+    for (let i = 0; i < 5; i++) {
+        seen.push(getConnectTimeout(state));
+        state = nextAttempt(state);
+    }
+    assert.deepStrictEqual(seen, [10000, 20000, 40000, 60000, 60000]);
+});
+
+test('getConnectTimeout tolerates missing state', () => {
+    assert.strictEqual(getConnectTimeout(undefined), 10000);
 });
