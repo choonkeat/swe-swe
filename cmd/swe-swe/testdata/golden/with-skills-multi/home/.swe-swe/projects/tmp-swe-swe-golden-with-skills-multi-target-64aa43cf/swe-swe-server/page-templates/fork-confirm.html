@@ -93,6 +93,7 @@
             background: var(--accent, #7c3aed); color: #fff;
         }
         .btn-fork:hover { filter: brightness(1.1); }
+        .btn:disabled, .btn-link:disabled { opacity: 0.6; cursor: default; }
         .error {
             background: rgba(220, 38, 38, 0.12);
             border: 1px solid rgba(220, 38, 38, 0.4);
@@ -156,6 +157,39 @@
             {{end}}
         </div>
     </div>
+    <script>
+        // Every button here creates a session, and the server takes seconds
+        // before it redirects. Show the tap landed and refuse a second submit,
+        // which used to fork twice.
+        (function () {
+            var forms = document.querySelectorAll('form[action^="/api/fork/"]');
+            Array.prototype.forEach.call(forms, function (form) {
+                form.addEventListener('submit', function (e) {
+                    if (form.dataset.submitting) { e.preventDefault(); return; }
+                    form.dataset.submitting = '1';
+                    var btn = form.querySelector('button[type="submit"]');
+                    if (!btn) return;
+                    btn.dataset.label = btn.textContent;
+                    btn.textContent = btn.classList.contains('btn-fork') ? 'Forking...' : 'Starting...';
+                    btn.setAttribute('aria-busy', 'true');
+                    // Disable after this tick so the submit itself goes ahead.
+                    setTimeout(function () { btn.disabled = true; }, 0);
+                });
+            });
+            // Back to this page from the back/forward cache: unlock.
+            window.addEventListener('pageshow', function (e) {
+                if (!e.persisted) return;
+                Array.prototype.forEach.call(forms, function (form) {
+                    delete form.dataset.submitting;
+                    var btn = form.querySelector('button[type="submit"]');
+                    if (!btn || !btn.dataset.label) return;
+                    btn.textContent = btn.dataset.label;
+                    btn.removeAttribute('aria-busy');
+                    btn.disabled = false;
+                });
+            });
+        })();
+    </script>
     {{if not .Error}}
     <script>
         // Repo env vars a fork inherits. The blob is held in this browser's

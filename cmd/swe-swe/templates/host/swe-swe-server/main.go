@@ -9978,11 +9978,26 @@ func handleBrowserStartAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Serialize starts: with dead-browser recovery below, two concurrent
+	// calls could otherwise both tear down and both start a browser.
+	browserStartMu.Lock()
+	defer browserStartMu.Unlock()
+
 	if sess.BrowserStarted {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(`{"status":"already_started"}`))
-		return
+		if agentViewHealthy(sess) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusOK)
+			w.Write([]byte(`{"status":"already_started"}`))
+			return
+		}
+		// The browser died after it started (Chromium crash, OOM kill, a
+		// reaped remote allocation): its Wait goroutine only logs, so the
+		// flag stayed true and every retry used to get "already_started"
+		// for a browser that 502s -- stranding the agent until a new
+		// session. Tear the leftovers down and start a fresh one.
+		log.Printf("Agent View for session %s marked started but CDP on port %d does not answer -- restarting it", sessionUUID, sess.CDPPort)
+		stopSessionAgentView(sess)
+		sess.BrowserStarted = false
 	}
 
 	status, err := startSessionAgentView(sess)
@@ -10065,6 +10080,30 @@ func handleVNCReadyAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	w.Write([]byte(`{"ready":true}`))
+}
+
+// browserStartMu serializes handleBrowserStartAPI's start/restart path.
+var browserStartMu sync.Mutex
+
+// agentViewHealthClient probes a session's CDP endpoint. Shared client --
+// never construct per-request http.Transport instances (see CLAUDE.md).
+var agentViewHealthClient = &http.Client{Timeout: 2 * time.Second}
+
+// agentViewHealthy reports whether a started Agent View browser still
+// answers CDP on sess.CDPPort. Both backends serve CDP there: the local
+// forwarder in front of Chromium, or the remote-mode reverse proxy. A
+// variable so tests can stub it.
+var agentViewHealthy = func(sess *Session) bool {
+	if sess.CDPPort == 0 {
+		return true // nothing to probe; keep the old behaviour
+	}
+	resp, err := agentViewHealthClient.Get(fmt.Sprintf("http://127.0.0.1:%d/json/version", sess.CDPPort))
+	if err != nil {
+		return false
+	}
+	io.Copy(io.Discard, resp.Body)
+	resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
 }
 
 // vncReadyClient probes websockify's HTTP side for handleVNCReadyAPI. Shared

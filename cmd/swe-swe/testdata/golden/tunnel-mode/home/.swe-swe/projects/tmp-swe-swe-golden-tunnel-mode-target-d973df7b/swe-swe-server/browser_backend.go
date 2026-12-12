@@ -162,7 +162,9 @@ func startSessionAgentView(sess *Session) (status string, err error) {
 
 // stopSessionAgentView tears down whichever backend a session used.
 func stopSessionAgentView(sess *Session) {
-	if sess.RemoteBrowserID != "" {
+	// The proxy/tunnel check too: a lost remote allocation clears
+	// RemoteBrowserID but leaves the local CDP proxy holding sess.CDPPort.
+	if sess.RemoteBrowserID != "" || sess.RemoteCDPProxyServer != nil || sess.AgentViewTunnel != nil {
 		stopRemoteAgentView(sess)
 		return
 	}
@@ -443,6 +445,10 @@ func (b *browserProcs) startSupervisedProc(name, id string, newCmd func() *exec.
 func startBrowserProcs(id string, display, cdpPort, cdpInternalPort, vncPort, vncInternalPort int, hostResolverRules string) (*browserProcs, error) {
 	b := &browserProcs{}
 	displayStr := fmt.Sprintf(":%d", display)
+
+	// Let Chromium trust the SSL certificates configured for this
+	// environment; see browser_nss_trust.go.
+	syncChromiumTrust()
 
 	// 1. Xvfb on a unique display, Unix socket only (no TCP).
 	xvfbCmd := exec.Command("Xvfb", displayStr, "-screen", "0", "1024x768x24", "-nolisten", "tcp")

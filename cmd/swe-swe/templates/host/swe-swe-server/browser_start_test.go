@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os/exec"
@@ -108,6 +109,9 @@ func TestHandleBrowserStartAPI(t *testing.T) {
 			BrowserStarted: true,
 		}
 		sessionsMu.Unlock()
+		origHealthy := agentViewHealthy
+		agentViewHealthy = func(*Session) bool { return true }
+		defer func() { agentViewHealthy = origHealthy }()
 
 		req := httptest.NewRequest(http.MethodPost, "/api/session/"+testUUID+"/browser/start?key="+testAPIKey, nil)
 		w := httptest.NewRecorder()
@@ -123,4 +127,62 @@ func TestHandleBrowserStartAPI(t *testing.T) {
 			t.Errorf("expected status=already_started, got %q", resp["status"])
 		}
 	})
+
+	t.Run("started but dead browser is restarted, not already_started", func(t *testing.T) {
+		// Regression: Chromium crashed after start, the flag stayed true, and
+		// every retry got already_started for a browser that 502s. The start
+		// API must notice and start a fresh one.
+		sess := &Session{
+			UUID:           testUUID,
+			PreviewPort:    3000,
+			VNCPort:        7000,
+			BrowserStarted: true,
+		}
+		sessionsMu.Lock()
+		sessions[testUUID] = sess
+		sessionsMu.Unlock()
+
+		origHealthy, origLook, origBackend := agentViewHealthy, lookPath, agentViewBackend
+		agentViewHealthy = func(*Session) bool { return false }
+		// The restart then hits a host without the display stack, which
+		// reports "unavailable" -- proof it attempted a fresh start.
+		lookPath = func(string) (string, error) { return "", exec.ErrNotFound }
+		agentViewBackend = "local"
+		defer func() { agentViewHealthy, lookPath, agentViewBackend = origHealthy, origLook, origBackend }()
+
+		req := httptest.NewRequest(http.MethodPost, "/api/session/"+testUUID+"/browser/start?key="+testAPIKey, nil)
+		w := httptest.NewRecorder()
+		handleBrowserStartAPI(w, req)
+		var resp map[string]string
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("failed to parse response %q: %v", w.Body.String(), err)
+		}
+		if resp["status"] == "already_started" {
+			t.Fatal("dead browser reported already_started; expected a restart attempt")
+		}
+		if resp["status"] != "unavailable" {
+			t.Errorf("expected status=unavailable from the restart attempt, got %q", resp["status"])
+		}
+		if sess.BrowserStarted {
+			t.Error("expected BrowserStarted cleared after tearing down the dead browser")
+		}
+	})
+}
+
+func TestAgentViewHealthyProbesCDP(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/json/version" {
+			w.Write([]byte(`{"Browser":"Chrome"}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	if !agentViewHealthy(&Session{CDPPort: port}) {
+		t.Error("expected a live CDP endpoint to be healthy")
+	}
+	srv.Close()
+	if agentViewHealthy(&Session{CDPPort: port}) {
+		t.Error("expected a dead CDP endpoint to be unhealthy")
+	}
 }

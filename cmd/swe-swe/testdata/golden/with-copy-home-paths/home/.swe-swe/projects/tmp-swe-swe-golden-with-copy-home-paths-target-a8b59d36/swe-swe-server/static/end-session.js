@@ -21,6 +21,8 @@
  * @param {function} opts.onSuccess - Called once the end request was accepted
  * @param {function} [opts.onError] - Called on error (defaults to alert)
  * @param {function} [opts.onStart] - Called once the API request is in flight
+ * @param {function} [opts.onCancel] - Called when the user backs out of the
+ *   public-port confirmation, so callers can drop their busy state
  * @param {string} [opts.chatlog] - Chat-log disposition: 'discard' deletes the
  *   log before teardown; 'commit' hands the whole job (scrub, commit, end) to
  *   the agent and leaves the session running; omitted leaves the log alone.
@@ -37,7 +39,7 @@ function checkPublicPortAndEndSession(opts) {
     }
 
     if (onStart) { onStart(); }
-    doEndSession(uuid, null, onSuccess, onError, opts.chatlog);
+    doEndSession(uuid, null, onSuccess, onError, opts.chatlog, opts.onCancel);
 }
 
 /**
@@ -59,8 +61,10 @@ function fetchChatLogStatus(uuid) {
  * @param {function} onSuccess
  * @param {function} onError
  * @param {string} [chatlog] - Chat-log disposition, forwarded as a query param
+ * @param {function} [onCancel] - Called when the user backs out of the port prompt
  */
-function doEndSession(uuid, confirmedPort, onSuccess, onError, chatlog) {
+function doEndSession(uuid, confirmedPort, onSuccess, onError, chatlog, onCancel) {
+    var cancelled = onCancel || function() {};
     var headers = {};
     if (confirmedPort) {
         headers['X-Confirm-Public-Port'] = String(confirmedPort);
@@ -93,15 +97,17 @@ function doEndSession(uuid, confirmedPort, onSuccess, onError, chatlog) {
 
                     var input = prompt(message);
                     if (input === null) {
-                        return; // User cancelled
+                        cancelled(); // User cancelled
+                        return;
                     }
                     if (input.trim() !== String(port)) {
                         alert('Port number did not match. Session was NOT ended.');
+                        cancelled();
                         return;
                     }
 
                     // Retry with confirmation header
-                    doEndSession(uuid, port, onSuccess, onError, chatlog);
+                    doEndSession(uuid, port, onSuccess, onError, chatlog, onCancel);
                 });
                 return;
             }

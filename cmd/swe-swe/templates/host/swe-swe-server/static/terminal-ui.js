@@ -2407,6 +2407,10 @@ class TerminalUI extends HTMLElement {
                     this._loadPaneIfNeeded('files');
                 }
                 // YOLO mode state
+                if (this._yoloPending && (msg.yoloMode || false) !== this.yoloMode) {
+                    this._yoloPending = false;
+                    clearTimeout(this._yoloPendingTimer);
+                }
                 this.yoloMode = msg.yoloMode || false;
                 this.yoloSupported = msg.yoloSupported || false;
                 this.updateStatusInfo();
@@ -2622,7 +2626,7 @@ class TerminalUI extends HTMLElement {
             if (this.yoloSupported) {
                 // Show toggle with mode label inside: "NAME [* normal]" or "NAME [yolo *]"
                 const toggleClass = this.yoloMode ? 'active' : '';
-                const modeLabel = this.yoloMode ? 'yolo' : 'normal';
+                const modeLabel = this._yoloPending ? 'restarting...' : (this.yoloMode ? 'yolo' : 'normal');
                 badge.innerHTML = `${name} <span class="badge-toggle ${toggleClass}">${modeLabel}</span>`;
                 badge.style.cursor = 'pointer';
                 badge.classList.toggle('yolo', this.yoloMode);
@@ -2763,10 +2767,25 @@ class TerminalUI extends HTMLElement {
             return;
         }
 
+        // A toggle is already in flight: a second one used to flip the mode
+        // straight back while the agent was still restarting.
+        if (this._yoloPending) {
+            return;
+        }
+
         const action = this.yoloMode ? 'Disable' : 'Enable';
         if (confirm(`${action} YOLO mode? The agent will restart.`)) {
             if (this.ws && this.ws.readyState === WebSocket.OPEN) {
                 this.ws.send(JSON.stringify({ type: 'toggle_yolo' }));
+                // Show "restarting..." until a status message reports the new
+                // mode; the timeout is a backstop for a toggle that never lands.
+                this._yoloPending = true;
+                clearTimeout(this._yoloPendingTimer);
+                this._yoloPendingTimer = setTimeout(() => {
+                    this._yoloPending = false;
+                    this.updateStatusInfo();
+                }, 30000);
+                this.updateStatusInfo();
             }
         }
     }
@@ -2988,13 +3007,36 @@ class TerminalUI extends HTMLElement {
         // session running while the agent scrubs and commits, and the homepage
         // card already tells that story (a "(Ending)" suffix on Join plus the
         // committing tooltip), so there is nothing left for an alert to say.
-        const endWith = (chatlog) => {
-            this.closeSettingsPanel();
+        //
+        // The panel stays open with the clicked button reading "Ending..."
+        // until the server answers: closing it first left an unchanged
+        // terminal on screen, which read as "End did nothing" when the
+        // server was slow.
+        const endBtns = [endYes, endCancel].concat(endDispositionBtns).filter(Boolean);
+        let endPending = false;
+        const setEndBusy = (clicked, busy) => {
+            endPending = busy;
+            endBtns.forEach((b) => { b.disabled = busy; });
+            if (!clicked) { return; }
+            const title = clicked.querySelector('.settings-panel__end-option-title') || clicked;
+            if (busy) {
+                title.dataset.label = title.textContent;
+                title.textContent = 'Ending...';
+                clicked.setAttribute('aria-busy', 'true');
+            } else {
+                if (title.dataset.label) { title.textContent = title.dataset.label; }
+                clicked.removeAttribute('aria-busy');
+            }
+        };
+        const endWith = (chatlog, clicked) => {
+            if (endPending) { return; }
             const uuid = this.sessionUUID;
             if (!uuid) {
+                this.closeSettingsPanel();
                 window.location.href = '/';
                 return;
             }
+            setEndBusy(clicked, true);
             // The server latches the session as ending and answers 202 straight
             // away, so this lands on the homepage immediately instead of sitting
             // on a dead terminal for the teardown.
@@ -3004,6 +3046,13 @@ class TerminalUI extends HTMLElement {
                 publicPort: this.publicPort,
                 onSuccess: function() {
                     window.location.href = '/';
+                },
+                onError: function(msg) {
+                    setEndBusy(clicked, false);
+                    alert(msg);
+                },
+                onCancel: function() {
+                    setEndBusy(clicked, false);
                 }
             });
         };
@@ -3073,10 +3122,10 @@ class TerminalUI extends HTMLElement {
             });
         }
         if (endYes) {
-            endYes.addEventListener('click', () => endWith(''));
+            endYes.addEventListener('click', () => endWith('', endYes));
         }
         endDispositionBtns.forEach((btn) => {
-            btn.addEventListener('click', () => endWith(btn.dataset.chatlog || ''));
+            btn.addEventListener('click', () => endWith(btn.dataset.chatlog || '', btn));
         });
 
         // Credentials Save button (Git HTTPS only)

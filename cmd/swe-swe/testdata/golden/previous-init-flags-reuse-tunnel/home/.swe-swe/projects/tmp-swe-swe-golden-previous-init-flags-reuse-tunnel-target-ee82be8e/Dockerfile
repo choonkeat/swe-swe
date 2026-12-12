@@ -136,6 +136,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     x11vnc \
     novnc \
     websockify \
+    libnss3-tools \
     fonts-noto-color-emoji \
     fonts-noto-cjk \
     && apt-mark hold chromium chromium-common \
