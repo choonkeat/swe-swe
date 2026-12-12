@@ -1933,7 +1933,53 @@ class TerminalUI extends HTMLElement {
         }
     }
 
+    // Send a Settings request whose answer arrives as a later `ackType`
+    // message, and keep its button busy until then. sendJSON alone drops the
+    // message while the socket is down and left the status on "Sending..."
+    // forever, with the button still clickable for duplicates. Returns false
+    // (and says why in `status`) when nothing was sent.
+    _sendAwaitingAck(msg, ackType, btnSelector, status) {
+        if (!(this.ws && this.ws.readyState === WebSocket.OPEN)) {
+            if (status) {
+                status.textContent = 'Not connected. Try again once the session reconnects.';
+                status.setAttribute('data-state', 'err');
+            }
+            return false;
+        }
+        this._pendingAcks = this._pendingAcks || {};
+        if (this._pendingAcks[ackType]) return false; // already waiting
+        const btn = btnSelector ? this.querySelector(btnSelector) : null;
+        this._pendingAcks[ackType] = {
+            btn,
+            timer: setTimeout(() => {
+                this._settleAck(ackType);
+                if (status) {
+                    status.textContent = 'No answer from the server. Try again.';
+                    status.setAttribute('data-state', 'err');
+                }
+            }, 15000),
+        };
+        if (btn) {
+            btn.disabled = true;
+            btn.setAttribute('aria-busy', 'true');
+        }
+        this.ws.send(JSON.stringify(msg));
+        return true;
+    }
+
+    _settleAck(ackType) {
+        const entry = this._pendingAcks && this._pendingAcks[ackType];
+        if (!entry) return;
+        clearTimeout(entry.timer);
+        delete this._pendingAcks[ackType];
+        if (entry.btn) {
+            entry.btn.disabled = false;
+            entry.btn.removeAttribute('aria-busy');
+        }
+    }
+
     handleJSONMessage(msg) {
+        this._settleAck(msg.type);
         switch (msg.type) {
             case 'pong':
                 // Heartbeat response
@@ -2109,6 +2155,7 @@ class TerminalUI extends HTMLElement {
                     this.assistantName = msg.assistant;
                 }
                 this.sessionName = msg.sessionName || '';
+                if (this._renameConfirm) this._renameConfirm(this.sessionName);
                 this.uuidShort = msg.uuidShort || '';
                 const prevWorkDir = this.workDir;
                 this.workDir = msg.workDir || '';
@@ -3394,10 +3441,10 @@ class TerminalUI extends HTMLElement {
         if (!textarea) return;
         const raw = textarea.value;
         this._writeEnvLocal(raw);
+        const status = panel.querySelector('#settings-env-status');
+        if (!this._sendAwaitingAck({ type: 'set_env', data: { raw } }, 'env_stored', '#settings-env-save', status)) return;
         this._envManualSaveInFlight = true;
         this._envStored = false;
-        this.sendJSON({ type: 'set_env', data: { raw } });
-        const status = panel.querySelector('#settings-env-status');
         if (status) {
             status.textContent = 'Sending...';
             status.removeAttribute('data-state');
@@ -3538,8 +3585,19 @@ class TerminalUI extends HTMLElement {
         if (userValid.name !== this.currentUserName) {
             this.setUsername(userValid.name);
         }
+        // The server has no reply for a rename; it rebroadcasts the session
+        // status with the new name. Say "Saved." only once that arrives --
+        // it used to say so straight away even when the rename was dropped.
+        let renamePending = false;
         if (sessValid.name !== this.sessionName) {
-            this.setSessionName(sessValid.name);
+            if (!this.setSessionName(sessValid.name)) {
+                if (status) {
+                    status.textContent = 'Not connected. Try again once the session reconnects.';
+                    status.setAttribute('data-state', 'err');
+                }
+                return;
+            }
+            renamePending = true;
         }
 
         // Update snapshot so a subsequent close doesn't revert what we just saved.
@@ -3548,10 +3606,27 @@ class TerminalUI extends HTMLElement {
             this._settingsSnapshot.sessionName = sessValid.name;
         }
 
-        if (status) {
+        if (!status) return;
+        if (!renamePending) {
             status.textContent = 'Saved.';
             status.setAttribute('data-state', 'ok');
+            return;
         }
+        status.textContent = 'Saving...';
+        status.removeAttribute('data-state');
+        clearTimeout(this._renameConfirmTimer);
+        this._renameConfirm = (name) => {
+            if (name !== sessValid.name) return;
+            clearTimeout(this._renameConfirmTimer);
+            this._renameConfirm = null;
+            status.textContent = 'Saved.';
+            status.setAttribute('data-state', 'ok');
+        };
+        this._renameConfirmTimer = setTimeout(() => {
+            this._renameConfirm = null;
+            status.textContent = 'The server did not confirm the new name. Try again.';
+            status.setAttribute('data-state', 'err');
+        }, 10000);
     }
 
     _createShareLink() {
@@ -3697,9 +3772,10 @@ class TerminalUI extends HTMLElement {
         // Mark this as a user-initiated save so the credentials_stored ack
         // can offer to trust this browser for auto-send (vs an auto-send,
         // which must not re-prompt).
-        this._credsManualSaveInFlight = true;
-        this.sendJSON({ type: 'set_credentials', data: { host, username, token, name, email } });
         const status = panel.querySelector('#settings-cred-status');
+        if (!this._sendAwaitingAck({ type: 'set_credentials', data: { host, username, token, name, email } },
+            'credentials_stored', '#settings-cred-save', status)) return;
+        this._credsManualSaveInFlight = true;
         if (status) {
             status.textContent = 'Sending...';
             status.removeAttribute('data-state');
@@ -3720,7 +3796,8 @@ class TerminalUI extends HTMLElement {
             }
             return;
         }
-        this.sendJSON({ type: 'test_credentials', data: { host, username, token } });
+        if (!this._sendAwaitingAck({ type: 'test_credentials', data: { host, username, token } },
+            'credentials_tested', '#settings-cred-test', status)) return;
         if (status) {
             status.textContent = 'Testing connection...';
             status.removeAttribute('data-state');
@@ -3746,15 +3823,15 @@ class TerminalUI extends HTMLElement {
         // persist it under the fingerprint slot for auto-restore. The
         // user could have closed the Settings panel by the time the ack
         // arrives, so reading from the form again is unreliable.
-        this._signingPendingSave = { pem: signingKey, label: signingLabel };
-        this.sendJSON({
+        if (!this._sendAwaitingAck({
             type: 'set_signing_key',
             data: {
                 signing_private_key_pem: signingKey,
                 signing_passphrase: signingPassphrase,
                 signing_key_label: signingLabel,
             },
-        });
+        }, 'signing_key_stored', '#settings-cred-signing-save', sigStatus)) return;
+        this._signingPendingSave = { pem: signingKey, label: signingLabel };
         if (sigStatus) {
             sigStatus.textContent = 'Sending signing key...';
             sigStatus.removeAttribute('data-state');
@@ -3803,7 +3880,8 @@ class TerminalUI extends HTMLElement {
             // (e.g. auto-restored this session, with the PEM not re-pasted).
             // Verify that stored key instead of telling the user to paste one.
             if (this._signingFingerprint) {
-                this.sendJSON({ type: 'verify_stored_signing_key' });
+                if (!this._sendAwaitingAck({ type: 'verify_stored_signing_key' },
+                    'signing_key_verified', '#settings-cred-signing-verify', sigStatus)) return;
                 if (sigStatus) {
                     sigStatus.textContent = 'Verifying registered key...';
                     sigStatus.removeAttribute('data-state');
@@ -3816,14 +3894,14 @@ class TerminalUI extends HTMLElement {
             }
             return;
         }
-        this.sendJSON({
+        if (!this._sendAwaitingAck({
             type: 'verify_signing_key',
             data: {
                 signing_private_key_pem: signingKey,
                 signing_passphrase: signingPassphrase,
                 signing_key_label: signingLabel,
             },
-        });
+        }, 'signing_key_verified', '#settings-cred-signing-verify', sigStatus)) return;
         if (sigStatus) {
             sigStatus.textContent = 'Verifying...';
             sigStatus.removeAttribute('data-state');
@@ -4518,13 +4596,16 @@ class TerminalUI extends HTMLElement {
     }
 
     // Set session name helper (sends to server)
+    // Returns false when the socket is down and nothing was sent.
     setSessionName(name) {
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify({
                 type: 'rename_session',
                 name: name
             }));
+            return true;
         }
+        return false;
     }
 
     // Populate settings inputs when panel opens

@@ -300,9 +300,11 @@ function deleteRecording(uuid, button) {
     if (!confirm('Delete this recording?')) {
         return;
     }
+    setButtonLoading(button, true);
     fetch('/api/recording/' + uuid, {
         method: 'DELETE'
     }).then(function(response) {
+        setButtonLoading(button, false);
         if (response.ok) {
             var card = button.closest('.recording-card');
             if (card) {
@@ -312,14 +314,18 @@ function deleteRecording(uuid, button) {
             alert('Failed to delete recording');
         }
     }).catch(function(err) {
+        setButtonLoading(button, false);
         alert('Error: ' + err.message);
     });
 }
 
 function keepRecording(uuid, button) {
+    if (button.getAttribute('aria-busy')) { return; }
+    setButtonLoading(button, true);
     fetch('/api/recording/' + uuid + '/keep', {
         method: 'POST'
     }).then(function(response) {
+        setButtonLoading(button, false);
         if (response.ok) {
             var card = button.closest('.recording-card');
             if (card) {
@@ -342,6 +348,7 @@ function keepRecording(uuid, button) {
             alert('Failed to keep recording');
         }
     }).catch(function(err) {
+        setButtonLoading(button, false);
         alert('Error: ' + err.message);
     });
 }
@@ -364,6 +371,19 @@ function renameRecording(uuid, button) {
         return;
     }
 
+    // Show the new name straight away, dimmed, until the server confirms;
+    // on failure put the old one back.
+    if (titleEl) {
+        titleEl.textContent = newName || 'session-' + uuid.substring(0, 8);
+        titleEl.style.opacity = '0.6';
+    }
+    setButtonLoading(button, true);
+    function settle(ok) {
+        setButtonLoading(button, false);
+        if (!titleEl) { return; }
+        titleEl.style.opacity = '';
+        if (!ok) { titleEl.textContent = currentName; }
+    }
     fetch('/api/recording/' + uuid + '/rename', {
         method: 'PATCH',
         headers: {
@@ -372,15 +392,15 @@ function renameRecording(uuid, button) {
         body: JSON.stringify({ name: newName })
     }).then(function(response) {
         if (response.ok) {
-            if (titleEl) {
-                titleEl.textContent = newName || 'session-' + uuid.substring(0, 8);
-            }
+            settle(true);
         } else {
+            settle(false);
             response.text().then(function(text) {
                 alert('Failed to rename recording: ' + text);
             });
         }
     }).catch(function(err) {
+        settle(false);
         alert('Error: ' + err.message);
     });
 }
