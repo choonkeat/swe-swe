@@ -890,17 +890,20 @@
 
         /* Loading state for action buttons (Join Session, End, etc.) */
         .btn-join.is-loading,
-        .btn-end.is-loading {
+        .btn-end.is-loading,
+        .btn-icon.is-loading {
             position: relative;
             pointer-events: none;
             opacity: 0.7;
             color: transparent !important;
         }
-        .btn-join.is-loading svg {
+        .btn-join.is-loading svg,
+        .btn-icon.is-loading svg {
             visibility: hidden;
         }
         .btn-join.is-loading::after,
-        .btn-end.is-loading::after {
+        .btn-end.is-loading::after,
+        .btn-icon.is-loading::after {
             content: "";
             position: absolute;
             top: 50%;
@@ -915,7 +918,8 @@
             color: var(--accent-light);
             animation: btn-spin 0.7s linear infinite;
         }
-        .btn-end.is-loading::after {
+        .btn-end.is-loading::after,
+        .btn-icon.is-loading::after {
             color: var(--text-secondary);
         }
         @keyframes btn-spin {
