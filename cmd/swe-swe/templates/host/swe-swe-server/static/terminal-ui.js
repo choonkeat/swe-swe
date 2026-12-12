@@ -6,7 +6,7 @@ import { makeProbe, proxyCandidates, resolveProxyBase } from './modules/proxy-ba
 import { agentViewKnown, agentViewLive, agentViewUnavailablePath, filesPaneKnown, previewRevealAction } from './modules/pane-availability.js';
 import { dedupePanesAcrossSlots } from './modules/slot-state.js';
 import { OPCODE_CHUNK, UPLOAD_CHUNK_SIZE, encodeResize, encodeUploadChunk, uploadTooLargeMessage, isChunkMessage, decodeChunkHeader, parseServerMessage } from './modules/messages.js';
-import { createReconnectState, getDelay, nextAttempt, resetAttempts, formatCountdown, probeUntilReady } from './modules/reconnect.js';
+import { createReconnectState, getDelay, nextAttempt, resetAttempts, formatCountdown, getConnectTimeout, probeUntilReady } from './modules/reconnect.js';
 import { createQueue, enqueue, dequeue, peek, isEmpty as isQueueEmpty, getQueueCount, getQueueInfo, startUploading, stopUploading, clearQueue } from './modules/upload-queue.js';
 import { createAssembler, addChunk, isComplete, getReceivedCount, assemble, reset as resetAssembler, getProgress } from './modules/chunk-assembler.js';
 import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustomLinks, renderAssistantLink } from './modules/status-renderer.js';
@@ -1692,19 +1692,39 @@ class TerminalUI extends HTMLElement {
         }
         this.ws.binaryType = 'arraybuffer';
 
-        // iOS Safari silently fails WebSocket connections to self-signed certs
-        // Detect stuck CONNECTING state and show helpful error
-        const connectTimeout = setTimeout(() => {
-            if (this.ws && this.ws.readyState === WebSocket.CONNECTING) {
-                this.debugLog('WebSocket stuck in CONNECTING state (iOS Safari self-signed cert issue)');
-                console.error('[WS] Connection timeout - stuck in CONNECTING state');
-                this.updateStatus('error', 'iOS Safari: WebSocket blocked (self-signed cert). Use Let\'s Encrypt or connect Mac Safari Web Inspector.');
-                this.ws.close();
+        // Give up on a socket stuck in CONNECTING, but only after a limit
+        // that grows per attempt (10s, 20s, 40s, 60s). A fixed 5s limit
+        // never succeeded on slow links (plane wifi): every attempt was
+        // closed just before the server's answer arrived, forever.
+        // Causes of a stuck CONNECTING: a very slow network, or iOS Safari
+        // silently refusing a self-signed certificate.
+        const ws = this.ws;
+        const connectLimit = getConnectTimeout(this.reconnectState);
+        const connectStarted = Date.now();
+        const slowHint = setInterval(() => {
+            if (this.ws !== ws || ws.readyState !== WebSocket.CONNECTING) {
+                clearInterval(slowHint);
+                return;
             }
+            const waited = Math.round((Date.now() - connectStarted) / 1000);
+            this.updateStatus('connecting', `Connecting to ${this.getAssistantName()}... slow network, still trying (${waited}s of ${Math.round(connectLimit / 1000)}s)`);
         }, 5000);
+        const connectTimeout = setTimeout(() => {
+            clearInterval(slowHint);
+            if (this.ws === ws && ws.readyState === WebSocket.CONNECTING) {
+                this.debugLog(`WebSocket stuck in CONNECTING for ${connectLimit}ms`);
+                console.error('[WS] Connection timeout - stuck in CONNECTING state after', connectLimit, 'ms');
+                this.updateStatus('error', `Could not connect within ${Math.round(connectLimit / 1000)}s (slow network, or on iOS a self-signed certificate)`);
+                ws.close();
+            }
+        }, connectLimit);
+        const clearConnectTimers = () => {
+            clearTimeout(connectTimeout);
+            clearInterval(slowHint);
+        };
 
         this.ws.onopen = () => {
-            clearTimeout(connectTimeout);
+            clearConnectTimers();
             console.log('[WS] Connected to', url);
             this.reconnectState = resetAttempts(this.reconnectState);
             this.updateStatus('connected', 'Connected');
@@ -1739,7 +1759,7 @@ class TerminalUI extends HTMLElement {
         };
 
         this.ws.onclose = (event) => {
-            clearTimeout(connectTimeout);
+            clearConnectTimers();
             const reason = event.reason || `code ${event.code}`;
             console.log('[WS] Closed:', event.code, reason, 'wasClean:', event.wasClean);
             this.stopUptimeTimer();
@@ -1787,7 +1807,7 @@ class TerminalUI extends HTMLElement {
         };
 
         this.ws.onerror = (event) => {
-            clearTimeout(connectTimeout);
+            clearConnectTimers();
             console.error('[WS] Error:', event);
             this.updateStatus('error', 'Connection error');
             this.stopUptimeTimer();
