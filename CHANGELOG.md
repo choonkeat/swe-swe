@@ -1,5 +1,27 @@
 # CHANGELOG
 
+## v2.44.0 - Slow Links
+
+### Features
+
+- **What's new on the homepage**: a sparkle button next to the version shows the latest releases, with a red dot when one is new to you.
+- **Set a maximum upload size** with `SWE_SWE_UPLOAD_MAX_MB`, applied to both terminal and chat uploads.
+- **The Agent View browser trusts the same extra SSL certificates as the rest of the environment.**
+- **The chat's "Agent stuck?" link opens the Agent Terminal.**
+- **MCP Apps groundwork in MCP-less mode**: `mcp <server> --list-resources` and `--read-resource` read a tool's pages, and `swe-swe init --with-mcp-apps` tells servers the pages are supported.
+- **New `/swe-swe:explain-one-by-one` command** explains a topic one chat message per item.
+
+### Fixes
+
+- **The terminal connects on slow networks such as plane wifi** instead of retrying forever, and the status bar says it is still trying.
+- **Slow buttons show they are working and cannot be pressed twice**, so a second tap no longer starts a second session or clone.
+- **An Agent View browser that crashed is restarted** instead of staying broken until a new session.
+- **Large terminal uploads no longer stop at 100 MB** or sit in memory until restart.
+- **Values in `.swe-swe/env` containing `&` or quotes reach the Terminal intact.**
+- **Links opened from the Terminal pane show up in Preview** instead of being silently lost.
+- **Fork finds Claude conversations in folders whose names contain underscores or other symbols.**
+- **On `--runtime=host`, new projects and clones get swe-swe's tools and safety hooks**, not just the first workspace.
+
 ## v2.43.2 - Locked Doors
 
 ### Fixes
