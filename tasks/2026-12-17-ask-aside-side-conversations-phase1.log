@@ -1,0 +1,1 @@
+083508 step1 RED: run go test -run 'OriginUUID' in swe-swe-server; expect compile failure (Session/RecordingMetadata/mcpSessionInfo have no OriginUUID field)
