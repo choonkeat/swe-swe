@@ -133,7 +133,7 @@ agent-chat (`/repos/agent-chat`):
 
 Steps (decided 2026-12-17):
 
-1. swe-swe: `GET /api/session/{uuid}/aside` serves a small launch page with
+1. [x] swe-swe: `GET /api/session/{uuid}/aside` serves a small launch page with
    no side effects. Its script reads `#text=`, POSTs it to the same path (the
    Phase 1 endpoint, same origin), then replaces itself with the returned
    session URL. Errors are shown on the page. Pure logic in

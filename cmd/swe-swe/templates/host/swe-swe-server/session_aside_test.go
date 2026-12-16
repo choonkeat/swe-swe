@@ -220,12 +220,13 @@ func TestHandleSessionAsideAPIRejects(t *testing.T) {
 		return nil, errSessionGone
 	})
 
-	// GET is not allowed: creating a session is a side effect.
-	req := httptest.NewRequest(http.MethodGet, "/api/session/parent-b/aside", nil)
+	// Only POST creates (GET serves the side-effect-free launch page, see
+	// TestHandleSessionAsideAPIGetServesLaunchPage); anything else is refused.
+	req := httptest.NewRequest(http.MethodDelete, "/api/session/parent-b/aside", nil)
 	rr := httptest.NewRecorder()
 	handleSessionAsideAPI(rr, req)
 	if rr.Code != http.StatusMethodNotAllowed {
-		t.Errorf("GET status = %d, want 405", rr.Code)
+		t.Errorf("DELETE status = %d, want 405", rr.Code)
 	}
 	// A shared-session guest may not spawn sessions, same as /api/session/new.
 	guest := &http.Cookie{Name: authCookieName, Value: authSignScopedCookie("master", "parent-b")}
@@ -314,5 +315,73 @@ func TestCreateSessionToolRequiresCaller(t *testing.T) {
 	swapSpawnSession(t, func(SessionParams) (*Session, error) { t.Error("must not spawn"); return nil, errSessionGone })
 	if _, err := createSessionTool("", createSessionArgs{Assistant: "claude", RepoPath: "/workspace"}); err == nil {
 		t.Error("want unauthenticated error")
+	}
+}
+
+// Phase 2: the Ask aside link is a plain GET (opened in a new tab from the
+// agent-chat iframe). GET must have NO side effects -- it only serves the
+// launch page, whose script POSTs the #fragment text back to this same path.
+func TestHandleSessionAsideAPIGetServesLaunchPage(t *testing.T) {
+	registerTestSession(t, "parent-g", &Session{Assistant: "claude"})
+	swapSpawnSession(t, func(SessionParams) (*Session, error) {
+		t.Error("GET must not spawn a session")
+		return nil, errSessionGone
+	})
+	req := httptest.NewRequest(http.MethodGet, "/api/session/parent-g/aside", nil)
+	rr := httptest.NewRecorder()
+	handleSessionAsideAPI(rr, req)
+	if rr.Code != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", rr.Code)
+	}
+	if ct := rr.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("Content-Type = %q, want text/html", ct)
+	}
+	if cc := rr.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("Cache-Control = %q, want no-store", cc)
+	}
+	body := rr.Body.String()
+	for _, want := range []string{"/modules/aside-launch.js", "launchAside", "/api/session/parent-g/aside"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("launch page missing %q:\n%s", want, body)
+		}
+	}
+}
+
+// The launch page embeds the parent uuid into a script; a hostile path must
+// not be able to break out of it.
+func TestHandleSessionAsideAPIGetEscapesUUID(t *testing.T) {
+	bad := `x"</script><script>alert(1)</script>`
+	registerTestSession(t, bad, &Session{Assistant: "claude"})
+	req := httptest.NewRequest(http.MethodGet, "/api/session/"+url.PathEscape(bad)+"/aside", nil)
+	req.URL.Path = "/api/session/" + bad + "/aside"
+	rr := httptest.NewRecorder()
+	handleSessionAsideAPI(rr, req)
+	if strings.Contains(rr.Body.String(), "<script>alert(1)") {
+		t.Errorf("uuid not escaped in launch page:\n%s", rr.Body.String())
+	}
+}
+
+func TestHandleSessionAsideAPIGetRejects(t *testing.T) {
+	t.Setenv("SWE_SWE_PASSWORD", "master")
+	registerTestSession(t, "parent-h", &Session{Assistant: "claude"})
+	guest := &http.Cookie{Name: authCookieName, Value: authSignScopedCookie("master", "parent-h")}
+	req := httptest.NewRequest(http.MethodGet, "/api/session/parent-h/aside", nil)
+	req.AddCookie(guest)
+	rr := httptest.NewRecorder()
+	handleSessionAsideAPI(rr, req)
+	if rr.Code != http.StatusForbidden {
+		t.Errorf("guest GET status = %d, want 403", rr.Code)
+	}
+	req = httptest.NewRequest(http.MethodGet, "/api/session/nope/aside", nil)
+	rr = httptest.NewRecorder()
+	handleSessionAsideAPI(rr, req)
+	if rr.Code != http.StatusNotFound {
+		t.Errorf("unknown parent GET status = %d, want 404", rr.Code)
+	}
+	req = httptest.NewRequest(http.MethodPut, "/api/session/parent-h/aside", nil)
+	rr = httptest.NewRecorder()
+	handleSessionAsideAPI(rr, req)
+	if rr.Code != http.StatusMethodNotAllowed {
+		t.Errorf("PUT status = %d, want 405", rr.Code)
 	}
 }
