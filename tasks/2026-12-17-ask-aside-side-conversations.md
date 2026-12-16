@@ -1,0 +1,155 @@
+# Ask aside: side conversations that start pre-loaded and can come back
+
+## Goal
+
+While reading a chat, the user selects text and asks a side question WITHOUT
+derailing the current thread. A new session opens in a new tab with its first
+message already sent (the quote + the question + where the original chat log
+lives). Optionally, the user later clicks **Bring back** in the side session,
+which drops a card into the original chat linking the whole side conversation
+(the conversation matters, not just the final answer).
+
+## Decisions (settled in chat 2026-12-16/17)
+
+1. Entry point: an **Ask aside** button next to the existing "Draft reply"
+   selection button. It sends the first message for you (no "open tab, then
+   press send").
+2. The side session is FRESH (not "Fork from here", which copies the whole
+   conversation). It gets a pointer to the original chat log file and reads it
+   only if it needs to.
+3. **Bring back** carries the whole side conversation: a card in the original
+   chat with the starting quote, message count, link to the side log, and a
+   short editable summary pre-filled into the original chat's text box. The
+   user edits and sends it. Can be clicked more than once.
+4. Bring back is OPTIONAL. A side conversation never brought back behaves
+   exactly like a normal session.
+5. Gear > End session dialog is UNCHANGED (muscle memory): same three choices,
+   same order. Only addition: in a side session that WAS brought back, the
+   Discard choice shows one warning line: "The original chat links to this
+   conversation. Discarding breaks that link."
+6. Logs: when the ORIGINAL chat log is committed, any brought-back side logs it
+   links that are still uncommitted get frozen, scrubbed, and committed in the
+   same commit. Side logs never brought back are left alone.
+
+## Reusable pieces (also wanted by /swe-swe:assistant-mode)
+
+The Triage/Assistant session will reuse these, with "the user's request" in
+place of "a quoted selection". Build them as standalone primitives; Ask aside
+is just the first caller.
+
+- **P1 Start with a first message**: create a session and deliver a first chat
+  message to it, waking the agent. Input: repo/branch/assistant (default: same
+  as parent), first message text. Output: new session uuid + URL.
+- **P2 Parent link**: a session records `ParentUUID` (the chat it came from).
+  Visible to its agent-chat page (so it knows where Bring back goes) and to the
+  server (so it can find the parent's log). Set by P1; nothing else changes.
+- **P3 Bring back card**: from a child session, post a card into the parent's
+  chat: {child uuid, child log path, starting quote or request, message count,
+  summary}. Parent chat renders it as a card and pre-fills the summary into the
+  text box.
+
+## Existing code to build on
+
+swe-swe server (`cmd/swe-swe/templates/host/swe-swe-server/`):
+- `getOrCreateSession(SessionParams{..., InheritCredsFrom: parentUUID}, true)`
+  -- MCP `create_session` (main.go ~10494) already creates a session eagerly
+  and inherits parent git creds. P1 builds on this.
+- `POST /api/session/new` -> `handleNewSessionAPI` stages a new session from
+  form values (main.go ~8912). Browser-side P1 entry can mirror it.
+- `pushChatMessageFrom(port, text, senderUUID)` + `wakeAgentForQueuedChat(sess)`
+  -- what MCP `send_chat_message` uses (main.go ~10909). P1 delivery and P3
+  card delivery both reuse these.
+- End dialog: `static/terminal-ui.js` ~1056 (`settings-end-chatlog-note`).
+- `/api/fork/` + per-bubble "Fork from here" -- precedent for opening a new tab
+  from an agent-chat bubble via `parent_url` / `fork_session` iframe params.
+
+agent-chat (`/repos/agent-chat`):
+- "Draft reply" selection button + selection-to-markdown: `client-dist/app.js`
+  ~6452. Ask aside reuses the selection-to-markdown function.
+- `GET /api/chatlog-path` returns this chat's log file path (relative to cwd).
+- `chatlog_close` tool returns the exact paths to stage; the commit command is
+  `cmd/swe-swe/slash-commands/swe-swe/commit-session-chat-log.md` (swe-swe).
+
+## Phases
+
+### Phase 1 -- P1 + P2 on the server (swe-swe)
+
+1. Add `ParentUUID string` to `SessionParams` / `Session`; persist it in the
+   session metadata so it survives a server restart and shows in
+   `list_sessions`.
+2. New endpoint `POST /api/session/{parent-uuid}/aside` with `text` (the full
+   first message). It creates the child (same repo dir, assistant, branch as
+   parent; `InheritCredsFrom` + `ParentUUID` = parent), waits until the
+   child's agent-chat answers, pushes `text`, wakes the agent, returns
+   `{uuid, url}`.
+3. MCP: add optional `first_message` to `create_session` that does the same
+   (this is what assistant-mode will call; parent = caller).
+4. Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same
+   way `fork_session` is passed).
+- Verify: `make test`; unit tests for ParentUUID persistence and for "message
+  delivered after agent-chat becomes ready" (inject a slow-ready fake).
+- Risk: agent-chat not yet listening when we push. Retry with a deadline
+  (~30s); on failure the child still opens and the user sees the message
+  pre-filled in the text box instead (fallback, logged).
+
+### Phase 2 -- Ask aside button (agent-chat)
+
+1. Next to "Draft reply", add **Ask aside** (only when the iframe has
+   `fork_session`, i.e. running inside swe-swe).
+2. Click -> small inline box: the quote (read-only) + a question field + Send.
+   Cmd/Ctrl+Enter sends.
+3. Send builds the first message:
+   ```
+   Side question about another conversation.
+   Original chat log: <path from /api/chatlog-path> (read it if you need more context)
+   Quote:
+   > ...
+   Question: <typed question>
+   ```
+   POSTs to `/api/session/<fork_session>/aside` on the parent origin, opens the
+   returned URL in a new tab.
+- Verify: Playwright e2e in agent-chat for the button + message format;
+  swe-swe e2e that a side session actually starts and its agent receives the
+  message.
+
+### Phase 3 -- Bring back (P3)
+
+1. In a child session (iframe has `parent_session`), show a **Bring back**
+   button in the chat header.
+2. Click -> the child's agent writes a short summary (ask via the existing
+   chat path: a server-pushed request; or v1: user-editable empty summary --
+   decide in this phase, see Open questions).
+3. Server endpoint `POST /api/session/{child}/bring-back` pushes a card event
+   into the parent's agent-chat: {child uuid, child log path, quote, message
+   count, summary}. Parent agent-chat renders it as a card (link to the child
+   session / log) and pre-fills the summary into the text box. User sends it
+   themselves, so the main agent sees the link + summary.
+4. Record in the child that it has been brought back (for the Discard warning).
+- Verify: e2e: parent shows card, text box pre-filled, card link opens child.
+
+### Phase 4 -- Logs + End dialog
+
+1. `chatlog_close` in the parent also returns the paths of brought-back child
+   logs that are still uncommitted (agent-chat knows them from its own card
+   events), freezing each. The commit command then scrubs and commits them in
+   the same commit -- update `commit-session-chat-log.md` wording to say so.
+2. If a child is still running, its log is frozen as-is; later appends ride the
+   next Bring back + parent commit.
+3. End dialog: in a brought-back child, add the one warning line under Discard.
+   Nothing else changes.
+- Verify: `make build golden-update` (slash command + template change); unit
+  test for the linked-log path list; manual run through the End dialog in the
+  test container.
+
+## Open questions (decide before the phase they block)
+
+- Phase 3: who writes the summary -- the child agent (better, slower, needs a
+  request/answer round-trip) or the user (v1, simpler)?
+- Phase 1: should the side session default to the parent's repo/branch, or ask?
+  (Proposed: same as parent, no question asked.)
+- Phase 4: a child log already committed on its own -> parent commit skips it
+  (proposed); confirm.
+
+## Rough size
+
+- Phase 1: ~3 hours. Phase 2: ~2 hours. Phase 3: ~4 hours. Phase 4: ~3 hours.
