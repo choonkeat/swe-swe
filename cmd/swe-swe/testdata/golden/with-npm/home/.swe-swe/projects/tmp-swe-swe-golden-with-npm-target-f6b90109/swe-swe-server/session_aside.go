@@ -146,3 +146,68 @@ func handleSessionAsideAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(res)
 }
+
+// createSessionArgs are the MCP create_session arguments.
+type createSessionArgs struct {
+	Assistant    string `json:"assistant" jsonschema:"Agent binary name (e.g. claude, gemini)"`
+	Name         string `json:"name,omitempty" jsonschema:"Session display name"`
+	Branch       string `json:"branch,omitempty" jsonschema:"Git branch to create worktree for"`
+	RepoPath     string `json:"repo_path" jsonschema:"required,Repository path for worktree creation"`
+	ExtraArgs    string `json:"extra_args,omitempty" jsonschema:"Extra CLI flags appended to the agent command, e.g. --channels server:agent-chat"`
+	FirstMessage string `json:"first_message,omitempty" jsonschema:"Optional first chat message for the new session, delivered as the user's own words once its agent-chat is up (waits up to ~60s). Makes your session its origin."`
+}
+
+// createSessionTool backs MCP create_session. callerUUID is the calling
+// session, from its per-session MCP auth key: without a trusted caller we
+// cannot safely inherit credentials, so it is required. With FirstMessage it
+// is P1 with the caller as origin; without, it behaves exactly as before.
+func createSessionTool(callerUUID string, args createSessionArgs) (string, error) {
+	if args.Assistant == "" {
+		return "", fmt.Errorf("assistant is required")
+	}
+	if args.RepoPath == "" {
+		return "", fmt.Errorf("repo_path is required")
+	}
+	if callerUUID == "" {
+		return "", fmt.Errorf("unauthenticated: missing calling session identity")
+	}
+	// An explicit, authenticated creation action: it mints the UUID and
+	// creates eagerly. The browser later attaches via the WS live path.
+	p := SessionParams{
+		UUID:             uuid.New().String(),
+		Assistant:        args.Assistant,
+		Name:             args.Name,
+		Branch:           args.Branch,
+		RepoPath:         args.RepoPath,
+		SessionMode:      "chat",
+		ExtraArgs:        args.ExtraArgs,
+		InheritCredsFrom: callerUUID,
+	}
+	info := map[string]any{}
+	var sess *Session
+	if strings.TrimSpace(args.FirstMessage) == "" {
+		var err error
+		if sess, err = spawnSession(p); err != nil {
+			return "", fmt.Errorf("failed to create session: %w", err)
+		}
+	} else {
+		p.OriginUUID = callerUUID
+		var res firstMessageResult
+		var err error
+		if sess, res, err = startSessionWithFirstMessage(p, args.FirstMessage); err != nil {
+			return "", fmt.Errorf("failed to create session: %w", err)
+		}
+		info["url"] = res.URL
+		info["delivered"] = res.Delivered
+		info["originUUID"] = callerUUID
+		if res.Error != "" {
+			info["error"] = res.Error
+		}
+	}
+	info["uuid"] = sess.UUID
+	info["name"] = sess.Name
+	info["assistant"] = sess.Assistant
+	info["workDir"] = sess.WorkDir
+	data, _ := json.Marshal(info)
+	return string(data), nil
+}

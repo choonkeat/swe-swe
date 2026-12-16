@@ -91,8 +91,10 @@ agent-chat (`/repos/agent-chat`):
    wake fires even with a tab attached; shared-session guests get 403. Retry
    deadline is the existing `chatPushWait` (60s). Fallback is
    `delivered:false` -- pre-filling the text box needs agent-chat (Phase 2).
-3. MCP: add optional `first_message` to `create_session` that does the same
+3. [x] MCP: add optional `first_message` to `create_session` that does the same
    (this is what assistant-mode will call; parent = caller).
+   DONE: `createSessionTool`; result adds `url`, `delivered`, `originUUID`,
+   `error?` only when `first_message` is given.
 4. Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same
    way `fork_session` is passed).
 - Verify: `make test`; unit tests for ParentUUID persistence and for "message

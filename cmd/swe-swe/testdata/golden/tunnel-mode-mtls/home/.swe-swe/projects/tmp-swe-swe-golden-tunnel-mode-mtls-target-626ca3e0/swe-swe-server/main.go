@@ -10565,57 +10565,15 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 	})
 
 	// create_session
-	type createSessionArgs struct {
-		Assistant string `json:"assistant" jsonschema:"Agent binary name (e.g. claude, gemini)"`
-		Name      string `json:"name,omitempty" jsonschema:"Session display name"`
-		Branch    string `json:"branch,omitempty" jsonschema:"Git branch to create worktree for"`
-		RepoPath  string `json:"repo_path" jsonschema:"required,Repository path for worktree creation"`
-		ExtraArgs string `json:"extra_args,omitempty" jsonschema:"Extra CLI flags appended to the agent command, e.g. --channels server:agent-chat"`
-	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "create_session",
-		Description: "Create a new agent session",
+		Description: "Create a new agent session. With first_message, the new session starts with that text already in its chat (delivered as the user's own message, agent woken), records your session as its origin (originUUID in list_sessions), and the result adds url, delivered and, if delivery failed, error.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args createSessionArgs) (*mcp.CallToolResult, any, error) {
-		if args.Assistant == "" {
-			return nil, nil, fmt.Errorf("assistant is required")
-		}
-		if args.RepoPath == "" {
-			return nil, nil, fmt.Errorf("repo_path is required")
-		}
-		// The calling session is identified by its per-session MCP auth key
-		// (injected by mcpAuthMiddleware). Hard-fail when absent: without a
-		// trusted caller identity we cannot safely inherit credentials, and
-		// an unauthenticated /mcp request should never reach here.
-		parentUUID := callerSessionFromContext(ctx)
-		if parentUUID == "" {
-			return nil, nil, fmt.Errorf("unauthenticated: missing calling session identity")
-		}
-		sessionUUID := uuid.New().String()
-		// MCP create_session is an explicit, authenticated creation action: it
-		// mints the UUID and creates eagerly (allowCreate=true). The browser
-		// later attaches to this now-live session via the WS live path.
-		sess, _, err := getOrCreateSession(SessionParams{
-			UUID:             sessionUUID,
-			Assistant:        args.Assistant,
-			Name:             args.Name,
-			Branch:           args.Branch,
-			RepoPath:         args.RepoPath,
-			SessionMode:      "chat",
-			ExtraArgs:        args.ExtraArgs,
-			InheritCredsFrom: parentUUID,
-		}, true)
+		text, err := createSessionTool(callerSessionFromContext(ctx), args)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create session: %w", err)
+			return nil, nil, err
 		}
-		sess.startPTYReader()
-		info := map[string]string{
-			"uuid":      sess.UUID,
-			"name":      sess.Name,
-			"assistant": sess.Assistant,
-			"workDir":   sess.WorkDir,
-		}
-		data, _ := json.Marshal(info)
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
 	})
 
 	// end_session

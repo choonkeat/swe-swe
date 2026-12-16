@@ -246,3 +246,73 @@ func TestScopedGuestCannotReachAside(t *testing.T) {
 		t.Error("a shared-session guest must not be able to spawn a side session from their own session")
 	}
 }
+
+// MCP create_session with first_message is P1 for agents (assistant-mode):
+// the caller becomes the origin, and the message is delivered.
+func TestCreateSessionToolFirstMessage(t *testing.T) {
+	f := &firstMessageFake{refusals: 1}
+	f.install(t)
+	child, _ := nudgeSession(t)
+	var gotParams SessionParams
+	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
+		gotParams = p
+		child.UUID, child.Assistant, child.Name, child.WorkDir = p.UUID, p.Assistant, p.Name, "/repos/x/workspace"
+		return child, nil
+	})
+
+	out, err := createSessionTool("caller-uuid", createSessionArgs{
+		Assistant: "claude", Name: "triage: fix login", RepoPath: "/repos/x/workspace",
+		FirstMessage: "please fix login",
+	})
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if gotParams.OriginUUID != "caller-uuid" || gotParams.InheritCredsFrom != "caller-uuid" ||
+		gotParams.RepoPath != "/repos/x/workspace" || gotParams.SessionMode != "chat" || gotParams.ParentUUID != "" {
+		t.Errorf("params = %+v", gotParams)
+	}
+	var info map[string]any
+	if err := json.Unmarshal([]byte(out), &info); err != nil {
+		t.Fatalf("json: %v (%s)", err, out)
+	}
+	if info["uuid"] != gotParams.UUID || info["url"] != "/session/"+gotParams.UUID+"?assistant=claude&session=chat" ||
+		info["delivered"] != true || info["originUUID"] != "caller-uuid" {
+		t.Errorf("output = %s", out)
+	}
+	if len(f.pushes) != 1 || f.pushes[0]["text"] != "please fix login" {
+		t.Errorf("pushes = %v", f.pushes)
+	}
+}
+
+// Without first_message nothing changes: no origin link, no push.
+func TestCreateSessionToolWithoutFirstMessage(t *testing.T) {
+	f := &firstMessageFake{}
+	f.install(t)
+	child, _ := nudgeSession(t)
+	var gotParams SessionParams
+	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
+		gotParams = p
+		child.UUID, child.Assistant = p.UUID, p.Assistant
+		return child, nil
+	})
+	out, err := createSessionTool("caller-uuid", createSessionArgs{Assistant: "claude", RepoPath: "/workspace"})
+	if err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if gotParams.OriginUUID != "" || gotParams.InheritCredsFrom != "caller-uuid" {
+		t.Errorf("params = %+v", gotParams)
+	}
+	if f.pushCalls != 0 {
+		t.Errorf("push calls = %d, want 0", f.pushCalls)
+	}
+	if strings.Contains(out, "delivered") || strings.Contains(out, "originUUID") {
+		t.Errorf("plain create_session output must not grow first-message fields: %s", out)
+	}
+}
+
+func TestCreateSessionToolRequiresCaller(t *testing.T) {
+	swapSpawnSession(t, func(SessionParams) (*Session, error) { t.Error("must not spawn"); return nil, errSessionGone })
+	if _, err := createSessionTool("", createSessionArgs{Assistant: "claude", RepoPath: "/workspace"}); err == nil {
+		t.Error("want unauthenticated error")
+	}
+}
