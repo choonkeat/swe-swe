@@ -2082,8 +2082,15 @@ func agentChatProxyHandler(target *url.URL) http.Handler {
 		// Set Host header to target host
 		outReq.Host = target.Host
 
-		// Make the request
+		// Make the request. If agent-chat is not listening yet (a new session's
+		// MCP has not spawned it, or it is restarting), hold the request and
+		// retry once it binds instead of answering 502 at once: the browser's
+		// probe backs off 2s/4s/8s, so an early 502 cost up to 14s of blank tab.
 		resp, err := agentChatClient.Do(outReq)
+		if err != nil && isUpstreamNotListening(err) && (r.Method == http.MethodGet || r.Method == http.MethodHead) &&
+			waitForUpstream(r.Context(), target.Host, agentChatUpstreamHold) {
+			resp, err = agentChatClient.Do(outReq.Clone(r.Context()))
+		}
 		if err != nil {
 			log.Printf("Agent chat proxy error: %v", err)
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -2096,6 +2103,42 @@ func agentChatProxyHandler(target *url.URL) http.Handler {
 		// Process response (copy headers, strip cookie Domain/Secure, stream body)
 		processProxyResponse(w, resp, target)
 	})
+}
+
+// agentChatUpstreamHold is how long the agent-chat proxy holds a request while
+// agent-chat is not yet listening, before giving up with 502. Kept well under
+// the tunnel/Traefik idle timeouts on the path. A var so tests can shorten it.
+var agentChatUpstreamHold = 20 * time.Second
+
+// isUpstreamNotListening reports whether err means nothing is accepting on the
+// upstream port yet (refused/reset), as opposed to a live upstream that is slow.
+func isUpstreamNotListening(err error) bool {
+	return errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, syscall.ECONNRESET)
+}
+
+// waitForUpstream dials host every 50ms until a TCP connect succeeds (true),
+// ctx is done, or max passes (false).
+func waitForUpstream(ctx context.Context, host string, max time.Duration) bool {
+	deadline := time.Now().Add(max)
+	tick := time.NewTicker(50 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		dctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond)
+		conn, err := (&net.Dialer{}).DialContext(dctx, "tcp", host)
+		cancel()
+		if err == nil {
+			conn.Close()
+			return true
+		}
+		if time.Now().After(deadline) {
+			return false
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-tick.C:
+		}
+	}
 }
 
 // processProxyResponse copies headers (stripping Domain from cookies), status, and body.
@@ -2138,6 +2181,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 	backendWsURL := fmt.Sprintf("ws://%s%s", target.Host, r.URL.RequestURI())
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	backendConn, _, err := dialer.Dial(backendWsURL, nil)
+	if err != nil && isUpstreamNotListening(err) && waitForUpstream(r.Context(), target.Host, agentChatUpstreamHold) {
+		backendConn, _, err = dialer.Dial(backendWsURL, nil)
+	}
 	if err != nil {
 		log.Printf("Agent chat proxy: WebSocket backend dial error: %v", err)
 		http.Error(w, "Bad Gateway", http.StatusBadGateway)

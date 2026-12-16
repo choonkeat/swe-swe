@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/gorilla/websocket"
 )
@@ -157,6 +158,8 @@ func TestWebSocketProxyRelayWithStripPrefix(t *testing.T) {
 func TestWebSocketProxyBackendDown(t *testing.T) {
 	// Point proxy at a port that nothing is listening on
 	backendURL, _ := url.Parse("http://127.0.0.1:1") // port 1 should be closed
+	defer func(old time.Duration) { agentChatUpstreamHold = old }(agentChatUpstreamHold)
+	agentChatUpstreamHold = 200 * time.Millisecond
 	proxyMux := http.NewServeMux()
 	proxyMux.Handle("/", agentChatProxyHandler(backendURL))
 	proxy := httptest.NewServer(proxyMux)
