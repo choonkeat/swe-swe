@@ -72,7 +72,7 @@ agent-chat (`/repos/agent-chat`):
 
 ## Phases
 
-### Phase 1 -- P1 + P2 on the server (swe-swe)
+### Phase 1 -- P1 + P2 on the server (swe-swe) [DONE]
 
 1. [x] Add `ParentUUID string` to `SessionParams` / `Session`; persist it in the
    session metadata so it survives a server restart and shows in
@@ -101,6 +101,10 @@ agent-chat (`/repos/agent-chat`):
    `static/modules/url-builder.js`.
 - Verify: `make test`; unit tests for ParentUUID persistence and for "message
   delivered after agent-chat becomes ready" (inject a slow-ready fake).
+  DONE 2026-12-17: `make test` EXIT=0; live e2e (simple mode) -- aside POST
+  delivered in 7s, agent woke and answered, iframe has `parent_session`,
+  metadata has `origin_uuid`. Log: `tasks/2026-12-17-ask-aside-side-conversations-phase1.log`.
+  PHASE 1 COMPLETE.
 - Risk: agent-chat not yet listening when we push. Retry with a deadline
   (~30s); on failure the child still opens and the user sees the message
   pre-filled in the text box instead (fallback, logged).
