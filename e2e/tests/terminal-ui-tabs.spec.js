@@ -139,6 +139,30 @@ test.describe('terminal-ui tab switching', () => {
     }
   });
 
+  test('bare /session/<uuid> link (no assistant, no session param) opens a running chat session in Agent Chat', async ({ page }) => {
+    // Join/share links from other agents carry only the session id. The
+    // server fills assistant + mode from the running session, so this must
+    // neither bounce to "/" nor fall through to the session=chat-less path.
+    const uuid = await openChatSession(page);
+    await waitForUi(page, () => window.terminalUI?._agentChatAvailable === true);
+
+    for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/session/${uuid}`);
+      expect(new URL(page.url()).pathname).toBe(`/session/${uuid}`);
+      await waitForUi(page, () => window.terminalUI?._agentChatAvailable === true
+        && window.terminalUI?.activeBySlot?.a?.active === 'agent-chat');
+      const ui = await page.evaluate(() => ({
+        assistant: window.terminalUI.assistant,
+        mode: window.terminalUI.dataset.sessionMode,
+        leftTab: window.terminalUI.leftPanelTab,
+      }));
+      expect(ui.assistant).toBe('opencode');
+      expect(ui.mode).toBe('chat');
+      expect(ui.leftTab).toBe('chat');
+    }
+  });
+
   test('?session=chat: probe-success flip does NOT persist to localStorage (next visit finds Agent Terminal active)', async ({ page }) => {
     // Regression: the session=chat auto-activation used to write
     // active:'agent-chat' to localStorage, so the NEXT page load
