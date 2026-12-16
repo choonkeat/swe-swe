@@ -123,8 +123,32 @@ agent-chat (`/repos/agent-chat`):
    > ...
    Question: <typed question>
    ```
-   POSTs to `/api/session/<fork_session>/aside` on the parent origin, opens the
-   returned URL in a new tab.
+   ~~POSTs to `/api/session/<fork_session>/aside` on the parent origin, opens
+   the returned URL in a new tab.~~ Replaced 2026-12-17 (user: "Use a link"):
+   Send is a plain link, opened in a new tab, to
+   `<parent origin>/api/session/<fork_session>/aside#text=<message>`. A
+   cross-origin POST from the iframe would need CORS, and opening the tab only
+   after a ~7s POST gets popup-blocked. The fragment never reaches the server
+   (stays out of logs).
+
+Steps (decided 2026-12-17):
+
+1. swe-swe: `GET /api/session/{uuid}/aside` serves a small launch page with
+   no side effects. Its script reads `#text=`, POSTs it to the same path (the
+   Phase 1 endpoint, same origin), then replaces itself with the returned
+   session URL. Errors are shown on the page. Pure logic in
+   `static/modules/aside-launch.js` (node-tested).
+2. agent-chat: **Ask aside** button next to "Draft reply", only when
+   `fork_session` is set. Click opens an inline box: quote (read-only),
+   question field, Send. Cmd/Ctrl+Enter sends. Chat-log path is fetched when
+   the box opens, so Send stays a synchronous click (no popup block).
+3. agent-chat: first-message format (above) + link builder; Send is an `<a
+   target=_blank>` whose href is kept current as the user types.
+4. Live check: agent-chat Playwright e2e (button, box, href + decoded
+   message); swe-swe e2e container: open a hand-built aside link, child
+   session starts and its agent gets the message. (The container runs the
+   PUBLISHED agent-chat, so the button itself is only checked in agent-chat's
+   own e2e until it is released.)
 - Verify: Playwright e2e in agent-chat for the button + message format;
   swe-swe e2e that a side session actually starts and its agent receives the
   message.
