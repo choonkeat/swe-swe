@@ -827,3 +827,28 @@ test('buildVNCViewerUrl appends the cache-busting v when given one', () => {
 test('buildVNCViewerUrl returns null without a base', () => {
     assert.strictEqual(buildVNCViewerUrl({ base: null, mode: 'path', sessionUUID: 'abc-123' }), null);
 });
+
+// setAgentChatSessionParams: the session links handed to the agent-chat iframe
+import { setAgentChatSessionParams } from './url-builder.js';
+
+test('setAgentChatSessionParams sets fork_session and parent_session for a side session', () => {
+    const u = new URL('http://h:9/proxy/child/agentchat/');
+    setAgentChatSessionParams(u, 'child', 'parent');
+    assert.strictEqual(u.searchParams.get('fork_session'), 'child');
+    assert.strictEqual(u.searchParams.get('parent_session'), 'parent');
+});
+
+test('setAgentChatSessionParams omits parent_session for a normal session', () => {
+    const u = new URL('http://h:9/proxy/s/agentchat/');
+    setAgentChatSessionParams(u, 's', '');
+    assert.strictEqual(u.searchParams.get('fork_session'), 's');
+    assert.strictEqual(u.searchParams.has('parent_session'), false);
+    setAgentChatSessionParams(u, 's', null);
+    assert.strictEqual(u.searchParams.has('parent_session'), false);
+});
+
+test('setAgentChatSessionParams sets nothing without a session uuid', () => {
+    const u = new URL('http://h:9/x/');
+    setAgentChatSessionParams(u, null, 'parent');
+    assert.strictEqual(u.search, '');
+});

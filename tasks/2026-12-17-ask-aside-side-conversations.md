@@ -95,8 +95,10 @@ agent-chat (`/repos/agent-chat`):
    (this is what assistant-mode will call; parent = caller).
    DONE: `createSessionTool`; result adds `url`, `delivered`, `originUUID`,
    `error?` only when `first_message` is given.
-4. Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same
+4. [x] Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same
    way `fork_session` is passed).
+   DONE: status frame `originUUID` -> `setAgentChatSessionParams` in
+   `static/modules/url-builder.js`.
 - Verify: `make test`; unit tests for ParentUUID persistence and for "message
   delivered after agent-chat becomes ready" (inject a slow-ready fake).
 - Risk: agent-chat not yet listening when we push. Retry with a deadline

@@ -8,3 +8,5 @@
 083953 step3 RED observed: build failed -- createSessionTool, createSessionArgs undefined (as expected)
 083953 step3 GREEN: create_session body extracted to createSessionTool + optional first_message (-> P1 with OriginUUID=caller; output adds url/delivered/originUUID/error); 3 CreateSessionTool tests PASS; plain create_session output unchanged (no new keys); existing MCP tool tests still PASS
 084051 step4 RED: node --test url-builder.test.js; expect SyntaxError: url-builder.js does not export setAgentChatSessionParams
+084112 step4 RED observed: SyntaxError -- url-builder.js does not provide an export named 'setAgentChatSessionParams' (as expected)
+084112 step4 GREEN: setAgentChatSessionParams in url-builder.js; terminal-ui.js stores msg.originUUID and calls it when building the agent-chat iframe src; url-builder 113/113, all static/modules 533/533 PASS. terminal-ui.js wiring itself is not unit-testable (template placeholders) -> covered by live check

@@ -70,6 +70,24 @@ export function buildAgentChatUrl(baseUrl, sessionUUID) {
 }
 
 /**
+ * Set the session links agent-chat reads from its iframe URL.
+ * fork_session (this live session) enables the per-bubble "fork" button;
+ * parent_session (the chat this session was started from as a side
+ * conversation) tells agent-chat where "Bring back" goes. parent_session is
+ * omitted for a normal session.
+ * @param {URL} u - The agent-chat iframe URL, modified in place
+ * @param {string|null} sessionUUID - This session's UUID
+ * @param {string|null} originUUID - The origin session's UUID, if any
+ */
+export function setAgentChatSessionParams(u, sessionUUID, originUUID) {
+    if (!sessionUUID) return;
+    u.searchParams.set('fork_session', sessionUUID);
+    if (originUUID) {
+        u.searchParams.set('parent_session', originUUID);
+    }
+}
+
+/**
  * Build the files URL (path-based, same origin). This is the form that works
  * on a box where only the port serving this page is reachable.
  * @param {string} baseUrl - The base URL of swe-swe-server
