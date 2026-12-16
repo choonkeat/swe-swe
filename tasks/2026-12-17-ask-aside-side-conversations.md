@@ -74,9 +74,13 @@ agent-chat (`/repos/agent-chat`):
 
 ### Phase 1 -- P1 + P2 on the server (swe-swe)
 
-1. Add `ParentUUID string` to `SessionParams` / `Session`; persist it in the
+1. [x] Add `ParentUUID string` to `SessionParams` / `Session`; persist it in the
    session metadata so it survives a server restart and shows in
    `list_sessions`.
+   DONE as `OriginUUID` (metadata `origin_uuid`, list_sessions/status
+   `originUUID`): `Session.ParentUUID` already exists and means "terminal
+   child sharing the parent's ports", so reusing it would give side sessions
+   that sharing.
 2. New endpoint `POST /api/session/{parent-uuid}/aside` with `text` (the full
    first message). It creates the child (same repo dir, assistant, branch as
    parent; `InheritCredsFrom` + `ParentUUID` = parent), waits until the

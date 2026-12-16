@@ -441,6 +441,10 @@ type RecordingMetadata struct {
 	// Older recordings predate this field and leave it empty; fork falls back
 	// to the legacy lookup in that case.
 	AgentSessionID string `json:"agent_session_id,omitempty"`
+	// OriginUUID is the session this one was started from as a side
+	// conversation (Ask aside / create_session first_message). Not ParentUUID:
+	// that means a terminal child sharing the parent's ports.
+	OriginUUID string `json:"origin_uuid,omitempty"`
 }
 
 // Visitor represents a client that joined the session
@@ -563,6 +567,10 @@ type Session struct {
 	metadataMu      sync.Mutex         // serializes saveMetadata writes (atomic temp+rename below isn't enough on its own)
 	// Parent session relationship
 	ParentUUID     string // UUID of parent session (for shell sessions opened from agent sessions)
+	// OriginUUID: the chat this session was started from as a side
+	// conversation (see SessionParams.OriginUUID). Shown to the agent-chat
+	// iframe as parent_session and in list_sessions. Immutable after creation.
+	OriginUUID string
 	PreviewPort    int    // App preview target port for this session
 	AgentChatPort  int    // Agent chat MCP server port for this session
 	PublicPort     int    // Public (no-auth) port for this session
@@ -1207,6 +1215,9 @@ func (s *Session) buildStatusPayload(viewers int, rows, cols uint16) map[string]
 	status := map[string]interface{}{
 		"type":               "status",
 		"sessionUUID":        s.UUID,
+		// The chat this one was started from as a side conversation ("" for
+		// a normal session); the page passes it to agent-chat as parent_session.
+		"originUUID":         s.OriginUUID,
 		"viewers":            viewers,
 		"cols":               cols,
 		"rows":               rows,
@@ -5489,6 +5500,10 @@ type SessionParams struct {
 	// implies terminal-child semantics (shared ports, "terminal" recording);
 	// inheritance must NOT trigger those, so it has its own field.
 	InheritCredsFrom string
+	// OriginUUID records the chat this session was started from as a side
+	// conversation (set only by startSessionWithFirstMessage). Purely a link:
+	// unlike ParentUUID it shares no ports and changes no recording type.
+	OriginUUID string
 	// EnvRaw is the browser's repo env-vars blob, carried on the creation
 	// intent from POST /api/session/new. It is applied to the session's env
 	// store BEFORE buildSessionEnv at spawn -- the WS materializes and spawns
@@ -5969,6 +5984,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		RecordingUUID:   recordingUUID,
 		RecordingPrefix: recPrefix,
 		ParentUUID:      p.ParentUUID,
+		OriginUUID:      p.OriginUUID,
 		PreviewPort:     previewPort,
 		AgentChatPort:   acPort,
 		PublicPort:      pubPort,
@@ -6000,6 +6016,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 			WorkDir:        workDir,
 			ExtraArgs:      p.ExtraArgs,
 			AgentSessionID: agentSessionID,
+			OriginUUID:     p.OriginUUID,
 		},
 	}
 	sessions[p.UUID] = sess
@@ -10429,6 +10446,7 @@ type mcpSessionInfo struct {
 	RecordingUUID string `json:"recordingUUID,omitempty"`
 	Busy          *bool  `json:"busy,omitempty"`
 	Ending        bool   `json:"ending,omitempty"`
+	OriginUUID    string `json:"originUUID,omitempty"`
 }
 
 // listSessionsSnapshot builds the list_sessions payload. Never returns nil, so
@@ -10457,7 +10475,8 @@ func listSessionsSnapshot() []mcpSessionInfo {
 			// Read the field directly: this block already holds sess.mu for
 			// reading, and calling isEnding() here would re-acquire it -- which
 			// deadlocks the moment a writer is queued between the two RLocks.
-			Ending: sess.ending,
+			Ending:     sess.ending,
+			OriginUUID: sess.OriginUUID,
 		})
 		agentSessionIDs = append(agentSessionIDs, sess.AgentSessionID)
 		sess.mu.RUnlock()

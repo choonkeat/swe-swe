@@ -1,1 +1,3 @@
 083508 step1 RED: run go test -run 'OriginUUID' in swe-swe-server; expect compile failure (Session/RecordingMetadata/mcpSessionInfo have no OriginUUID field)
+083537 step1 RED observed: build failed -- unknown field OriginUUID in Session/RecordingMetadata, mcpSessionInfo has no OriginUUID (as expected)
+083537 step1 GREEN: added OriginUUID to SessionParams/Session/RecordingMetadata(origin_uuid)/mcpSessionInfo(originUUID)/status payload; 4 tests PersistsInMetadata, OmittedWhenEmpty, ListSessionsShows, StatusPayloadCarries all PASS
