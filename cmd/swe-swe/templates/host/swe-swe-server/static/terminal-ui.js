@@ -1,7 +1,7 @@
 import { formatDuration, formatFileSize, escapeHtml, escapeFilename } from './modules/util.js';
 import { validateUsername, validateSessionName } from './modules/validation.js';
 import { deriveShellUUID } from './modules/uuid.js';
-import { getBaseUrl, buildShellUrl, buildPreviewUrl, buildProxyUrl, buildAgentChatUrl, buildFilesUrl, buildFilesPathUrl, buildFilesHomeUrl, buildVNCUrl, buildPortBasedVNCUrl, buildSubdomainVNCUrl, buildVNCViewerUrl, buildPortBasedPreviewUrl, buildPortBasedAgentChatUrl, buildPortBasedFilesUrl, buildPortBasedProxyUrl, buildSubdomainPreviewUrl, buildSubdomainAgentChatUrl, buildSubdomainFilesUrl, accessedViaTunnel, getDebugQueryString, logicalToVhostLabel, buildVhostPreviewUrl, parseLogicalInput } from './modules/url-builder.js';
+import { getBaseUrl, buildShellUrl, buildPreviewUrl, buildProxyUrl, buildAgentChatUrl, setAgentChatSessionParams, buildFilesUrl, buildFilesPathUrl, buildFilesHomeUrl, buildVNCUrl, buildPortBasedVNCUrl, buildSubdomainVNCUrl, buildVNCViewerUrl, buildPortBasedPreviewUrl, buildPortBasedAgentChatUrl, buildPortBasedFilesUrl, buildPortBasedProxyUrl, buildSubdomainPreviewUrl, buildSubdomainAgentChatUrl, buildSubdomainFilesUrl, accessedViaTunnel, getDebugQueryString, logicalToVhostLabel, buildVhostPreviewUrl, parseLogicalInput } from './modules/url-builder.js';
 import { makeProbe, proxyCandidates, resolveProxyBase } from './modules/proxy-base.js';
 import { agentViewKnown, agentViewLive, agentViewUnavailablePath, filesPaneKnown, previewRevealAction } from './modules/pane-availability.js';
 import { dedupePanesAcrossSlots } from './modules/slot-state.js';
@@ -460,6 +460,7 @@ class TerminalUI extends HTMLElement {
         this.previewBaseUrl = null;
         this.agentChatPort = null;
         this.sessionUUID = null;
+        this.originUUID = null;
         // Port-based proxy mode state
         this._proxyMode = null; // null = undecided, 'subdomain' | 'port' | 'path'
         this._acProxyMode = null;
@@ -2197,6 +2198,7 @@ class TerminalUI extends HTMLElement {
                 this.updateUrlBarPrefix();
                 this.agentChatPort = msg.agentChatPort || null;
                 this.sessionUUID = msg.sessionUUID || null;
+                this.originUUID = msg.originUUID || null;
                 this.previewProxyPort = msg.previewProxyPort || null;
                 this.agentChatProxyPort = msg.agentChatProxyPort || null;
                 this.filesProxyPort = msg.filesProxyPort || null;
@@ -2363,10 +2365,10 @@ class TerminalUI extends HTMLElement {
                                     // button: it builds /api/fork/<fork_session>?bubble=<seq>
                                     // &mode=after resolved against parent_url. This is the
                                     // live swe-swe session uuid, which /api/fork resolves
-                                    // in-memory.
-                                    if (this.sessionUUID) {
-                                        u.searchParams.set('fork_session', this.sessionUUID);
-                                    }
+                                    // in-memory. parent_session is the chat a
+                                    // side session was started from (Ask aside),
+                                    // where its "Bring back" goes.
+                                    setAgentChatSessionParams(u, this.sessionUUID, this.originUUID);
                                     // files_url enables agent-chat's workspace-file links:
                                     // a bare relative markdown link like [x](docs/foo.md)
                                     // gets this origin so cmd-click opens a real browser

@@ -441,6 +441,10 @@ type RecordingMetadata struct {
 	// Older recordings predate this field and leave it empty; fork falls back
 	// to the legacy lookup in that case.
 	AgentSessionID string `json:"agent_session_id,omitempty"`
+	// OriginUUID is the session this one was started from as a side
+	// conversation (Ask aside / create_session first_message). Not ParentUUID:
+	// that means a terminal child sharing the parent's ports.
+	OriginUUID string `json:"origin_uuid,omitempty"`
 }
 
 // Visitor represents a client that joined the session
@@ -563,6 +567,10 @@ type Session struct {
 	metadataMu      sync.Mutex         // serializes saveMetadata writes (atomic temp+rename below isn't enough on its own)
 	// Parent session relationship
 	ParentUUID     string // UUID of parent session (for shell sessions opened from agent sessions)
+	// OriginUUID: the chat this session was started from as a side
+	// conversation (see SessionParams.OriginUUID). Shown to the agent-chat
+	// iframe as parent_session and in list_sessions. Immutable after creation.
+	OriginUUID string
 	PreviewPort    int    // App preview target port for this session
 	AgentChatPort  int    // Agent chat MCP server port for this session
 	PublicPort     int    // Public (no-auth) port for this session
@@ -1207,6 +1215,9 @@ func (s *Session) buildStatusPayload(viewers int, rows, cols uint16) map[string]
 	status := map[string]interface{}{
 		"type":               "status",
 		"sessionUUID":        s.UUID,
+		// The chat this one was started from as a side conversation ("" for
+		// a normal session); the page passes it to agent-chat as parent_session.
+		"originUUID":         s.OriginUUID,
 		"viewers":            viewers,
 		"cols":               cols,
 		"rows":               rows,
@@ -3036,6 +3047,13 @@ func main() {
 		// Session end API endpoint
 		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/end") {
 			handleSessionEndAPI(w, r)
+			return
+		}
+
+		// Side conversation: POST /api/session/{uuid}/aside -> a new chat
+		// session started from this one, first message delivered.
+		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/aside") {
+			handleSessionAsideAPI(w, r)
 			return
 		}
 
@@ -5489,6 +5507,10 @@ type SessionParams struct {
 	// implies terminal-child semantics (shared ports, "terminal" recording);
 	// inheritance must NOT trigger those, so it has its own field.
 	InheritCredsFrom string
+	// OriginUUID records the chat this session was started from as a side
+	// conversation (set only by startSessionWithFirstMessage). Purely a link:
+	// unlike ParentUUID it shares no ports and changes no recording type.
+	OriginUUID string
 	// EnvRaw is the browser's repo env-vars blob, carried on the creation
 	// intent from POST /api/session/new. It is applied to the session's env
 	// store BEFORE buildSessionEnv at spawn -- the WS materializes and spawns
@@ -5969,6 +5991,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		RecordingUUID:   recordingUUID,
 		RecordingPrefix: recPrefix,
 		ParentUUID:      p.ParentUUID,
+		OriginUUID:      p.OriginUUID,
 		PreviewPort:     previewPort,
 		AgentChatPort:   acPort,
 		PublicPort:      pubPort,
@@ -6000,6 +6023,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 			WorkDir:        workDir,
 			ExtraArgs:      p.ExtraArgs,
 			AgentSessionID: agentSessionID,
+			OriginUUID:     p.OriginUUID,
 		},
 	}
 	sessions[p.UUID] = sess
@@ -9866,17 +9890,27 @@ var chatNudgeDelay = 4 * time.Second
 // first message, and an agent whose turn ended without a pending send_message
 // ignores every later one too.
 func wakeAgentForQueuedChat(sess *Session) {
+	wakeAgentForPushedChat(sess, false)
+}
+
+// wakeAgentForPushedChat is wakeAgentForQueuedChat with a choice about an
+// attached browser. evenWithBrowser=false defers to the page, which types the
+// nudge itself after a message typed in it. A session's FIRST message pushed by
+// the server (startSessionWithFirstMessage) passes true: no page typed it, so
+// no page will nudge, and the side session's tab is often already open. The
+// parked/unread checks below still keep a nudge from being typed needlessly.
+func wakeAgentForPushedChat(sess *Session, evenWithBrowser bool) {
 	if sess == nil || sess.AgentChatPort == 0 {
 		return
 	}
 	// A browser attached to this session types the nudge itself. Staying out of
 	// its way is what keeps the text from being typed twice.
-	if sess.ClientCount() > 0 {
+	if !evenWithBrowser && sess.ClientCount() > 0 {
 		return
 	}
 	go func() {
 		time.Sleep(chatNudgeDelay)
-		if sess.ClientCount() > 0 {
+		if !evenWithBrowser && sess.ClientCount() > 0 {
 			return
 		}
 		if agentIsParkedOnChat(sess) {
@@ -10429,6 +10463,7 @@ type mcpSessionInfo struct {
 	RecordingUUID string `json:"recordingUUID,omitempty"`
 	Busy          *bool  `json:"busy,omitempty"`
 	Ending        bool   `json:"ending,omitempty"`
+	OriginUUID    string `json:"originUUID,omitempty"`
 }
 
 // listSessionsSnapshot builds the list_sessions payload. Never returns nil, so
@@ -10457,7 +10492,8 @@ func listSessionsSnapshot() []mcpSessionInfo {
 			// Read the field directly: this block already holds sess.mu for
 			// reading, and calling isEnding() here would re-acquire it -- which
 			// deadlocks the moment a writer is queued between the two RLocks.
-			Ending: sess.ending,
+			Ending:     sess.ending,
+			OriginUUID: sess.OriginUUID,
 		})
 		agentSessionIDs = append(agentSessionIDs, sess.AgentSessionID)
 		sess.mu.RUnlock()
@@ -10529,57 +10565,15 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 	})
 
 	// create_session
-	type createSessionArgs struct {
-		Assistant string `json:"assistant" jsonschema:"Agent binary name (e.g. claude, gemini)"`
-		Name      string `json:"name,omitempty" jsonschema:"Session display name"`
-		Branch    string `json:"branch,omitempty" jsonschema:"Git branch to create worktree for"`
-		RepoPath  string `json:"repo_path" jsonschema:"required,Repository path for worktree creation"`
-		ExtraArgs string `json:"extra_args,omitempty" jsonschema:"Extra CLI flags appended to the agent command, e.g. --channels server:agent-chat"`
-	}
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "create_session",
-		Description: "Create a new agent session",
+		Description: "Create a new agent session. With first_message, the new session starts with that text already in its chat (delivered as the user's own message, agent woken), records your session as its origin (originUUID in list_sessions), and the result adds url, delivered and, if delivery failed, error.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args createSessionArgs) (*mcp.CallToolResult, any, error) {
-		if args.Assistant == "" {
-			return nil, nil, fmt.Errorf("assistant is required")
-		}
-		if args.RepoPath == "" {
-			return nil, nil, fmt.Errorf("repo_path is required")
-		}
-		// The calling session is identified by its per-session MCP auth key
-		// (injected by mcpAuthMiddleware). Hard-fail when absent: without a
-		// trusted caller identity we cannot safely inherit credentials, and
-		// an unauthenticated /mcp request should never reach here.
-		parentUUID := callerSessionFromContext(ctx)
-		if parentUUID == "" {
-			return nil, nil, fmt.Errorf("unauthenticated: missing calling session identity")
-		}
-		sessionUUID := uuid.New().String()
-		// MCP create_session is an explicit, authenticated creation action: it
-		// mints the UUID and creates eagerly (allowCreate=true). The browser
-		// later attaches to this now-live session via the WS live path.
-		sess, _, err := getOrCreateSession(SessionParams{
-			UUID:             sessionUUID,
-			Assistant:        args.Assistant,
-			Name:             args.Name,
-			Branch:           args.Branch,
-			RepoPath:         args.RepoPath,
-			SessionMode:      "chat",
-			ExtraArgs:        args.ExtraArgs,
-			InheritCredsFrom: parentUUID,
-		}, true)
+		text, err := createSessionTool(callerSessionFromContext(ctx), args)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to create session: %w", err)
+			return nil, nil, err
 		}
-		sess.startPTYReader()
-		info := map[string]string{
-			"uuid":      sess.UUID,
-			"name":      sess.Name,
-			"assistant": sess.Assistant,
-			"workDir":   sess.WorkDir,
-		}
-		data, _ := json.Marshal(info)
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
 	})
 
 	// end_session

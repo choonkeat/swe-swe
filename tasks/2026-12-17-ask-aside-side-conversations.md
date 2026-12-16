@@ -72,22 +72,39 @@ agent-chat (`/repos/agent-chat`):
 
 ## Phases
 
-### Phase 1 -- P1 + P2 on the server (swe-swe)
+### Phase 1 -- P1 + P2 on the server (swe-swe) [DONE]
 
-1. Add `ParentUUID string` to `SessionParams` / `Session`; persist it in the
+1. [x] Add `ParentUUID string` to `SessionParams` / `Session`; persist it in the
    session metadata so it survives a server restart and shows in
    `list_sessions`.
-2. New endpoint `POST /api/session/{parent-uuid}/aside` with `text` (the full
+   DONE as `OriginUUID` (metadata `origin_uuid`, list_sessions/status
+   `originUUID`): `Session.ParentUUID` already exists and means "terminal
+   child sharing the parent's ports", so reusing it would give side sessions
+   that sharing.
+2. [x] New endpoint `POST /api/session/{parent-uuid}/aside` with `text` (the full
    first message). It creates the child (same repo dir, assistant, branch as
    parent; `InheritCredsFrom` + `ParentUUID` = parent), waits until the
    child's agent-chat answers, pushes `text`, wakes the agent, returns
    `{uuid, url}`.
-3. MCP: add optional `first_message` to `create_session` that does the same
+   DONE in `session_aside.go`: `startSessionWithFirstMessage` (P1) returns
+   `{uuid, url, delivered, error?}`; message pushed unstamped (user's words);
+   wake fires even with a tab attached; shared-session guests get 403. Retry
+   deadline is the existing `chatPushWait` (60s). Fallback is
+   `delivered:false` -- pre-filling the text box needs agent-chat (Phase 2).
+3. [x] MCP: add optional `first_message` to `create_session` that does the same
    (this is what assistant-mode will call; parent = caller).
-4. Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same
+   DONE: `createSessionTool`; result adds `url`, `delivered`, `originUUID`,
+   `error?` only when `first_message` is given.
+4. [x] Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same
    way `fork_session` is passed).
+   DONE: status frame `originUUID` -> `setAgentChatSessionParams` in
+   `static/modules/url-builder.js`.
 - Verify: `make test`; unit tests for ParentUUID persistence and for "message
   delivered after agent-chat becomes ready" (inject a slow-ready fake).
+  DONE 2026-12-17: `make test` EXIT=0; live e2e (simple mode) -- aside POST
+  delivered in 7s, agent woke and answered, iframe has `parent_session`,
+  metadata has `origin_uuid`. Log: `tasks/2026-12-17-ask-aside-side-conversations-phase1.log`.
+  PHASE 1 COMPLETE.
 - Risk: agent-chat not yet listening when we push. Retry with a deadline
   (~30s); on failure the child still opens and the user sees the message
   pre-filled in the text box instead (fallback, logged).
