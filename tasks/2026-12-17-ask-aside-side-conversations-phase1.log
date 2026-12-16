@@ -11,3 +11,5 @@
 084112 step4 RED observed: SyntaxError -- url-builder.js does not provide an export named 'setAgentChatSessionParams' (as expected)
 084112 step4 GREEN: setAgentChatSessionParams in url-builder.js; terminal-ui.js stores msg.originUUID and calls it when building the agent-chat iframe src; url-builder 113/113, all static/modules 533/533 PASS. terminal-ui.js wiring itself is not unit-testable (template placeholders) -> covered by live check
 084158 verify: make test (full chain incl. golden test-cli, test-js, test-server); expect all PASS
+084352 verify observed: make test EXIT=0; every package ok (cmd/swe-swe golden, swe-swe-server, mcp, mcp-cli-proxy, prctx, swe-run...), 977 '--- PASS' lines, no FAIL
+084352 live check: make e2e-up-simple (port 9780); in MCP browser log in, open a chat session (parent), POST /api/session/<parent>/aside text=... from the page; expect JSON {uuid,url,delivered:true}; open url: agent-chat iframe src has parent_session=<parent> and the chat shows the message; list_sessions-equivalent shows originUUID
