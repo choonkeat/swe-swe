@@ -164,6 +164,11 @@ func scopedPathAllowed(scope, path string) bool {
 		path == "/api/server/env":
 		return false
 	}
+	// Starting a side session is spawning one, even from the guest's own
+	// session.
+	if strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/aside") {
+		return false
+	}
 
 	// UUID-bearing session paths (/session, /ws, /proxy, /api/session): allow
 	// only the guest's own session.

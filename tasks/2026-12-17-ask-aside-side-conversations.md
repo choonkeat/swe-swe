@@ -81,11 +81,16 @@ agent-chat (`/repos/agent-chat`):
    `originUUID`): `Session.ParentUUID` already exists and means "terminal
    child sharing the parent's ports", so reusing it would give side sessions
    that sharing.
-2. New endpoint `POST /api/session/{parent-uuid}/aside` with `text` (the full
+2. [x] New endpoint `POST /api/session/{parent-uuid}/aside` with `text` (the full
    first message). It creates the child (same repo dir, assistant, branch as
    parent; `InheritCredsFrom` + `ParentUUID` = parent), waits until the
    child's agent-chat answers, pushes `text`, wakes the agent, returns
    `{uuid, url}`.
+   DONE in `session_aside.go`: `startSessionWithFirstMessage` (P1) returns
+   `{uuid, url, delivered, error?}`; message pushed unstamped (user's words);
+   wake fires even with a tab attached; shared-session guests get 403. Retry
+   deadline is the existing `chatPushWait` (60s). Fallback is
+   `delivered:false` -- pre-filling the text box needs agent-chat (Phase 2).
 3. MCP: add optional `first_message` to `create_session` that does the same
    (this is what assistant-mode will call; parent = caller).
 4. Pass `parent_session=<uuid>` into the child's agent-chat iframe URL (same

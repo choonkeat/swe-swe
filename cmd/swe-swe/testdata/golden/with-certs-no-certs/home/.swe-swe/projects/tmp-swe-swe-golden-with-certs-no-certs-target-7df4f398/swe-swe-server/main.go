@@ -3050,6 +3050,13 @@ func main() {
 			return
 		}
 
+		// Side conversation: POST /api/session/{uuid}/aside -> a new chat
+		// session started from this one, first message delivered.
+		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/aside") {
+			handleSessionAsideAPI(w, r)
+			return
+		}
+
 		// Session share-link endpoint: POST /api/session/{uuid}/share ->
 		// {url, password} for boxing a guest into just this session.
 		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/share") {
@@ -9883,17 +9890,27 @@ var chatNudgeDelay = 4 * time.Second
 // first message, and an agent whose turn ended without a pending send_message
 // ignores every later one too.
 func wakeAgentForQueuedChat(sess *Session) {
+	wakeAgentForPushedChat(sess, false)
+}
+
+// wakeAgentForPushedChat is wakeAgentForQueuedChat with a choice about an
+// attached browser. evenWithBrowser=false defers to the page, which types the
+// nudge itself after a message typed in it. A session's FIRST message pushed by
+// the server (startSessionWithFirstMessage) passes true: no page typed it, so
+// no page will nudge, and the side session's tab is often already open. The
+// parked/unread checks below still keep a nudge from being typed needlessly.
+func wakeAgentForPushedChat(sess *Session, evenWithBrowser bool) {
 	if sess == nil || sess.AgentChatPort == 0 {
 		return
 	}
 	// A browser attached to this session types the nudge itself. Staying out of
 	// its way is what keeps the text from being typed twice.
-	if sess.ClientCount() > 0 {
+	if !evenWithBrowser && sess.ClientCount() > 0 {
 		return
 	}
 	go func() {
 		time.Sleep(chatNudgeDelay)
-		if sess.ClientCount() > 0 {
+		if !evenWithBrowser && sess.ClientCount() > 0 {
 			return
 		}
 		if agentIsParkedOnChat(sess) {
