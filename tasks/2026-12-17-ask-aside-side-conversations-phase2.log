@@ -1,0 +1,1 @@
+092858 phase2 step1 RED: node --test aside-launch.test.js -> expect module-not-found (aside-launch.js missing); go test AsideAPIGet -> expect GET 405 instead of 200 launch page, and Rejects GET-guest 405 not 403. (Old phase-1 assertion 'GET -> 405' changed to DELETE -> 405: GET now serves a side-effect-free page by design decision 'Use a link')
