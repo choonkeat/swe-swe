@@ -3090,8 +3090,23 @@ func main() {
 				return
 			}
 
-			// Get assistant from query param
-			assistant := r.URL.Query().Get("assistant")
+			// A link to a running session may be bare (/session/<uuid>):
+			// fill the assistant and chat/terminal mode from the session
+			// itself. A link that names a new session must carry both.
+			sessionsMu.RLock()
+			existingSession, exists := sessions[sessionUUID]
+			sessionsMu.RUnlock()
+			// Being torn down: send the user home rather than render a terminal
+			// whose WebSocket is about to be refused with errSessionGone.
+			if exists && existingSession.isEnding() {
+				http.Redirect(w, r, "/", http.StatusFound)
+				return
+			}
+			var known *Session
+			if exists {
+				known = existingSession
+			}
+			assistant, sessionMode := resolveSessionPageParams(r.URL.Query(), known)
 			if assistant == "" {
 				// No assistant specified, redirect to selection
 				http.Redirect(w, r, "/", http.StatusFound)
@@ -3116,15 +3131,6 @@ func main() {
 
 			// If session already exists with different assistant, redirect to correct URL
 			// preserving all other query params (pwd, branch, name, session, etc.)
-			sessionsMu.RLock()
-			existingSession, exists := sessions[sessionUUID]
-			sessionsMu.RUnlock()
-			// Being torn down: send the user home rather than render a terminal
-			// whose WebSocket is about to be refused with errSessionGone.
-			if exists && existingSession.isEnding() {
-				http.Redirect(w, r, "/", http.StatusFound)
-				return
-			}
 			if exists && existingSession.Assistant != assistant {
 				q := r.URL.Query()
 				q.Set("assistant", existingSession.Assistant)
@@ -3184,6 +3190,7 @@ func main() {
 				InitSHA           string
 				LocalGPGOverrides string
 				LocalRemoteHost   string
+				SessionMode       string
 			}{
 				UUID:              sessionUUID,
 				UUIDShort:         uuidShort,
@@ -3196,6 +3203,7 @@ func main() {
 				InitSHA:           initSHA,
 				LocalGPGOverrides: localGPGOverrides,
 				LocalRemoteHost:   localRemoteHost,
+				SessionMode:       sessionMode,
 			}
 			if err := indexTemplate.Execute(w, data); err != nil {
 				log.Printf("Template error: %v", err)
@@ -11609,4 +11617,24 @@ func testGitLabAPI(ctx context.Context, reqURL, token string) (handled, ok bool,
 	}
 	// 404 or anything else: not a GitLab API surface. Fall back.
 	return false, false, ""
+}
+
+// resolveSessionPageParams returns the assistant and chat/terminal mode a
+// session page should render with. Values named in the link win; when the
+// link omits them and the session is already running (existing != nil),
+// they come from that session, so a bare /session/<uuid> link opens the
+// right agent in the right view. A not-yet-created session gets only what
+// the link carries: its creation needs the link to say what to build.
+func resolveSessionPageParams(q url.Values, existing *Session) (assistant, mode string) {
+	assistant = q.Get("assistant")
+	mode = q.Get("session")
+	if existing != nil {
+		if assistant == "" {
+			assistant = existing.Assistant
+		}
+		if mode == "" {
+			mode = existing.SessionMode
+		}
+	}
+	return assistant, mode
 }
