@@ -138,12 +138,14 @@ Steps (decided 2026-12-17):
    Phase 1 endpoint, same origin), then replaces itself with the returned
    session URL. Errors are shown on the page. Pure logic in
    `static/modules/aside-launch.js` (node-tested).
-2. agent-chat: **Ask aside** button next to "Draft reply", only when
+2. [x] agent-chat: **Ask aside** button next to "Draft reply", only when
    `fork_session` is set. Click opens an inline box: quote (read-only),
    question field, Send. Cmd/Ctrl+Enter sends. Chat-log path is fetched when
    the box opens, so Send stays a synchronous click (no popup block).
-3. agent-chat: first-message format (above) + link builder; Send is an `<a
+3. [x] agent-chat: first-message format (above) + link builder; Send is an `<a
    target=_blank>` whose href is kept current as the user types.
+   DONE steps 2+3: agent-chat 7d3028f on branch `aside-thread`
+   (`/repos/agent-chat/worktrees/aside-thread`), e2e/ask-aside.spec.cjs 3/3.
 4. Live check: agent-chat Playwright e2e (button, box, href + decoded
    message); swe-swe e2e container: open a hand-built aside link, child
    session starts and its agent gets the message. (The container runs the
