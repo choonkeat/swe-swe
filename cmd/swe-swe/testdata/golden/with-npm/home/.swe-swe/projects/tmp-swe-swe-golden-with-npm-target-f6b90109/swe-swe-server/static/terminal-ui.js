@@ -588,6 +588,14 @@ class TerminalUI extends HTMLElement {
         return this.getAttribute('assistant') || '';
     }
 
+    // True when this page should open in Agent Chat. The server fills
+    // data-session-mode from the running session, so a bare
+    // /session/<uuid> link works; the ?session= link param is the fallback.
+    isChatSessionPage() {
+        const mode = this.dataset.sessionMode || new URLSearchParams(location.search).get('session');
+        return mode === 'chat';
+    }
+
     get links() {
         return this.getAttribute('links') || '';
     }
@@ -667,7 +675,7 @@ class TerminalUI extends HTMLElement {
             // _agentChatPending gates _isPaneKnown / (Loading) label;
             // _agentChatProbing is reserved for the in-flight probe so the
             // WS-init probe at line 1231 can run.
-            if (new URLSearchParams(location.search).get('session') === 'chat') {
+            if (this.isChatSessionPage()) {
                 this._agentChatPending = true;
                 this.autoAddPaneToHome('agent-chat', { activate: false });
                 this.startChatLoadingAnimation();
@@ -2382,7 +2390,7 @@ class TerminalUI extends HTMLElement {
                                     if (ph) ph.classList.add('hidden');
                                     // Loading complete -- remove loading indicator and activate tab
                                     this.stopChatLoadingAnimation();
-                                    if (new URLSearchParams(location.search).get('session') === 'chat') {
+                                    if (this.isChatSessionPage()) {
                                         // Slot-model activation: page-load auto-add used
                                         // activate:false to keep Agent Terminal focused
                                         // while the probe ran; now the iframe is usable,
