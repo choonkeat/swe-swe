@@ -161,7 +161,7 @@ Steps (decided 2026-12-17):
   the button reaches users only after an agent-chat publish.
   Log: `tasks/2026-12-17-ask-aside-side-conversations-phase2.log`.
 
-### Phase 3 -- Bring back (P3) [IN PROGRESS]
+### Phase 3 -- Bring back (P3) [DONE]
 
 1. In a child session (iframe has `parent_session`), show a **Bring back**
    button in the chat header.
@@ -200,7 +200,7 @@ Steps:
    origin's agent-chat, records `brought_back_at` in the side session's
    metadata (Phase 4's Discard warning). Does NOT wake the origin's agent --
    the user sends the summary. Go tests with a stubbed orchestrator.
-5. Verify: both `make test`; a swe-swe integration test that drives a real
+5. [x] Verify: both `make test`; a swe-swe integration test that drives a real
    agent-chat binary (skipped unless AGENT_CHAT_BIN is set) for the
    swe-swe -> post_card hop. The full click-through needs the released
    agent-chat (swe-swe always runs the latest published one), so it is
