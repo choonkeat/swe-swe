@@ -838,6 +838,12 @@ test('setAgentChatSessionParams sets fork_session and parent_session for a side 
     assert.strictEqual(u.searchParams.get('parent_session'), 'parent');
 });
 
+test('setAgentChatSessionParams tells agent-chat this swe-swe has the aside page', () => {
+    const u = new URL('http://h:9/proxy/s/agentchat/');
+    setAgentChatSessionParams(u, 's', '');
+    assert.deepStrictEqual(u.searchParams.get('features').split(','), ['aside']);
+});
+
 test('setAgentChatSessionParams omits parent_session for a normal session', () => {
     const u = new URL('http://h:9/proxy/s/agentchat/');
     setAgentChatSessionParams(u, 's', '');

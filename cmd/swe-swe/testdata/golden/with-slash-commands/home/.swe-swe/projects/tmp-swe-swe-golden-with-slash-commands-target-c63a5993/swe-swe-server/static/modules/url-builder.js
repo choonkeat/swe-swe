@@ -70,11 +70,19 @@ export function buildAgentChatUrl(baseUrl, sessionUUID) {
 }
 
 /**
+ * Features this swe-swe offers agent-chat, sent as features=a,b on its
+ * iframe URL. aside: the Ask aside launch page /api/session/<uuid>/aside.
+ */
+export const AGENT_CHAT_FEATURES = ['aside'];
+
+/**
  * Set the session links agent-chat reads from its iframe URL.
  * fork_session (this live session) enables the per-bubble "fork" button;
  * parent_session (the chat this session was started from as a side
  * conversation) tells agent-chat where "Bring back" goes. parent_session is
- * omitted for a normal session.
+ * omitted for a normal session. features lists the swe-swe pages agent-chat
+ * may link to; agent-chat hides a button whose feature is not listed, so an
+ * older swe-swe (no features) never gets a link to a page it lacks.
  * @param {URL} u - The agent-chat iframe URL, modified in place
  * @param {string|null} sessionUUID - This session's UUID
  * @param {string|null} originUUID - The origin session's UUID, if any
@@ -82,6 +90,7 @@ export function buildAgentChatUrl(baseUrl, sessionUUID) {
 export function setAgentChatSessionParams(u, sessionUUID, originUUID) {
     if (!sessionUUID) return;
     u.searchParams.set('fork_session', sessionUUID);
+    u.searchParams.set('features', AGENT_CHAT_FEATURES.join(','));
     if (originUUID) {
         u.searchParams.set('parent_session', originUUID);
     }
