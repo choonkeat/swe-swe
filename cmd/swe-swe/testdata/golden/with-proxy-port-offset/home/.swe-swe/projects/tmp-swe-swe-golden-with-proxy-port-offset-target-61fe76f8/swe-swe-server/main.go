@@ -445,6 +445,9 @@ type RecordingMetadata struct {
 	// conversation (Ask aside / create_session first_message). Not ParentUUID:
 	// that means a terminal child sharing the parent's ports.
 	OriginUUID string `json:"origin_uuid,omitempty"`
+	// BroughtBackAt is when this side conversation was last brought back to
+	// its origin (bring_back). Phase 4's Discard warning reads it.
+	BroughtBackAt *time.Time `json:"brought_back_at,omitempty"`
 }
 
 // Visitor represents a client that joined the session
@@ -10570,6 +10573,21 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 		Description: "Create a new agent session. With first_message, the new session starts with that text already in its chat (delivered as the user's own message, agent woken), records your session as its origin (originUUID in list_sessions), and the result adds url, delivered and, if delivery failed, error.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, args createSessionArgs) (*mcp.CallToolResult, any, error) {
 		text, err := createSessionTool(callerSessionFromContext(ctx), args)
+		if err != nil {
+			return nil, nil, err
+		}
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
+	})
+
+	// bring_back (P3): a side session reports back to the chat it came from.
+	type bringBackArgs struct {
+		Summary string `json:"summary" jsonschema:"required,A short summary (3 to 6 lines, plain words) of what this side conversation found, written for the original chat"`
+	}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "bring_back",
+		Description: "Bring this side conversation back to the chat it was started from (sessions started with Ask aside or create_session first_message). Posts a card into the original chat with a link to this conversation, its chat log path, the starting quote, the message count and your summary; the summary is drafted into the user's text box there. Call it when the user asks to bring the conversation back. On error, show the summary to the user instead.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args bringBackArgs) (*mcp.CallToolResult, any, error) {
+		text, err := bringBackTool(callerSessionFromContext(ctx), args.Summary)
 		if err != nil {
 			return nil, nil, err
 		}

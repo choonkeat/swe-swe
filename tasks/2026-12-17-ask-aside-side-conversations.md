@@ -180,19 +180,19 @@ Decided 2026-12-17: option A -- the child agent writes the summary.
 
 Steps:
 
-1. agent-chat: orchestrator tool `post_card` publishes a persisted "card"
+1. [x] agent-chat: orchestrator tool `post_card` publishes a persisted "card"
    event {kind: "bringBack", child_session, child_url, log_path, quote,
    message_count, summary}. The md chat-log export renders it (a "SIDE
    CONVERSATION" block with the log path -- what Phase 4 reads back). Go tests.
-2. agent-chat: the browser renders the card (quote, N messages, link to the
+2. [x] agent-chat: the browser renders the card (quote, N messages, link to the
    side session, log path, summary, "Put summary in text box"). A card that
    arrives LIVE appends a draft to the text box (link + summary); a replayed
    card does not. e2e.
-3. agent-chat: **Bring back** button in the chat header when the iframe has
+3. [x] agent-chat: **Bring back** button in the chat header when the iframe has
    `parent_session`. Click sends an ordinary user message into THIS (side)
    chat asking the agent to write a 3-6 line summary and call the swe-swe
    tool `bring_back` with it. e2e.
-4. swe-swe: MCP tool `bring_back(summary)`; caller = the side session (auth
+4. [x] swe-swe: MCP tool `bring_back(summary)`; caller = the side session (auth
    key). Needs OriginUUID and a live origin with agent-chat, else a clear
    error telling the agent to hand the summary to the user. Collects log path
    (chatlog_status), message count + starting quote (first user message's
