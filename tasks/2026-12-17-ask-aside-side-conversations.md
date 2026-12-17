@@ -109,7 +109,7 @@ agent-chat (`/repos/agent-chat`):
   (~30s); on failure the child still opens and the user sees the message
   pre-filled in the text box instead (fallback, logged).
 
-### Phase 2 -- Ask aside button (agent-chat)
+### Phase 2 -- Ask aside button (agent-chat) [DONE]
 
 1. Next to "Draft reply", add **Ask aside** (only when the iframe has
    `fork_session`, i.e. running inside swe-swe).
@@ -123,11 +123,43 @@ agent-chat (`/repos/agent-chat`):
    > ...
    Question: <typed question>
    ```
-   POSTs to `/api/session/<fork_session>/aside` on the parent origin, opens the
-   returned URL in a new tab.
+   ~~POSTs to `/api/session/<fork_session>/aside` on the parent origin, opens
+   the returned URL in a new tab.~~ Replaced 2026-12-17 (user: "Use a link"):
+   Send is a plain link, opened in a new tab, to
+   `<parent origin>/api/session/<fork_session>/aside#text=<message>`. A
+   cross-origin POST from the iframe would need CORS, and opening the tab only
+   after a ~7s POST gets popup-blocked. The fragment never reaches the server
+   (stays out of logs).
+
+Steps (decided 2026-12-17):
+
+1. [x] swe-swe: `GET /api/session/{uuid}/aside` serves a small launch page with
+   no side effects. Its script reads `#text=`, POSTs it to the same path (the
+   Phase 1 endpoint, same origin), then replaces itself with the returned
+   session URL. Errors are shown on the page. Pure logic in
+   `static/modules/aside-launch.js` (node-tested).
+2. [x] agent-chat: **Ask aside** button next to "Draft reply", only when
+   `fork_session` is set. Click opens an inline box: quote (read-only),
+   question field, Send. Cmd/Ctrl+Enter sends. Chat-log path is fetched when
+   the box opens, so Send stays a synchronous click (no popup block).
+3. [x] agent-chat: first-message format (above) + link builder; Send is an `<a
+   target=_blank>` whose href is kept current as the user types.
+   DONE steps 2+3: agent-chat 7d3028f on branch `aside-thread`
+   (`/repos/agent-chat/worktrees/aside-thread`), e2e/ask-aside.spec.cjs 3/3.
+4. [x] Live check: agent-chat Playwright e2e (button, box, href + decoded
+   message); swe-swe e2e container: open a hand-built aside link, child
+   session starts and its agent gets the message. (The container runs the
+   PUBLISHED agent-chat, so the button itself is only checked in agent-chat's
+   own e2e until it is released.)
 - Verify: Playwright e2e in agent-chat for the button + message format;
   swe-swe e2e that a side session actually starts and its agent receives the
   message.
+  DONE 2026-12-17: swe-swe `make test` EXIT=0 (985 pass); agent-chat
+  `make test` EXIT=0 (332 e2e pass, 1 pre-existing skip); live e2e: link ->
+  launch page -> new session with message delivered, agent answered.
+  agent-chat change is on branch `aside-thread` (7d3028f), NOT released --
+  the button reaches users only after an agent-chat publish.
+  Log: `tasks/2026-12-17-ask-aside-side-conversations-phase2.log`.
 
 ### Phase 3 -- Bring back (P3)
 

@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"log"
 	"net/http"
 	"net/url"
@@ -105,12 +106,20 @@ func buildAsideParams(parent *Session, childUUID, name string) SessionParams {
 // asideMaxBytes caps the form body: a quote plus a question, not a file.
 const asideMaxBytes = 256 << 10
 
-// handleSessionAsideAPI handles POST /api/session/{parent-uuid}/aside with form
-// fields text (required, the full first message) and name (optional). It
-// blocks until the first message is delivered or delivery gives up, then
-// answers {uuid, url, delivered, error?}. Owner-only, like /api/session/new.
+// handleSessionAsideAPI handles /api/session/{parent-uuid}/aside.
+//
+// POST, form fields text (required, the full first message) and name
+// (optional): blocks until the first message is delivered or delivery gives
+// up, then answers {uuid, url, delivered, error?}.
+//
+// GET: serves the launch page and nothing else (no side effects). agent-chat's
+// Ask aside opens <this path>#text=... in a new tab; the page's script
+// (static/modules/aside-launch.js) POSTs the fragment here from the same
+// origin and then replaces itself with the new session.
+//
+// Both are owner-only, like /api/session/new.
 func handleSessionAsideAPI(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
+	if r.Method != http.MethodPost && r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
 		return
 	}
@@ -124,6 +133,14 @@ func handleSessionAsideAPI(w http.ResponseWriter, r *http.Request) {
 	sessionsMu.RUnlock()
 	if parentUUID == "" || !ok || parent.isEnding() {
 		http.Error(w, "Session not found", http.StatusNotFound)
+		return
+	}
+	if r.Method == http.MethodGet {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-store")
+		if err := asideLaunchPage.Execute(w, map[string]string{"PostURL": "/api/session/" + parentUUID + "/aside"}); err != nil {
+			log.Printf("Session %s: aside launch page: %v", parentUUID, err)
+		}
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, asideMaxBytes)
@@ -211,3 +228,56 @@ func createSessionTool(callerUUID string, args createSessionArgs) (string, error
 	data, _ := json.Marshal(info)
 	return string(data), nil
 }
+
+// asideLaunchPage is the GET page behind an Ask aside link. The POST target
+// rides in a data attribute (attribute-escaped by html/template); the script
+// itself is static.
+var asideLaunchPage = template.Must(template.New("aside-launch").Parse(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Ask aside - swe-swe</title>
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<style>
+body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
+@media (prefers-color-scheme: dark) { body { background: #1e1e1e; color: #ddd; } textarea { background: #2a2a2a; color: #ddd; } }
+textarea { width: 100%; min-height: 10rem; font: inherit; }
+.error { color: #c0392b; }
+</style>
+</head>
+<body>
+<main id="aside" data-post="{{.PostURL}}">
+<p id="aside-status">Starting a side conversation...</p>
+</main>
+<script type="module">
+import { launchAside } from '/modules/aside-launch.js';
+const main = document.getElementById('aside');
+function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
+function show(state) {
+  main.replaceChildren();
+  if (state.kind === 'starting') { main.append(el('p', 'Starting a side conversation...')); return; }
+  if (state.kind === 'missing') { main.append(el('p', 'This Ask aside link has no message in it. Close this tab and use Ask aside again.')); return; }
+  if (state.kind === 'undelivered') {
+    main.append(el('p', 'The side conversation started, but its chat did not accept the message yet.', 'error'));
+    if (state.error) main.append(el('p', state.error, 'error'));
+    const p = el('p', 'Copy your message, then ');
+    const a = el('a', 'open the side conversation'); a.href = state.url; p.append(a, document.createTextNode(' and paste it into the chat.'));
+    main.append(p);
+  } else {
+    main.append(el('p', 'Could not start the side conversation.', 'error'), el('p', state.error || '', 'error'), el('p', 'Your message, so it is not lost:'));
+  }
+  const t = el('textarea'); t.value = state.text || ''; t.readOnly = true; main.append(t); t.select();
+}
+launchAside({
+  hash: location.hash,
+  postUrl: main.dataset.post,
+  fetch: (u, o) => fetch(u, o),
+  replace: (u) => location.replace(u),
+  show,
+  clearFragment: () => history.replaceState(null, '', location.pathname),
+});
+</script>
+</body>
+</html>
+`))
