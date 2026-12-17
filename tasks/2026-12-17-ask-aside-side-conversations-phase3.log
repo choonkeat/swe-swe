@@ -4,3 +4,4 @@
 111331 phase3 step2 RED: npx playwright test e2e/bring-back.spec.cjs; expect live-card test FAIL (.bring-back-card not found: browser ignores 'card' events); replay test FAIL (count 0 != 1)
 111538 phase3 step2 RED observed: live-card test FAIL '.bring-back-card element(s) not found'; replay test FAIL count 0 != 1 (as expected)
 111538 phase3 step2 GREEN: renderBringBackCard (title, N messages, Open link resolved against parent_url, log path, quote, summary, 'Put summary in text box') + live draft appended without stealing focus. First GREEN attempt: 1/2 -- replay test FAILED, the text box got the draft on reload because history streams through the live WS handler (not replayHistory). Fix: live = !historyStreaming. Rerun --retries=0: 2/2 PASS; screenshot checked
+111558 phase3 step3 RED: bring-back.spec 'in a side session' test; expect FAIL #btn-bring-back not found; 'no button outside' passes trivially
