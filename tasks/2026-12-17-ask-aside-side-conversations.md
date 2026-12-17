@@ -161,7 +161,7 @@ Steps (decided 2026-12-17):
   the button reaches users only after an agent-chat publish.
   Log: `tasks/2026-12-17-ask-aside-side-conversations-phase2.log`.
 
-### Phase 3 -- Bring back (P3)
+### Phase 3 -- Bring back (P3) [IN PROGRESS]
 
 1. In a child session (iframe has `parent_session`), show a **Bring back**
    button in the chat header.
@@ -175,6 +175,36 @@ Steps (decided 2026-12-17):
    themselves, so the main agent sees the link + summary.
 4. Record in the child that it has been brought back (for the Discard warning).
 - Verify: e2e: parent shows card, text box pre-filled, card link opens child.
+
+Decided 2026-12-17: option A -- the child agent writes the summary.
+
+Steps:
+
+1. agent-chat: orchestrator tool `post_card` publishes a persisted "card"
+   event {kind: "bringBack", child_session, child_url, log_path, quote,
+   message_count, summary}. The md chat-log export renders it (a "SIDE
+   CONVERSATION" block with the log path -- what Phase 4 reads back). Go tests.
+2. agent-chat: the browser renders the card (quote, N messages, link to the
+   side session, log path, summary, "Put summary in text box"). A card that
+   arrives LIVE appends a draft to the text box (link + summary); a replayed
+   card does not. e2e.
+3. agent-chat: **Bring back** button in the chat header when the iframe has
+   `parent_session`. Click sends an ordinary user message into THIS (side)
+   chat asking the agent to write a 3-6 line summary and call the swe-swe
+   tool `bring_back` with it. e2e.
+4. swe-swe: MCP tool `bring_back(summary)`; caller = the side session (auth
+   key). Needs OriginUUID and a live origin with agent-chat, else a clear
+   error telling the agent to hand the summary to the user. Collects log path
+   (chatlog_status), message count + starting quote (first user message's
+   Quote: section) from the side chat's history, posts the card to the
+   origin's agent-chat, records `brought_back_at` in the side session's
+   metadata (Phase 4's Discard warning). Does NOT wake the origin's agent --
+   the user sends the summary. Go tests with a stubbed orchestrator.
+5. Verify: both `make test`; a swe-swe integration test that drives a real
+   agent-chat binary (skipped unless AGENT_CHAT_BIN is set) for the
+   swe-swe -> post_card hop. The full click-through needs the released
+   agent-chat (swe-swe always runs the latest published one), so it is
+   checked after release.
 
 ### Phase 4 -- Logs + End dialog
 
