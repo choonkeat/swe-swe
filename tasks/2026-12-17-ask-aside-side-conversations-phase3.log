@@ -1,3 +1,4 @@
 111201 phase3 step1 RED (agent-chat bring-back): go test -run 'Card' ; expect build failure: Card type, postCard, Event.Card undefined
 111247 phase3 step1 RED observed: build failed -- undefined Card, postCard, Event.Card (as expected)
 111247 phase3 step1 GREEN: card.go (Card, postCard, cardChatLogBlock, orchestrator tool post_card), Event.Card, card in md export + stream lists; 5 Card tests PASS (publish, persists across reload, rejects incomplete, md block incl. log path, stream writes it); make unit-test (go vet + all go tests) ok
+111331 phase3 step2 RED: npx playwright test e2e/bring-back.spec.cjs; expect live-card test FAIL (.bring-back-card not found: browser ignores 'card' events); replay test FAIL (count 0 != 1)
