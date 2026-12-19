@@ -214,10 +214,10 @@ does it instead, and finds the children by origin_uuid + brought_back_at.
 A side log already committed on its own: unchanged -> nothing to stage;
 changed -> scrubbed and committed again.
 
-1. [ ] agent-chat: orchestrator tools `chatlog_close` (freeze, return paths;
+1. [x] agent-chat: orchestrator tools `chatlog_close` (freeze, return paths;
    names an untitled log with the given title) and `chatlog_reopen` (re-arm a
    frozen log with full backfill; a discarded log stays discarded).
-2. [ ] swe-swe: bring_back records the side log path (`brought_back_log`) and
+2. [x] swe-swe: bring_back records the side log path (`brought_back_log`) and
    re-opens a frozen side log first. New MCP tool `close_side_logs`: for each
    side session brought back to the caller -- live: freeze via chatlog_close,
    return its paths; ended: return the recorded log path if it still exists.

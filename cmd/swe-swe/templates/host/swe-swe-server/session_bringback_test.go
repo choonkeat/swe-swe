@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -22,7 +23,9 @@ type bringBackFixture struct {
 	parent, child *Session
 	cards         []map[string]any
 	parentCalls   []string
+	childCalls    []string
 	postCardReply string
+	reopenErr     error
 }
 
 func newBringBackFixture(t *testing.T) *bringBackFixture {
@@ -52,7 +55,10 @@ func newBringBackFixture(t *testing.T) *bringBackFixture {
 	swapOrchestrator(t, func(port int, tool string, args any) (string, error) {
 		switch port {
 		case 4200:
+			f.childCalls = append(f.childCalls, tool)
 			switch tool {
+			case "chatlog_reopen":
+				return "chat log is not frozen; nothing to reopen", f.reopenErr
 			case "chatlog_status":
 				return `{"enabled":true,"exists":true,"path":"` + filepath.Join(work, "agent-chats/2026-12/17-02-why-backoff.md") + `"}`, nil
 			case "get_chat_history":
@@ -109,6 +115,16 @@ func TestBringBackPostsCardToOrigin(t *testing.T) {
 	if f.child.Metadata.BroughtBackAt == nil {
 		t.Fatal("child not marked as brought back")
 	}
+	// Phase 4: a side log frozen by an earlier commit of the original chat
+	// is re-opened first, so this bring back's messages reach it; and the
+	// log's absolute path is recorded for close_side_logs after the side
+	// session ends.
+	if len(f.childCalls) == 0 || f.childCalls[0] != "chatlog_reopen" {
+		t.Errorf("child calls = %v, want chatlog_reopen first", f.childCalls)
+	}
+	if want := filepath.Join(f.child.WorkDir, "agent-chats/2026-12/17-02-why-backoff.md"); f.child.Metadata.BroughtBackLog != want {
+		t.Errorf("brought_back_log = %q, want %q", f.child.Metadata.BroughtBackLog, want)
+	}
 	data, err := os.ReadFile(filepath.Join(recordingsDir, "session-child-rec.metadata.json"))
 	if err != nil || !strings.Contains(string(data), `"brought_back_at"`) {
 		t.Errorf("brought_back_at not persisted (err=%v): %s", err, data)
@@ -161,5 +177,18 @@ func TestBringBackPostCardRejected(t *testing.T) {
 	}
 	if f.child.Metadata.BroughtBackAt != nil {
 		t.Error("must not mark a side session whose card was rejected")
+	}
+}
+
+// An agent-chat without chatlog_reopen (released before phase 4) must not
+// stop a bring back: the card still goes.
+func TestBringBackWithoutReopenSupport(t *testing.T) {
+	f := newBringBackFixture(t)
+	f.reopenErr = errors.New(`RPC error: unknown tool "chatlog_reopen"`)
+	if _, err := bringBackTool("child-uuid", "s"); err != nil {
+		t.Fatalf("err = %v", err)
+	}
+	if len(f.cards) != 1 {
+		t.Errorf("cards = %d, want 1", len(f.cards))
 	}
 }
