@@ -73,6 +73,10 @@ function openEndSessionDialog(uuid, button, info) {
             (info.titled ? '' : '  (untitled)');
     }
 
+    // A side session brought back: the original chat's card links here.
+    var discardWarning = document.getElementById('end-dialog-discard-warning');
+    if (discardWarning) { discardWarning.hidden = !info.broughtBack; }
+
     function close() {
         overlay.style.display = 'none';
         document.removeEventListener('keydown', onKey);

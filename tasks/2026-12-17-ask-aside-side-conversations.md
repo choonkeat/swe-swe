@@ -223,7 +223,7 @@ changed -> scrubbed and committed again.
    return its paths; ended: return the recorded log path if it still exists.
 3. [x] `/swe-swe:commit-session-chat-log`: call close_side_logs after
    chatlog_close; scrub + commit those paths in the same commit.
-4. [ ] End dialog: in a brought-back side session, one warning line under
+4. [x] End dialog: in a brought-back side session, one warning line under
    Discard. Status payload carries `broughtBackAt`.
 5. [ ] Verify: both `make test`; real-binary integration test; manual End
    dialog run in the test container.

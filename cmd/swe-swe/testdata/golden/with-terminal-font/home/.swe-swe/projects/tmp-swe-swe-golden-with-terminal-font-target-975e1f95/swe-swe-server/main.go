@@ -9695,6 +9695,9 @@ type chatLogInfo struct {
 	// need a git operation the user should make deliberately, not a side
 	// effect of ending a session.
 	Committed bool `json:"committed"`
+	// BroughtBack: a side session whose log the original chat's Bring back
+	// card links to; the End dialogs warn under Discard.
+	BroughtBack bool `json:"broughtBack"`
 }
 
 // sessionChatLog asks agent-chat where this session's chat-log export is.
@@ -9787,6 +9790,9 @@ func handleSessionChatLogAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	sess.mu.RLock()
+	info.BroughtBack = sess.Metadata != nil && sess.Metadata.BroughtBackAt != nil
+	sess.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(info)
 }
