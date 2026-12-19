@@ -1270,14 +1270,6 @@ terminal-ui.embedded-in-iframe .mobile-only {
     color: var(--text-muted);
 }
 
-.settings-panel__end-option-warning {
-    color: #dc2626;
-}
-
-.settings-panel__end-option-warning[hidden] {
-    display: none;
-}
-
 .settings-panel__end-option--danger .settings-panel__end-option-title {
     color: #dc2626;
 }

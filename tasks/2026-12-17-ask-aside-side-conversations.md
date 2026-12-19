@@ -1,5 +1,11 @@
 # Ask aside: side conversations that start pre-loaded and can come back
 
+> **2026-12-19: Bring back was removed** (Phases 3 and 4, P3, decisions 3, 5
+> and 6 below) after the first live test, at the user's request. The card,
+> the drafted summary and the side-log handling were too much machinery; a
+> simpler way to reference one session from another is to be designed later.
+> Phases 1 and 2 (Ask aside, OriginUUID) stay.
+
 ## Goal
 
 While reading a chat, the user selects text and asks a side question WITHOUT

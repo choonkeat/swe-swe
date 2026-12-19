@@ -82,8 +82,7 @@ func TestListSessionsShowsOriginUUID(t *testing.T) {
 	}
 }
 
-// Visible to the session page, which hands it to the agent-chat iframe as
-// parent_session (so a later "Bring back" knows where to go).
+// Visible to the session page.
 func TestStatusPayloadCarriesOriginUUID(t *testing.T) {
 	sess := &Session{UUID: "child", OriginUUID: "parent", WorkDir: "/workspace"}
 	if got := sess.buildStatusPayload(0, 24, 80)["originUUID"]; got != "parent" {

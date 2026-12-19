@@ -831,30 +831,23 @@ test('buildVNCViewerUrl returns null without a base', () => {
 // setAgentChatSessionParams: the session links handed to the agent-chat iframe
 import { setAgentChatSessionParams } from './url-builder.js';
 
-test('setAgentChatSessionParams sets fork_session and parent_session for a side session', () => {
+// Never parent_session: agent-chat 0.23 and 0.24 answer it with a "Bring back"
+// button, whose swe-swe side was removed.
+test('setAgentChatSessionParams sets fork_session and no parent_session', () => {
     const u = new URL('http://h:9/proxy/child/agentchat/');
-    setAgentChatSessionParams(u, 'child', 'parent');
+    setAgentChatSessionParams(u, 'child');
     assert.strictEqual(u.searchParams.get('fork_session'), 'child');
-    assert.strictEqual(u.searchParams.get('parent_session'), 'parent');
+    assert.strictEqual(u.searchParams.has('parent_session'), false);
 });
 
 test('setAgentChatSessionParams tells agent-chat this swe-swe has the aside page', () => {
     const u = new URL('http://h:9/proxy/s/agentchat/');
-    setAgentChatSessionParams(u, 's', '');
+    setAgentChatSessionParams(u, 's');
     assert.deepStrictEqual(u.searchParams.get('features').split(','), ['aside']);
-});
-
-test('setAgentChatSessionParams omits parent_session for a normal session', () => {
-    const u = new URL('http://h:9/proxy/s/agentchat/');
-    setAgentChatSessionParams(u, 's', '');
-    assert.strictEqual(u.searchParams.get('fork_session'), 's');
-    assert.strictEqual(u.searchParams.has('parent_session'), false);
-    setAgentChatSessionParams(u, 's', null);
-    assert.strictEqual(u.searchParams.has('parent_session'), false);
 });
 
 test('setAgentChatSessionParams sets nothing without a session uuid', () => {
     const u = new URL('http://h:9/x/');
-    setAgentChatSessionParams(u, null, 'parent');
+    setAgentChatSessionParams(u, null);
     assert.strictEqual(u.search, '');
 });
