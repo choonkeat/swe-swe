@@ -206,7 +206,29 @@ Steps:
    agent-chat (swe-swe always runs the latest published one), so it is
    checked after release.
 
-### Phase 4 -- Logs + End dialog
+### Phase 4 -- Logs + End dialog [DONE]
+
+Revised 2026-12-19 (user approved): each chat has its own agent-chat
+process, so the parent's agent-chat cannot freeze a child's log. swe-swe
+does it instead, and finds the children by origin_uuid + brought_back_at.
+A side log already committed on its own: unchanged -> nothing to stage;
+changed -> scrubbed and committed again.
+
+1. [x] agent-chat: orchestrator tools `chatlog_close` (freeze, return paths;
+   names an untitled log with the given title) and `chatlog_reopen` (re-arm a
+   frozen log with full backfill; a discarded log stays discarded).
+2. [x] swe-swe: bring_back records the side log path (`brought_back_log`) and
+   re-opens a frozen side log first. New MCP tool `close_side_logs`: for each
+   side session brought back to the caller -- live: freeze via chatlog_close,
+   return its paths; ended: return the recorded log path if it still exists.
+3. [x] `/swe-swe:commit-session-chat-log`: call close_side_logs after
+   chatlog_close; scrub + commit those paths in the same commit.
+4. [x] End dialog: in a brought-back side session, one warning line under
+   Discard. Status payload carries `broughtBackAt`.
+5. [x] Verify: both `make test`; real-binary integration test; manual End
+   dialog run in the test container.
+
+Original plan:
 
 1. `chatlog_close` in the parent also returns the paths of brought-back child
    logs that are still uncommitted (agent-chat knows them from its own card

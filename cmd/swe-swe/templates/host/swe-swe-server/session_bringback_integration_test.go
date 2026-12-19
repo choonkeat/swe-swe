@@ -132,3 +132,83 @@ func startRealAgentChat(t *testing.T, bin, dir, exportDir string) int {
 	}
 	return port
 }
+
+// TestSideLogsAgainstRealAgentChat: phase 4 with real agent-chat binaries
+// (needs the orchestrator chatlog_close / chatlog_reopen tools). Committing
+// the original chat freezes the brought-back side log; bringing the side
+// chat back again re-opens it with what was said meanwhile.
+func TestSideLogsAgainstRealAgentChat(t *testing.T) {
+	bin := os.Getenv("AGENT_CHAT_BIN")
+	if bin == "" {
+		t.Skip("AGENT_CHAT_BIN not set")
+	}
+	orig := recordingsDir
+	recordingsDir = t.TempDir()
+	t.Cleanup(func() { recordingsDir = orig })
+
+	work := t.TempDir()
+	parentPort := startRealAgentChat(t, bin, t.TempDir(), "")
+	childPort := startRealAgentChat(t, bin, work, "agent-chats")
+	parent := &Session{UUID: "parent-int", AgentChatPort: parentPort, Assistant: "claude", WorkDir: work}
+	child := &Session{
+		UUID: "child-int", Name: "side question", OriginUUID: "parent-int", AgentChatPort: childPort, Assistant: "claude",
+		WorkDir: work, RecordingPrefix: "session-child-int",
+		Metadata: &RecordingMetadata{UUID: "child-int", OriginUUID: "parent-int"},
+	}
+	swapSessions(t, map[string]*Session{"parent-int": parent, "child-int": child})
+
+	status := func() chatLogInfo {
+		out, err := callAgentChatOrchestrator(childPort, "chatlog_status", map[string]any{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var info chatLogInfo
+		json.Unmarshal([]byte(out), &info)
+		return info
+	}
+
+	if _, err := pushChatMessage(childPort, map[string]string{"text": sideFirstMessage}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bringBackTool("child-int", "First summary."); err != nil {
+		t.Fatalf("bring_back: %v", err)
+	}
+
+	res, err := closeSideLogs("parent-int")
+	if err != nil {
+		t.Fatalf("close_side_logs: %v", err)
+	}
+	t.Logf("close_side_logs: %+v", res)
+	info := status()
+	if !info.Stopped || !info.Titled || !strings.HasSuffix(info.Path, "-side-question.md") {
+		t.Fatalf("side log after close = %+v, want frozen and named after the session", info)
+	}
+	rel := relativeTo(work, info.Path)
+	found := false
+	for _, p := range res.Paths {
+		found = found || p == rel
+	}
+	if !found {
+		t.Errorf("paths %v missing %s", res.Paths, rel)
+	}
+	frozen, _ := os.ReadFile(info.Path)
+
+	if _, err := pushChatMessage(childPort, map[string]string{"text": "said after the freeze"}); err != nil {
+		t.Fatal(err)
+	}
+	if now, _ := os.ReadFile(info.Path); string(now) != string(frozen) {
+		t.Error("frozen side log changed")
+	}
+
+	if _, err := bringBackTool("child-int", "Second summary."); err != nil {
+		t.Fatalf("second bring_back: %v", err)
+	}
+	info = status()
+	data, _ := os.ReadFile(info.Path)
+	if info.Stopped || !strings.Contains(string(data), "said after the freeze") {
+		t.Errorf("side log not re-opened with backfill: stopped=%v\n%s", info.Stopped, data)
+	}
+	if child.Metadata.BroughtBackLog != info.Path {
+		t.Errorf("brought_back_log = %q, want %q", child.Metadata.BroughtBackLog, info.Path)
+	}
+}

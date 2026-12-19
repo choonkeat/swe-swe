@@ -448,6 +448,9 @@ type RecordingMetadata struct {
 	// BroughtBackAt is when this side conversation was last brought back to
 	// its origin (bring_back). Phase 4's Discard warning reads it.
 	BroughtBackAt *time.Time `json:"brought_back_at,omitempty"`
+	// BroughtBackLog is this side chat's md log (absolute) at its last bring
+	// back, so close_side_logs can still find it after the session ends.
+	BroughtBackLog string `json:"brought_back_log,omitempty"`
 }
 
 // Visitor represents a client that joined the session
@@ -9692,6 +9695,9 @@ type chatLogInfo struct {
 	// need a git operation the user should make deliberately, not a side
 	// effect of ending a session.
 	Committed bool `json:"committed"`
+	// BroughtBack: a side session whose log the original chat's Bring back
+	// card links to; the End dialogs warn under Discard.
+	BroughtBack bool `json:"broughtBack"`
 }
 
 // sessionChatLog asks agent-chat where this session's chat-log export is.
@@ -9784,6 +9790,9 @@ func handleSessionChatLogAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
+	sess.mu.RLock()
+	info.BroughtBack = sess.Metadata != nil && sess.Metadata.BroughtBackAt != nil
+	sess.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(info)
 }
@@ -10592,6 +10601,22 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 			return nil, nil, err
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
+	})
+
+	// close_side_logs (P4): the original chat's commit carries its side logs.
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "close_side_logs",
+		Description: "List the chat logs of side conversations that were brought back to THIS chat (Ask aside / create_session first_message + bring_back), freezing each one still running, so they can be scrubbed and committed together with this chat's own log. Call it right after chatlog_close when committing this session's chat log. Returns JSON {paths, notes}: paths to scrub and git add (relative to this session's working directory), notes about logs that could not be frozen. Side conversations never brought back are not listed.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, any, error) {
+		res, err := closeSideLogs(callerSessionFromContext(ctx))
+		if err != nil {
+			return nil, nil, err
+		}
+		if res.Paths == nil {
+			res.Paths = []string{}
+		}
+		data, _ := json.Marshal(res)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
 	})
 
 	// end_session

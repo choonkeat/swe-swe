@@ -649,6 +649,12 @@
             color: var(--text-secondary, #999);
             line-height: 1.45;
         }
+        .end-dialog__option-warning {
+            color: #dc2626;
+        }
+        .end-dialog__option-warning[hidden] {
+            display: none;
+        }
         .end-dialog__logname {
             font-size: 12px;
             color: var(--text-secondary, #999);
@@ -2448,6 +2454,7 @@
                     <button class="end-dialog__option end-dialog__option--danger" data-chatlog="discard">
                         <div class="end-dialog__option-title">Discard the log and end</div>
                         <div class="end-dialog__option-hint">Deletes this session's chat log, then ends. Shared assets are left alone.</div>
+                        <div class="end-dialog__option-hint end-dialog__option-warning" id="end-dialog-discard-warning" hidden>The original chat links to this conversation. Discarding breaks that link.</div>
                     </button>
                 </div>
             </div>

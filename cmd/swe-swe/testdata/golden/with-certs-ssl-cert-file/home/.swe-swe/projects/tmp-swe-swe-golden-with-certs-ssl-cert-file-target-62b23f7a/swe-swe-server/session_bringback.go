@@ -67,24 +67,28 @@ func sideChatStats(sess *Session) (quote string, count int) {
 	return quote, count
 }
 
-// sideChatLogPath is the side chat's md log, relative to its working
-// directory when it lies inside it (the origin shares that directory).
-// It asks chatlog_status directly rather than via sessionChatLog, which also
-// walks git history to answer "committed?" -- not needed here.
-func sideChatLogPath(sess *Session) string {
+// sideChatLogAbs is the side chat's md log, absolute. It asks chatlog_status
+// directly rather than via sessionChatLog, which also walks git history to
+// answer "committed?" -- not needed here.
+func sideChatLogAbs(sess *Session) string {
 	var info chatLogInfo
 	if out, err := orchestratorCall(sess.AgentChatPort, "chatlog_status", map[string]any{}); err == nil {
 		json.Unmarshal([]byte(out), &info)
 	} else {
 		log.Printf("Session %s: bring back: chatlog_status unavailable: %v", sess.UUID, err)
 	}
-	if info.Path == "" || sess.WorkDir == "" {
-		return info.Path
+	return info.Path
+}
+
+// relativeTo returns path relative to dir when it lies inside dir.
+func relativeTo(dir, path string) string {
+	if path == "" || dir == "" || !filepath.IsAbs(path) {
+		return path
 	}
-	if rel, err := filepath.Rel(sess.WorkDir, info.Path); err == nil && !strings.HasPrefix(rel, "..") {
+	if rel, err := filepath.Rel(dir, path); err == nil && !strings.HasPrefix(rel, "..") {
 		return rel
 	}
-	return info.Path
+	return path
 }
 
 // bringBackTool backs the bring_back MCP tool. callerUUID is the side
@@ -110,12 +114,22 @@ func bringBackTool(callerUUID, summary string) (string, error) {
 		return "", fmt.Errorf("the original chat (%s) has ended or has no agent chat; show the summary to the user instead so they can paste it where they need it", sessionAddress(sess.OriginUUID))
 	}
 
+	// A side log frozen by an earlier commit of the original chat is
+	// re-opened (backfilled) so it carries this bring back's messages. Older
+	// agent-chats lack the tool; the card goes regardless.
+	if out, err := orchestratorCall(sess.AgentChatPort, "chatlog_reopen", map[string]any{}); err != nil {
+		log.Printf("Session %s: bring back: chatlog_reopen: %v", sess.UUID, err)
+	} else if strings.HasPrefix(out, "chat log reopened") {
+		log.Printf("Session %s: bring back: %s", sess.UUID, out)
+	}
+
 	quote, count := sideChatStats(sess)
+	logAbs := sideChatLogAbs(sess)
 	card := map[string]any{
 		"kind":          "bringBack",
 		"child_session": sess.UUID,
 		"child_url":     sessionChatURL(sess),
-		"log_path":      sideChatLogPath(sess),
+		"log_path":      relativeTo(sess.WorkDir, logAbs),
 		"quote":         quote,
 		"message_count": count,
 		"summary":       summary,
@@ -132,6 +146,9 @@ func bringBackTool(callerUUID, summary string) (string, error) {
 	sess.mu.Lock()
 	if sess.Metadata != nil {
 		sess.Metadata.BroughtBackAt = &now
+		if logAbs != "" {
+			sess.Metadata.BroughtBackLog = logAbs
+		}
 	}
 	sess.mu.Unlock()
 	if err := sess.saveMetadata(); err != nil {
