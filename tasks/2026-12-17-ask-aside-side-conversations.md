@@ -206,7 +206,7 @@ Steps:
    agent-chat (swe-swe always runs the latest published one), so it is
    checked after release.
 
-### Phase 4 -- Logs + End dialog [IN PROGRESS]
+### Phase 4 -- Logs + End dialog [DONE]
 
 Revised 2026-12-19 (user approved): each chat has its own agent-chat
 process, so the parent's agent-chat cannot freeze a child's log. swe-swe
@@ -225,7 +225,7 @@ changed -> scrubbed and committed again.
    chatlog_close; scrub + commit those paths in the same commit.
 4. [x] End dialog: in a brought-back side session, one warning line under
    Discard. Status payload carries `broughtBackAt`.
-5. [ ] Verify: both `make test`; real-binary integration test; manual End
+5. [x] Verify: both `make test`; real-binary integration test; manual End
    dialog run in the test container.
 
 Original plan:
