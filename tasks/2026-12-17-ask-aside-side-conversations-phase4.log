@@ -2,3 +2,4 @@
 033531 phase4 step1 RED (agent-chat side-logs): go test -run OrchestratorChatlog; expect build failure: orchestratorChatlogClose / orchestratorChatlogReopen undefined
 033618 phase4 step1 RED observed: build failed, orchestratorChatlogClose/Reopen undefined (as expected)
 033618 phase4 step1 GREEN: sidelogs.go -- chatLogStream.Reopen (backfill; not-frozen and discarded left alone) + orchestrator tools chatlog_close (JSON paths relative to cwd; titled log never renamed) and chatlog_reopen; 4 OrchestratorChatlog tests PASS; make unit-test (vet + all go tests) ok
+033714 phase4 step2 RED (swe-swe): go test 'BringBack|CloseSideLogs'; expect build failure: closeSideLogs, BroughtBackLog undefined
