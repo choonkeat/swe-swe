@@ -460,7 +460,6 @@ class TerminalUI extends HTMLElement {
         this.previewBaseUrl = null;
         this.agentChatPort = null;
         this.sessionUUID = null;
-        this.originUUID = null;
         // Port-based proxy mode state
         this._proxyMode = null; // null = undecided, 'subdomain' | 'port' | 'path'
         this._acProxyMode = null;
@@ -1085,7 +1084,6 @@ class TerminalUI extends HTMLElement {
                                     <button class="settings-panel__end-option settings-panel__end-option--danger" id="settings-end-discard" data-chatlog="discard" type="button" hidden>
                                         <span class="settings-panel__end-option-title">Discard the log and end</span>
                                         <span class="settings-panel__end-option-hint">Deletes this session's chat log, then ends. Shared assets are left alone.</span>
-                                        <span class="settings-panel__end-option-hint settings-panel__end-option-warning" id="settings-end-discard-warning" hidden>The original chat links to this conversation. Discarding breaks that link.</span>
                                     </button>
                                 </div>
                                 <div class="settings-panel__end-confirm-cancel">
@@ -2199,7 +2197,6 @@ class TerminalUI extends HTMLElement {
                 this.updateUrlBarPrefix();
                 this.agentChatPort = msg.agentChatPort || null;
                 this.sessionUUID = msg.sessionUUID || null;
-                this.originUUID = msg.originUUID || null;
                 this.previewProxyPort = msg.previewProxyPort || null;
                 this.agentChatProxyPort = msg.agentChatProxyPort || null;
                 this.filesProxyPort = msg.filesProxyPort || null;
@@ -2366,10 +2363,8 @@ class TerminalUI extends HTMLElement {
                                     // button: it builds /api/fork/<fork_session>?bubble=<seq>
                                     // &mode=after resolved against parent_url. This is the
                                     // live swe-swe session uuid, which /api/fork resolves
-                                    // in-memory. parent_session is the chat a
-                                    // side session was started from (Ask aside),
-                                    // where its "Bring back" goes.
-                                    setAgentChatSessionParams(u, this.sessionUUID, this.originUUID);
+                                    // in-memory.
+                                    setAgentChatSessionParams(u, this.sessionUUID);
                                     // files_url enables agent-chat's workspace-file links:
                                     // a bare relative markdown link like [x](docs/foo.md)
                                     // gets this origin so cmd-click opens a real browser
@@ -3152,10 +3147,7 @@ class TerminalUI extends HTMLElement {
             if (endYes) { endYes.removeAttribute('hidden'); }
             endDispositionBtns.forEach((b) => b.setAttribute('hidden', ''));
         };
-        const endDiscardWarning = panel.querySelector('#settings-end-discard-warning');
         const showEndDispositions = (info) => {
-            // A side session brought back: the original chat's card links here.
-            if (endDiscardWarning) { endDiscardWarning.hidden = !info.broughtBack; }
             if (endLogName) {
                 endLogName.textContent = (info.path || '').split('/').pop() +
                     (info.titled ? '' : '  (untitled)');

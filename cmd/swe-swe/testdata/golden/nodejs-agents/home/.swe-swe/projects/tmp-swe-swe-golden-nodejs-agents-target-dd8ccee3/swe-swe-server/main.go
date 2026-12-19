@@ -445,12 +445,6 @@ type RecordingMetadata struct {
 	// conversation (Ask aside / create_session first_message). Not ParentUUID:
 	// that means a terminal child sharing the parent's ports.
 	OriginUUID string `json:"origin_uuid,omitempty"`
-	// BroughtBackAt is when this side conversation was last brought back to
-	// its origin (bring_back). Phase 4's Discard warning reads it.
-	BroughtBackAt *time.Time `json:"brought_back_at,omitempty"`
-	// BroughtBackLog is this side chat's md log (absolute) at its last bring
-	// back, so close_side_logs can still find it after the session ends.
-	BroughtBackLog string `json:"brought_back_log,omitempty"`
 }
 
 // Visitor represents a client that joined the session
@@ -574,8 +568,8 @@ type Session struct {
 	// Parent session relationship
 	ParentUUID     string // UUID of parent session (for shell sessions opened from agent sessions)
 	// OriginUUID: the chat this session was started from as a side
-	// conversation (see SessionParams.OriginUUID). Shown to the agent-chat
-	// iframe as parent_session and in list_sessions. Immutable after creation.
+	// conversation (see SessionParams.OriginUUID). Shown in
+	// list_sessions. Immutable after creation.
 	OriginUUID string
 	PreviewPort    int    // App preview target port for this session
 	AgentChatPort  int    // Agent chat MCP server port for this session
@@ -1222,7 +1216,7 @@ func (s *Session) buildStatusPayload(viewers int, rows, cols uint16) map[string]
 		"type":               "status",
 		"sessionUUID":        s.UUID,
 		// The chat this one was started from as a side conversation ("" for
-		// a normal session); the page passes it to agent-chat as parent_session.
+		// a normal session).
 		"originUUID":         s.OriginUUID,
 		"viewers":            viewers,
 		"cols":               cols,
@@ -9695,9 +9689,6 @@ type chatLogInfo struct {
 	// need a git operation the user should make deliberately, not a side
 	// effect of ending a session.
 	Committed bool `json:"committed"`
-	// BroughtBack: a side session whose log the original chat's Bring back
-	// card links to; the End dialogs warn under Discard.
-	BroughtBack bool `json:"broughtBack"`
 }
 
 // sessionChatLog asks agent-chat where this session's chat-log export is.
@@ -9790,9 +9781,6 @@ func handleSessionChatLogAPI(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
-	sess.mu.RLock()
-	info.BroughtBack = sess.Metadata != nil && sess.Metadata.BroughtBackAt != nil
-	sess.mu.RUnlock()
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(info)
 }
@@ -10586,37 +10574,6 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 			return nil, nil, err
 		}
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
-	})
-
-	// bring_back (P3): a side session reports back to the chat it came from.
-	type bringBackArgs struct {
-		Summary string `json:"summary" jsonschema:"required,A short summary (3 to 6 lines, plain words) of what this side conversation found, written for the original chat"`
-	}
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "bring_back",
-		Description: "Bring this side conversation back to the chat it was started from (sessions started with Ask aside or create_session first_message). Posts a card into the original chat with a link to this conversation, its chat log path, the starting quote, the message count and your summary; the summary is drafted into the user's text box there. Call it when the user asks to bring the conversation back. On error, show the summary to the user instead.",
-	}, func(ctx context.Context, req *mcp.CallToolRequest, args bringBackArgs) (*mcp.CallToolResult, any, error) {
-		text, err := bringBackTool(callerSessionFromContext(ctx), args.Summary)
-		if err != nil {
-			return nil, nil, err
-		}
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}}, nil, nil
-	})
-
-	// close_side_logs (P4): the original chat's commit carries its side logs.
-	mcp.AddTool(server, &mcp.Tool{
-		Name:        "close_side_logs",
-		Description: "List the chat logs of side conversations that were brought back to THIS chat (Ask aside / create_session first_message + bring_back), freezing each one still running, so they can be scrubbed and committed together with this chat's own log. Call it right after chatlog_close when committing this session's chat log. Returns JSON {paths, notes}: paths to scrub and git add (relative to this session's working directory), notes about logs that could not be frozen. Side conversations never brought back are not listed.",
-	}, func(ctx context.Context, req *mcp.CallToolRequest, args struct{}) (*mcp.CallToolResult, any, error) {
-		res, err := closeSideLogs(callerSessionFromContext(ctx))
-		if err != nil {
-			return nil, nil, err
-		}
-		if res.Paths == nil {
-			res.Paths = []string{}
-		}
-		data, _ := json.Marshal(res)
-		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
 	})
 
 	// end_session
