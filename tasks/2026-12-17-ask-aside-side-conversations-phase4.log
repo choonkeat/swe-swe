@@ -1,1 +1,2 @@
 033512 phase4 plan revised (user approved both proposals); agent-chat main now b27ede1 (0.23.0 released by another session); swe-swe main has f7aaef60a (features=aside) from another session
+033531 phase4 step1 RED (agent-chat side-logs): go test -run OrchestratorChatlog; expect build failure: orchestratorChatlogClose / orchestratorChatlogReopen undefined
