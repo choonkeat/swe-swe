@@ -8,3 +8,4 @@
 033912 phase4 step3 RED: go test ./cmd/swe-swe -run TestCommitChatLogCommandIncludesSideLogs; expect FAIL on md and toml: no close_side_logs, no 'same commit', still 'stage ONLY ... chatlog_close'
 034018 phase4 step3 RED observed: FAIL on md and toml -- no close_side_logs, missing 'same commit'/'never brought back', still 'stage ONLY ... chatlog_close' (as expected)
 034018 phase4 step3 GREEN: commit-session-chat-log md+toml: new step 2 close_side_logs (same commit, never-brought-back not listed, missing tool -> this log alone, pass on notes), scrub every log, stage chatlog_close + close_side_logs paths, report which side logs went in; re-scrub note for re-opened side logs. Test PASS; ascii ok; golden updated (52 x md/toml copies)
+034104 phase4 step4 RED: go test 'ChatLogAPIReportsBroughtBack|EndDialogsCarryDiscardWarning'; expect FAIL: broughtBack absent (nil != true/false), no warning ids in either dialog, no info.broughtBack in JS
