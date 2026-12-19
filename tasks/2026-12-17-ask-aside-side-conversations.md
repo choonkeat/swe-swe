@@ -221,7 +221,7 @@ changed -> scrubbed and committed again.
    re-opens a frozen side log first. New MCP tool `close_side_logs`: for each
    side session brought back to the caller -- live: freeze via chatlog_close,
    return its paths; ended: return the recorded log path if it still exists.
-3. [ ] `/swe-swe:commit-session-chat-log`: call close_side_logs after
+3. [x] `/swe-swe:commit-session-chat-log`: call close_side_logs after
    chatlog_close; scrub + commit those paths in the same commit.
 4. [ ] End dialog: in a brought-back side session, one warning line under
    Discard. Status payload carries `broughtBackAt`.
