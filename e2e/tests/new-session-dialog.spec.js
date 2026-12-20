@@ -573,7 +573,8 @@ test.describe('new-session dialog', () => {
   // The archive's screenshots pick rides the env blob as
   // AGENT_CHAT_EXPORT_ASSETS; unchecking the archive greys the pick out and
   // stages the archive opt-out alone. The POST is captured, not sent, so no
-  // session starts.
+  // session starts; Start stays locked after a click, so each one needs the
+  // dialog reopened.
   test('screenshots pick stages AGENT_CHAT_EXPORT_ASSETS, only while archiving', async ({ page }) => {
     const posted = [];
     await page.route('**/api/session/new', async (route) => {
@@ -601,6 +602,10 @@ test.describe('new-session dialog', () => {
 
     expect(await start()).toContain('AGENT_CHAT_EXPORT_ASSETS=none');
 
+    await openCardsRepo(page);
+    await page.locator('.dialog__agent').first().click();
+    await page.click('.dialog__advanced-summary');
+    await chatRow.locator('.adv-row__toggle').click();
     await picker.locator('input[value="small"]').check();
     expect(await start()).toContain('AGENT_CHAT_EXPORT_ASSETS=small');
 
@@ -903,7 +908,13 @@ test.describe('new-session dialog', () => {
       await branchCard(page, 'del-slow').click();
       const delBtn = row.getByRole('button', { name: 'Delete del-slow', exact: true });
       await expect(delBtn).toBeVisible();
-      const openHeight = (await row.boundingBox()).height;
+      // The list can redraw between the two lines, and a card being replaced
+      // has no box; measure until there is one.
+      let openHeight = 0;
+      await expect.poll(async () => {
+        openHeight = (await row.boundingBox())?.height ?? 0;
+        return openHeight;
+      }).toBeGreaterThan(0);
       await delBtn.click();
       await expect(row).toContainText('Deleting folder...');
       // Double-tap guard: the button is greyed, not gone.

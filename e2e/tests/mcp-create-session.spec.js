@@ -22,12 +22,16 @@ function getContainerName() {
   return name;
 }
 
-// Helper: get the MCP auth key from a running session's process cmdline
-function getMcpAuthKey(containerName) {
-  const key = execSync(
-    `docker exec ${containerName} sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\\0" "\\n" | grep -oP "key=\\K[a-f0-9]{64}" | head -1'`
-  ).toString().trim();
-  if (!key) throw new Error('Could not extract MCP_AUTH_KEY from container (no session running?)');
+// Helper: get the MCP auth key from a running session's process cmdline. The
+// agent starts its MCP servers some seconds after the terminal shows, so wait.
+async function getMcpAuthKey(containerName) {
+  let key = '';
+  await expect.poll(() => {
+    key = execSync(
+      `docker exec ${containerName} sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null | tr "\\0" "\\n" | grep -oP "key=\\K[a-f0-9]{64}" | head -1'`
+    ).toString().trim();
+    return key;
+  }, { message: 'no MCP_AUTH_KEY in any container process', timeout: 60_000, intervals: [1000] }).toBeTruthy();
   return key;
 }
 
@@ -93,10 +97,8 @@ test.describe('MCP create_session', () => {
     const cookie = await getAuthCookie(page);
     const uuid = await openSessionViaPost(page, { assistant: 'opencode', session: 'terminal' });
     await page.locator('.terminal-ui__terminal').waitFor({ timeout: 30_000 });
-    await page.waitForTimeout(2_000);
+    mcpKey = await getMcpAuthKey(containerName);
     await context.close();
-
-    mcpKey = getMcpAuthKey(containerName);
 
     // Create an APIRequestContext with the auth cookie for all MCP requests
     mcpCtx = await apiRequest.newContext({

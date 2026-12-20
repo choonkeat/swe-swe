@@ -9,6 +9,9 @@ async function openChat(page) {
   sessions.push(await openSessionViaPost(page, { assistant: 'opencode', session: 'chat' }));
   await page.waitForFunction(() => window.terminalUI?._agentChatAvailable === true,
     null, { timeout: 90_000 });
+  // The chat iframe's load switches to Agent Chat by itself; the link lives
+  // inside that iframe, so nobody can tap it any earlier.
+  await expect(page.locator('.terminal-ui__agent-chat-placeholder')).toHaveClass(/\bhidden\b/, { timeout: 90_000 });
 }
 
 // Posted from the chat iframe in real use; the handler does not read the source.

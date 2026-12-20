@@ -179,12 +179,20 @@ test.describe('single-port: reported pane problems', () => {
       timeout: 300_000,
       intervals: [5000],
     }).toBeGreaterThanOrEqual(10);
-    // The last retry waits out its full 30s backoff; past that, it has quit.
-    const probesSoFar = previewProbes;
-    await page.waitForTimeout(45_000);
-    expect(previewProbes, 'readiness probe still retrying; the app would start too early').toBe(probesSoFar + 1);
-    await page.waitForTimeout(35_000);
-    expect(previewProbes, 'readiness probe did not give up').toBe(probesSoFar + 1);
+    // Backoff is capped at 30s, so 45s without a new probe means it has quit.
+    let lastCount = previewProbes;
+    let lastChange = Date.now();
+    await expect.poll(() => {
+      if (previewProbes !== lastCount) {
+        lastCount = previewProbes;
+        lastChange = Date.now();
+      }
+      return Date.now() - lastChange;
+    }, {
+      message: 'readiness probe did not give up; the app would start too early',
+      timeout: 150_000,
+      intervals: [1000],
+    }).toBeGreaterThan(45_000);
 
     const appDir = `${workDir}/.e2e-adhoc-app-${port}`;
     execSync(`docker exec -u app ${containerName()} mkdir -p ${appDir}`);
