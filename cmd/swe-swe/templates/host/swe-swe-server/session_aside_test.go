@@ -322,7 +322,7 @@ func TestCreateSessionToolRequiresCaller(t *testing.T) {
 // agent-chat iframe). GET must have NO side effects -- it only serves the
 // launch page, whose script POSTs the #fragment text back to this same path.
 func TestHandleSessionAsideAPIGetServesLaunchPage(t *testing.T) {
-	registerTestSession(t, "parent-g", &Session{Assistant: "claude"})
+	registerTestSession(t, "parent-g", &Session{Assistant: "claude", WorkDir: "/repos/themed"})
 	swapSpawnSession(t, func(SessionParams) (*Session, error) {
 		t.Error("GET must not spawn a session")
 		return nil, errSessionGone
@@ -340,7 +340,9 @@ func TestHandleSessionAsideAPIGetServesLaunchPage(t *testing.T) {
 		t.Errorf("Cache-Control = %q, want no-store", cc)
 	}
 	body := rr.Body.String()
-	for _, want := range []string{"/modules/aside-launch.js", "launchAside", "/api/session/parent-g/aside"} {
+	for _, want := range []string{"/modules/aside-launch.js", "launchAside", "/api/session/parent-g/aside",
+		// Themed like the rest of the app, with the parent chat's color.
+		"/styles/theme.css", `data-parent="parent-g"`, `data-where-key="/repos/themed"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("launch page missing %q:\n%s", want, body)
 		}

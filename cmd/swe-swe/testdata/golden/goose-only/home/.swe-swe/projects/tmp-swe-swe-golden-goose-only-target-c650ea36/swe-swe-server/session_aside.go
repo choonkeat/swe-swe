@@ -138,7 +138,11 @@ func handleSessionAsideAPI(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodGet {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-store")
-		if err := asideLaunchPage.Execute(w, map[string]string{"PostURL": "/api/session/" + parentUUID + "/aside"}); err != nil {
+		if err := asideLaunchPage.Execute(w, asideLaunchData{
+			PostURL:    "/api/session/" + parentUUID + "/aside",
+			ParentUUID: parentUUID,
+			WhereKey:   parent.WorkDir,
+		}); err != nil {
 			log.Printf("Session %s: aside launch page: %v", parentUUID, err)
 		}
 		return
@@ -229,55 +233,15 @@ func createSessionTool(callerUUID string, args createSessionArgs) (string, error
 	return string(data), nil
 }
 
-// asideLaunchPage is the GET page behind an Ask aside link. The POST target
-// rides in a data attribute (attribute-escaped by html/template); the script
-// itself is static.
-var asideLaunchPage = template.Must(template.New("aside-launch").Parse(`<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Ask aside - swe-swe</title>
-<link rel="icon" href="/favicon.svg" type="image/svg+xml">
-<style>
-body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 3rem auto; padding: 0 1rem; color: #222; }
-@media (prefers-color-scheme: dark) { body { background: #1e1e1e; color: #ddd; } textarea { background: #2a2a2a; color: #ddd; } }
-textarea { width: 100%; min-height: 10rem; font: inherit; }
-.error { color: #c0392b; }
-</style>
-</head>
-<body>
-<main id="aside" data-post="{{.PostURL}}">
-<p id="aside-status">Starting a side conversation...</p>
-</main>
-<script type="module">
-import { launchAside } from '/modules/aside-launch.js';
-const main = document.getElementById('aside');
-function el(tag, text, cls) { const e = document.createElement(tag); if (text) e.textContent = text; if (cls) e.className = cls; return e; }
-function show(state) {
-  main.replaceChildren();
-  if (state.kind === 'starting') { main.append(el('p', 'Starting a side conversation...')); return; }
-  if (state.kind === 'missing') { main.append(el('p', 'This Ask aside link has no message in it. Close this tab and use Ask aside again.')); return; }
-  if (state.kind === 'undelivered') {
-    main.append(el('p', 'The side conversation started, but its chat did not accept the message yet.', 'error'));
-    if (state.error) main.append(el('p', state.error, 'error'));
-    const p = el('p', 'Copy your message, then ');
-    const a = el('a', 'open the side conversation'); a.href = state.url; p.append(a, document.createTextNode(' and paste it into the chat.'));
-    main.append(p);
-  } else {
-    main.append(el('p', 'Could not start the side conversation.', 'error'), el('p', state.error || '', 'error'), el('p', 'Your message, so it is not lost:'));
-  }
-  const t = el('textarea'); t.value = state.text || ''; t.readOnly = true; main.append(t); t.select();
+// asideLaunchPage is the GET page behind an Ask aside link. Its values ride in
+// data attributes (attribute-escaped by html/template); the script itself is
+// static.
+var asideLaunchPage = template.Must(template.ParseFS(pageTemplatesFS, "page-templates/aside-launch.html"))
+
+type asideLaunchData struct {
+	PostURL string
+	// ParentUUID and WhereKey look up the parent chat's accent color, under the
+	// same localStorage keys session-theme.js uses.
+	ParentUUID string
+	WhereKey   string
 }
-launchAside({
-  hash: location.hash,
-  postUrl: main.dataset.post,
-  fetch: (u, o) => fetch(u, o),
-  replace: (u) => location.replace(u),
-  show,
-  clearFragment: () => history.replaceState(null, '', location.pathname),
-});
-</script>
-</body>
-</html>
-`))
