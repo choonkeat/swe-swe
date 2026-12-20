@@ -1,5 +1,12 @@
 # CHANGELOG
 
+## v2.45.1 - Front Door
+
+### Fixes
+
+- **Logged-out visitors reach the login page again when swe-swe runs with SSL** instead of being sent to an address that does not load.
+- **Agent View and Files use their own ports again when swe-swe runs with SSL** instead of falling back to the main address.
+
 ## v2.45.0 - Ask Aside
 
 ### Features
