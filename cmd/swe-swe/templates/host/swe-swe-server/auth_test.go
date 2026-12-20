@@ -784,8 +784,8 @@ func TestAuthVerifyHandlerAllowsIconsWithoutCookie(t *testing.T) {
 		"/favicon.svg":          http.StatusOK,
 		"/favicon.ico?v=2":      http.StatusOK,
 		"/apple-touch-icon.png": http.StatusOK,
-		"/":                     http.StatusFound,
-		"/session/abc":          http.StatusFound,
+		"/":                     http.StatusUnauthorized,
+		"/session/abc":          http.StatusUnauthorized,
 	}
 	for uri, want := range cases {
 		req := httptest.NewRequest("GET", "/swe-swe-auth/verify", nil)

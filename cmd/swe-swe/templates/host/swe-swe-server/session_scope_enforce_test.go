@@ -249,9 +249,9 @@ func TestAuthVerifyHandlerScoped(t *testing.T) {
 		t.Errorf("full user session: %d, want 200", c)
 	}
 
-	// No cookie -> 302 redirect to login (unchanged).
-	if c := verify("", "/dashboard"); c != http.StatusFound {
-		t.Errorf("no cookie: %d, want 302", c)
+	// No cookie -> 401 page that sends the browser to login.
+	if c := verify("", "/dashboard"); c != http.StatusUnauthorized {
+		t.Errorf("no cookie: %d, want 401", c)
 	}
 }
 

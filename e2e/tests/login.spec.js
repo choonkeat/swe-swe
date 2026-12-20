@@ -7,11 +7,22 @@ const PASSWORD = process.env.SWE_SWE_PASSWORD || 'changeme';
 test.use({ storageState: { cookies: [], origins: [] } });
 
 test.describe('Login', () => {
-  test('shows login page', async ({ page }) => {
+  test('shows login page', async ({ page, baseURL }) => {
     await page.goto('/');
     // Should redirect to login
     await expect(page).toHaveURL(/swe-swe-auth\/login/);
     await expect(page.locator('input[type="password"]')).toBeVisible();
+    // Still on the address the visitor opened, not one internal to Docker
+    // (Traefik rewrites relative redirects from its auth check).
+    expect(new URL(page.url()).origin).toBe(new URL(baseURL).origin);
+  });
+
+  test('a deep link comes back after login', async ({ page, baseURL }) => {
+    await page.goto('/?e2e=deep-link');
+    await expect(page).toHaveURL(/swe-swe-auth\/login/);
+    await page.fill('input[type="password"]', PASSWORD);
+    await page.click('button[type="submit"]');
+    await expect(page).toHaveURL(`${new URL(baseURL).origin}/?e2e=deep-link`);
   });
 
   test('rejects wrong password', async ({ page }) => {

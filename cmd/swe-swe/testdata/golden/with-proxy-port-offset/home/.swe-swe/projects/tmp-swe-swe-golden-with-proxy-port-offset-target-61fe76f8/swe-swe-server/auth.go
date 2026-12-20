@@ -644,7 +644,8 @@ func isPublicIconPath(path string) bool {
 	return publicIconPaths[path]
 }
 
-// authVerifyHandler checks the session cookie and returns 200 (valid) or redirects to login.
+// authVerifyHandler checks the session cookie and returns 200 (valid) or a 401
+// page that sends the browser to login.
 // Used by Traefik ForwardAuth middleware in compose mode.
 func authVerifyHandler(secret string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -667,16 +668,26 @@ func authVerifyHandler(secret string) http.HandlerFunc {
 			}
 		}
 		if err != nil {
-			// Relative Location: the browser resolves it against the address it
-			// already used. Never build a host from X-Forwarded-Host / Host --
-			// both are request-controlled (open redirect, CTF #6).
+			// A page that moves the browser on by itself, not a Location header:
+			// Traefik rewrites a relative Location against its own ForwardAuth
+			// address (http://swe-swe:PORT), which no browser can open. And never
+			// build a host from X-Forwarded-Host / Host -- both are
+			// request-controlled (open redirect, CTF #6). The browser resolves
+			// this path against the address it already used.
 			redirectURI := r.Header.Get("X-Forwarded-Uri")
 			if redirectURI == "" {
 				redirectURI = "/"
 			}
 			loginPath := "/swe-swe-auth/login?redirect=" + url.QueryEscape(redirectURI)
-			w.Header().Set("Location", loginPath)
-			w.WriteHeader(http.StatusFound)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusUnauthorized)
+			escaped := html.EscapeString(loginPath)
+			fmt.Fprintf(w, `<!DOCTYPE html>
+<html><head><meta charset="utf-8"><title>Log in</title>
+<meta http-equiv="refresh" content="0;url=%s"></head>
+<body><a href="%s">Log in</a></body></html>
+`, escaped, escaped)
 			return
 		}
 
