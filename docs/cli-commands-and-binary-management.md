@@ -482,6 +482,28 @@ docker-compose -f $HOME/.swe-swe/projects/{sanitized-path}/docker-compose.yml lo
 ### Q: How do I find where my project metadata is stored?
 **A:** Run `swe-swe list` to see all projects and their metadata locations. Metadata is stored in `$HOME/.swe-swe/projects/` with a sanitized directory name based on your project path.
 
+### Q: With `--ssl`, why do Agent View and Files load from the main address instead of their own ports?
+**A:** Before v2.45.1, Traefik forwarded those two panes to the wrong internal port, so the browser fell back to the main address (`/proxy/{uuid}/...`). The panes still work that way. Only `--ssl` setups are affected: default Docker, tunnel and `--runtime=host` setups do not use Traefik.
+
+To check, look at the ports Traefik forwards to:
+```bash
+grep -E '(vnc|files)-[0-9]+\.loadbalancer' $HOME/.swe-swe/projects/{sanitized-path}/docker-compose.yml
+```
+With the default port settings, `server.port=27000` and `29000` (and up) are correct; `7000` and `9000` (and up) are the old config.
+
+To fix it, update the CLI and restart from a terminal in your project directory:
+```bash
+npm install -g swe-swe@latest
+swe-swe up
+```
+Answer `y` when `swe-swe up` offers to upgrade. If it does not ask, upgrade by hand:
+```bash
+swe-swe init --previous-init-flags=reuse
+swe-swe up --build
+```
+
+If the config is correct and the panes still use the main address, check that your firewall allows ports 27000-27019 (Agent View) and 29000-29019 (Files).
+
 ### Q: What if I specify an invalid service name?
 **A:** docker-compose will return an error like "no such service: foo". Service names must match those defined in docker-compose.yml (`swe-swe`, plus `traefik` in SSL modes).
 
