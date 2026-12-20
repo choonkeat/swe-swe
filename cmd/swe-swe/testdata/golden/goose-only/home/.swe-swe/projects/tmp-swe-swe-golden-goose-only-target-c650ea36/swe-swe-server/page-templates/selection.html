@@ -2759,7 +2759,9 @@
     <script type="module">
         import { parseCloneHost } from '/modules/clone-cred-host.js';
         import * as branchCards from '/modules/branch-cards.js';
+        import { pickCloneSigningFingerprint } from '/modules/cred-autosend.js';
         window.parseCloneHost = parseCloneHost;
+        window.pickCloneSigningFingerprint = pickCloneSigningFingerprint;
         window.branchCards = branchCards;
     </script>
     <script src="/combo-box.js"></script>

@@ -1417,17 +1417,49 @@
     // presence is the user's consent to auto-send stored secrets for this
     // repo, so seeding it after a user-authenticated clone lets the new
     // session restore the PAT without a second "trust this device?" prompt.
-    // Preserves any signing fingerprint already bound.
+    // Preserves any signing fingerprint already bound; otherwise binds the
+    // signing key the user already trusts on another repo here, so the new
+    // session gets commit signing back along with the PAT (it used to get
+    // only the PAT).
+    var SIGNING_TRUST_TTL_MS = 90 * 24 * 60 * 60 * 1000;
     function signingTrustKey(initSha) {
         return 'swe-swe:signing-trust:' + window.location.origin + '|' + initSha;
+    }
+    // Every trust entry and stored signing key this browser holds on this
+    // origin, for window.pickCloneSigningFingerprint.
+    function readSigningStores() {
+        var trustPrefix = 'swe-swe:signing-trust:' + window.location.origin + '|';
+        var keyPrefix = 'swe-swe:signing-key:';
+        var entries = [];
+        var keys = {};
+        for (var i = 0; i < localStorage.length; i++) {
+            var k = localStorage.key(i);
+            if (!k) continue;
+            try {
+                if (k.indexOf(trustPrefix) === 0) {
+                    var t = JSON.parse(localStorage.getItem(k));
+                    if (t) entries.push(t);
+                } else if (k.indexOf(keyPrefix) === 0) {
+                    var bag = JSON.parse(localStorage.getItem(k));
+                    if (bag) keys[k.slice(keyPrefix.length)] = bag;
+                }
+            } catch (e) {}
+        }
+        return { entries: entries, keys: keys };
     }
     function preseedCredsTrust(initSha) {
         if (!initSha) return;
         try {
             var raw = localStorage.getItem(signingTrustKey(initSha));
             var existing = raw ? JSON.parse(raw) : {};
+            var fingerprint = (existing && existing.fingerprint) || '';
+            if (!fingerprint && typeof window.pickCloneSigningFingerprint === 'function') {
+                var stores = readSigningStores();
+                fingerprint = window.pickCloneSigningFingerprint(
+                    stores.entries, stores.keys, Date.now(), SIGNING_TRUST_TTL_MS);
+            }
             localStorage.setItem(signingTrustKey(initSha), JSON.stringify({
-                fingerprint: (existing && existing.fingerprint) || '',
+                fingerprint: fingerprint,
                 savedAt: Date.now()
             }));
         } catch (e) {}

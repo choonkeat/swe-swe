@@ -12,6 +12,7 @@ import {
     pickPaneHost,
     planAutoSend,
     autoRestoreHint,
+    pickCloneSigningFingerprint,
 } from './cred-autosend.js';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -269,4 +270,30 @@ test('autoRestoreHint: expired says so and points at the Remember control', () =
 
 test('autoRestoreHint: no repo identity explains why binding is impossible', () => {
     assert.match(autoRestoreHint(REASON.NO_REPO), /git repository/);
+});
+
+test('pickCloneSigningFingerprint binds the most recently trusted held key', () => {
+    const keys = { 'SHA256:a': { pem: 'A' }, 'SHA256:b': { pem: 'B' } };
+    const entries = [
+        { fingerprint: 'SHA256:a', savedAt: NOW - 5 * DAY },
+        { fingerprint: 'SHA256:b', savedAt: NOW - DAY },
+        { fingerprint: '', savedAt: NOW },
+    ];
+    assert.strictEqual(pickCloneSigningFingerprint(entries, keys, NOW, TTL), 'SHA256:b');
+});
+
+test('pickCloneSigningFingerprint skips expired trust and keys no longer held', () => {
+    const keys = { 'SHA256:a': { pem: 'A' }, 'SHA256:c': {} };
+    const entries = [
+        { fingerprint: 'SHA256:a', savedAt: NOW - 100 * DAY },
+        { fingerprint: 'SHA256:gone', savedAt: NOW },
+        { fingerprint: 'SHA256:c', savedAt: NOW },
+    ];
+    assert.strictEqual(pickCloneSigningFingerprint(entries, keys, NOW, TTL), '');
+});
+
+test('pickCloneSigningFingerprint never binds a key the user never trusted', () => {
+    const keys = { 'SHA256:a': { pem: 'A' } };
+    assert.strictEqual(pickCloneSigningFingerprint([], keys, NOW, TTL), '');
+    assert.strictEqual(pickCloneSigningFingerprint([{ fingerprint: '', savedAt: NOW }], keys, NOW, TTL), '');
 });

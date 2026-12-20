@@ -219,3 +219,33 @@ export function autoRestoreHint(reason) {
             return '';
     }
 }
+
+/**
+ * Which signing key a freshly cloned repo's trust entry should bind.
+ *
+ * Cloning with saved credentials seeds a trust entry for the new repo so the
+ * session gets the token without a second "Remember on this device" prompt.
+ * That entry used to carry no fingerprint, so the token came back but the
+ * signing key did not. Bind the key the user already chose to auto-restore
+ * elsewhere on this swe-swe: the most recently saved unexpired trust entry
+ * whose key this browser still holds unencrypted. A key the user never ticked
+ * "Remember" for is never picked, so this widens no consent.
+ *
+ * @param {Array<{fingerprint: string, savedAt: number}>} trustEntries - This origin's trust entries.
+ * @param {Object<string, {pem: string}>} keyByFingerprint - Stored signing keys.
+ * @param {number} now - Date.now().
+ * @param {number} ttlMs - Trust TTL.
+ * @returns {string} Fingerprint to bind, or "".
+ */
+export function pickCloneSigningFingerprint(trustEntries, keyByFingerprint, now, ttlMs) {
+    const keys = keyByFingerprint || {};
+    let best = null;
+    for (const t of trustEntries || []) {
+        if (!t || !t.fingerprint || typeof t.savedAt !== 'number') continue;
+        if (now - t.savedAt > ttlMs) continue;
+        const key = keys[t.fingerprint];
+        if (!key || !key.pem) continue;
+        if (!best || t.savedAt > best.savedAt) best = t;
+    }
+    return best ? best.fingerprint : '';
+}
