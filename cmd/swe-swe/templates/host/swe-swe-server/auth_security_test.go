@@ -239,8 +239,10 @@ func TestLoginKeepsLocalRedirect(t *testing.T) {
 
 // --- #6: verify redirect must not trust X-Forwarded-Host / Host ---
 
-// An unauthenticated /swe-swe-auth/verify must answer with a same-site
-// path, never a full address built from request headers an attacker controls.
+// An unauthenticated /swe-swe-auth/verify must send the browser to a same-site
+// path, never a full address built from request headers an attacker controls --
+// and never through a Location header, which Traefik's ForwardAuth resolves
+// against its own internal address (http://swe-swe:PORT).
 func TestVerifyRedirectIgnoresForwardedHost(t *testing.T) {
 	req := httptest.NewRequest("GET", "/swe-swe-auth/verify", nil)
 	req.Host = "evil.example"
@@ -251,16 +253,33 @@ func TestVerifyRedirectIgnoresForwardedHost(t *testing.T) {
 
 	authVerifyHandler("open-sesame")(rec, req)
 
-	if rec.Code != http.StatusFound {
-		t.Fatalf("status = %d, want 302", rec.Code)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want 401", rec.Code)
 	}
-	loc := rec.Header().Get("Location")
-	want := "/swe-swe-auth/login?redirect=%2Fsession%2Fabc"
-	if loc != want {
-		t.Errorf("Location = %q, want %q", loc, want)
+	if loc := rec.Header().Get("Location"); loc != "" {
+		t.Errorf("Location = %q, want none (Traefik rewrites it to its internal address)", loc)
 	}
-	if strings.Contains(loc, "evil.example") {
-		t.Errorf("Location %q leaks the forged host", loc)
+	body := rec.Body.String()
+	want := `content="0;url=/swe-swe-auth/login?redirect=%2Fsession%2Fabc"`
+	if !strings.Contains(body, want) {
+		t.Errorf("body lacks %q:\n%s", want, body)
+	}
+	if strings.Contains(body, "evil.example") {
+		t.Errorf("body leaks the forged host:\n%s", body)
+	}
+}
+
+// The requested address lands inside the page's HTML, so it must not be able
+// to break out of the attribute.
+func TestVerifyLoginPageEscapesForwardedURI(t *testing.T) {
+	req := httptest.NewRequest("GET", "/swe-swe-auth/verify", nil)
+	req.Header.Set("X-Forwarded-Uri", `/x"><script>alert(1)</script>`)
+	rec := httptest.NewRecorder()
+
+	authVerifyHandler("open-sesame")(rec, req)
+
+	if body := rec.Body.String(); strings.Contains(body, "<script") {
+		t.Errorf("forwarded URI reached the page unescaped:\n%s", body)
 	}
 }
 

@@ -26,7 +26,7 @@
 #
 # E2E_POISON_NODE=1 additionally masks node/npx from the SERVER process's
 # PATH (exit-127 shims) and hard-asserts the node-free contract: md-serve
-# (Files tab backend) must start and serve via swe-npx, and the .mcp.json
+# (Files tab backend) must start and serve via swe-npx, and the agent's
 # agent-chat spawn command must resolve without node. Playwright (Agent
 # View) is expected to degrade under poison; combine with
 # E2E_SKIP_PLAYWRIGHT=1.
@@ -102,8 +102,13 @@ if [ -n "$E2E_WITHOUT_MCP" ]; then
     grep -q '"withoutMCP": *true' "$SWEDIR/init.json" && pass "init.json records withoutMCP" \
         || fail "init.json does not record withoutMCP"
 else
-    grep -q '"mcpServers"' "$PROJ/.mcp.json" && grep -q 'swe-swe-agent-chat' "$PROJ/.mcp.json" \
-        && pass "project .mcp.json has MCP servers" || fail ".mcp.json missing/incomplete"
+    # The host runtime hands the agent its config at launch (claude
+    # --mcp-config) and leaves the project's own files alone.
+    MCP_JSON="$SWEDIR/agent-config/claude-mcp.json"
+    grep -q '"mcpServers"' "$MCP_JSON" && grep -q 'swe-swe-agent-chat' "$MCP_JSON" \
+        && pass "agent-config/claude-mcp.json has MCP servers" || fail "agent-config/claude-mcp.json missing/incomplete"
+    [ ! -e "$PROJ/.mcp.json" ] && pass "nothing written to the project's .mcp.json" \
+        || fail "init wrote .mcp.json into the project"
 fi
 
 echo "=== Phase 4: boot the dumped server (no Docker) ==="

@@ -153,7 +153,8 @@ test.describe('tunnel status colour on the settings gear', () => {
     return value;
   }
 
-  test('connected: Copy puts the address on the clipboard over plain http too', async ({ page }) => {
+  test('connected: Copy puts the address on the clipboard over plain http too', async ({ page, baseURL }) => {
+    test.skip(baseURL.startsWith('https:'), 'the compose stack is https only; simple mode covers plain http');
     await stubTunnel(page, {
       configured: true,
       state: 'connected',

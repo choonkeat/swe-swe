@@ -1823,3 +1823,20 @@ func TestSaveLoadInitConfig(t *testing.T) {
 		t.Errorf("Save/Load mismatch:\noriginal: %+v\nloaded: %+v", original, loaded)
 	}
 }
+
+// Every per-session Traefik service must forward to the port swe-swe-server's
+// proxy listens on: the offset one, which is also the published one.
+func TestTraefikRoutersTargetProxyPorts(t *testing.T) {
+	input := "      {{PREVIEW_ROUTERS}}\n      {{AGENT_CHAT_ROUTERS}}\n      {{VNC_ROUTERS}}\n      {{FILES_ROUTERS}}"
+	got := processSimpleTemplate(input, false, "selfsign", 1000, 1000, "", "", "", []int{3100}, nil, 20000, "", "", "", false)
+	for _, want := range []string{
+		"-preview-3100.loadbalancer.server.port=23100\"",
+		"-agentchat-4100.loadbalancer.server.port=24100\"",
+		"-vnc-7100.loadbalancer.server.port=27100\"",
+		"-files-9100.loadbalancer.server.port=29100\"",
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("generated routers lack %q", want)
+		}
+	}
+}
