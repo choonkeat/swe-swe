@@ -1,5 +1,18 @@
 # CHANGELOG
 
+## v2.45.0 - Ask Aside
+
+### Features
+
+- **Ask aside**: select text in a chat message and ask about it in a new side session, without interrupting the current chat.
+- **New `/swe-swe:assistant-mode` command** makes a session your default assistant, answering every request with one link to join, resume or start the right session.
+- **Agents can start a session with its first message already sent**, using `first_message` on the `create_session` tool.
+
+### Fixes
+
+- **The Agent Chat tab appears about a second after a session starts** instead of up to 14 seconds.
+- **A plain `/session/<uuid>` link opens a running session in its own mode** instead of landing on the homepage or the Terminal.
+
 ## v2.44.0 - Slow Links
 
 ### Features
