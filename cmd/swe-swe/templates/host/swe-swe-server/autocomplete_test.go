@@ -458,6 +458,7 @@ func TestProjectCommandDir(t *testing.T) {
 }
 
 func TestSlashCommandDirForAgent(t *testing.T) {
+	t.Setenv("HOME", "/home/app")
 	tests := []struct {
 		assistant string
 		format    SlashCommandFormat
@@ -481,6 +482,16 @@ func TestSlashCommandDirForAgent(t *testing.T) {
 				t.Errorf("ext: got %q, want %q", ext, tt.wantExt)
 			}
 		})
+	}
+}
+
+// A dockerless server runs as the host user, so the system command dirs must
+// follow $HOME rather than the container's fixed /home/app.
+func TestSlashCommandDirForAgentFollowsHome(t *testing.T) {
+	t.Setenv("HOME", "/Users/someone")
+	dir, ext := slashCommandDirForAgent("claude", SlashCmdMD)
+	if dir != "/Users/someone/.claude/commands" || ext != "md" {
+		t.Errorf("got (%q, %q), want (/Users/someone/.claude/commands, md)", dir, ext)
 	}
 }
 

@@ -169,18 +169,25 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 
 // slashCommandDirForAgent returns the system-level slash command directory and
 // file extension for the given agent type.
+// The directory is under $HOME, not a fixed /home/app: in the container they
+// are the same, but a dockerless server runs as the host user, and a fixed
+// /home/app path meant its / menu never listed the bundled /swe-swe: commands.
 func slashCommandDirForAgent(assistant string, format SlashCommandFormat) (dir string, ext string) {
+	home := os.Getenv("HOME")
+	if home == "" {
+		home = "/home/app"
+	}
 	switch assistant {
 	case "claude":
-		return "/home/app/.claude/commands", "md"
+		return filepath.Join(home, ".claude", "commands"), "md"
 	case "codex":
-		return "/home/app/.codex/prompts", "md"
+		return filepath.Join(home, ".codex", "prompts"), "md"
 	case "opencode":
-		return "/home/app/.config/opencode/command", "md"
+		return filepath.Join(home, ".config", "opencode", "command"), "md"
 	case "gemini":
-		return "/home/app/.gemini/commands", "toml"
+		return filepath.Join(home, ".gemini", "commands"), "toml"
 	case "pi":
-		return "/home/app/.pi/agent/prompts", "md"
+		return filepath.Join(home, ".pi", "agent", "prompts"), "md"
 	default:
 		if format == SlashCmdMD {
 			return "", "md"

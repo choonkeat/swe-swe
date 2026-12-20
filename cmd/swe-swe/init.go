@@ -77,6 +77,26 @@ func writeBundledSlashCommands(destDir string, ext string) error {
 // native command directory using relative symlinks that work both on the host
 // metadata tree and inside the /home/app container mount.
 func installBundledSlashCommands(homeDir string) error {
+	return installBundledSlashCommandsFor(homeDir, nil)
+}
+
+// installBundledSlashCommandsFor is installBundledSlashCommands limited to the
+// given agents' command directories (nil means every agent). The container's
+// home is swe-swe's own, so it gets all of them; a dockerless install writes
+// into the host user's real home, where creating ~/.gemini and friends for
+// agents the user never picked would be clutter.
+func installBundledSlashCommandsFor(homeDir string, agents []string) error {
+	wanted := func(agent string) bool {
+		if agents == nil {
+			return true
+		}
+		for _, a := range agents {
+			if a == agent {
+				return true
+			}
+		}
+		return false
+	}
 	mdDir := filepath.Join(homeDir, ".swe-swe", "commands", "md")
 	tomlDir := filepath.Join(homeDir, ".swe-swe", "commands", "toml")
 	// Prune before seeding: the swe-swe/ subdirs are the swe-swe-owned bundle
@@ -98,18 +118,25 @@ func installBundledSlashCommands(homeDir string) error {
 	mdSweSweDir := filepath.Join(mdDir, "swe-swe")
 	tomlSweSweDir := filepath.Join(tomlDir, "swe-swe")
 	projections := []struct {
+		agent  string
 		link   string
 		target string
 	}{
-		{filepath.Join(homeDir, ".claude", "commands", "swe-swe"), mdSweSweDir},
-		{filepath.Join(homeDir, ".codex", "prompts", "swe-swe"), mdSweSweDir},
-		{filepath.Join(homeDir, ".config", "opencode", "command", "swe-swe"), mdSweSweDir},
-		{filepath.Join(homeDir, ".gemini", "commands", "swe-swe"), tomlSweSweDir},
+		{"claude", filepath.Join(homeDir, ".claude", "commands", "swe-swe"), mdSweSweDir},
+		{"codex", filepath.Join(homeDir, ".codex", "prompts", "swe-swe"), mdSweSweDir},
+		{"opencode", filepath.Join(homeDir, ".config", "opencode", "command", "swe-swe"), mdSweSweDir},
+		{"gemini", filepath.Join(homeDir, ".gemini", "commands", "swe-swe"), tomlSweSweDir},
 	}
 	for _, projection := range projections {
+		if !wanted(projection.agent) {
+			continue
+		}
 		if err := ensureRelativeSymlink(projection.link, projection.target); err != nil {
 			return err
 		}
+	}
+	if !wanted("pi") {
+		return nil
 	}
 	// pi cannot use a directory projection (see projectFlatPromptLinks).
 	return projectFlatPromptLinks(

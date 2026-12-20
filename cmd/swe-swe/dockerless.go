@@ -120,6 +120,16 @@ func executeDockerlessInit(absPath, sweDir string, config InitConfig) {
 	}
 	fmt.Printf("Wrote agent config (MCP servers, Claude hook guards) to %s\n", hostAgentConfigDir(sweDir))
 
+	// The container gets the bundled /swe-swe: commands from the docker init
+	// path, which seeds the mounted home. A dockerless agent runs as the host
+	// user, so seed the host user's own home; without this no /swe-swe:
+	// command existed at all.
+	if dir, err := installDockerlessSlashCommands(config.Agents); err != nil {
+		log.Fatalf("Failed to install bundled slash commands: %v", err)
+	} else {
+		fmt.Printf("Installed bundled /swe-swe: commands into %s\n", dir)
+	}
+
 	if err := writeDockerlessMarker(sweDir); err != nil {
 		log.Fatalf("Failed to write dockerless marker: %v", err)
 	}
@@ -136,6 +146,25 @@ func executeDockerlessInit(absPath, sweDir string, config InitConfig) {
 	fmt.Printf("\nInitialized dockerless swe-swe project at %s\n", absPath)
 	fmt.Printf("View all projects: swe-swe list\n")
 	fmt.Printf("Next: cd %s && swe-swe up\n", absPath)
+}
+
+// installDockerlessSlashCommands seeds the bundled slash commands into the
+// host user's home (the agent's real $HOME in dockerless mode) and returns
+// the canonical store it wrote. Only the chosen agents' command dirs are
+// touched, since this is the user's real home. Agent dirs that already hold
+// user-owned files are preserved by ensureRelativeSymlink.
+func installDockerlessSlashCommands(agents []string) (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("finding home directory: %w", err)
+	}
+	if agents == nil {
+		agents = []string{}
+	}
+	if err := installBundledSlashCommandsFor(home, agents); err != nil {
+		return "", err
+	}
+	return filepath.Join(home, ".swe-swe", "commands"), nil
 }
 
 // dockerlessServerInvocation builds the command to run the dumped server for a
@@ -369,9 +398,18 @@ func handleDockerlessCommand(command, sweDir, absPath string, args []string) {
 		// project (see host_agent_config.go).
 		if cfg, err := loadInitConfig(sweDir); err != nil {
 			log.Printf("Warning: could not read init config; agent config not refreshed: %v", err)
-		} else if err := setUpHostAgentConfig(sweDir, absPath, cfg.Agents, cfg.WithoutMCP); err != nil {
-			log.Printf("Warning: %v", err)
+		} else {
+			if err := setUpHostAgentConfig(sweDir, absPath, cfg.Agents, cfg.WithoutMCP); err != nil {
+				log.Printf("Warning: %v", err)
+			}
+			// Re-seed every boot so an upgraded swe-swe's commands reach the
+			// agent, matching the container, which re-seeds on every init.
+			if _, err := installDockerlessSlashCommands(cfg.Agents); err != nil {
+				log.Printf("Warning: could not refresh bundled /swe-swe: commands: %v", err)
+			}
 		}
+		// Re-seed every boot so an upgraded swe-swe's commands reach the
+		// agent, matching the container, which re-seeds on every init.
 		if _, err := os.Stat(bin); err != nil {
 			log.Fatalf("dockerless server not found at %s -- re-run `swe-swe init --dockerless`: %v", bin, err)
 		}

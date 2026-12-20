@@ -593,3 +593,28 @@ func TestLoadDockerlessMCPApps(t *testing.T) {
 		t.Error("saved withMCPApps=true not read back")
 	}
 }
+
+// Dockerless agents run as the host user, so the bundled /swe-swe: commands
+// must land in the host user's home. Before this, dockerless init wrote them
+// nowhere and the / menu showed only the project's own commands.
+func TestInstallDockerlessSlashCommandsSeedsHostHome(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	store, err := installDockerlessSlashCommands([]string{"claude"})
+	if err != nil {
+		t.Fatalf("installDockerlessSlashCommands: %v", err)
+	}
+	if want := filepath.Join(home, ".swe-swe", "commands"); store != want {
+		t.Errorf("store = %q, want %q", store, want)
+	}
+	setup := filepath.Join(home, ".claude", "commands", "swe-swe", "setup.md")
+	if _, err := os.Stat(setup); err != nil {
+		t.Errorf("expected %s reachable through the claude projection: %v", setup, err)
+	}
+	// The host home is the user's own: agents they did not pick get no dirs.
+	for _, unwanted := range []string{".gemini", ".codex", ".config/opencode", ".pi"} {
+		if _, err := os.Stat(filepath.Join(home, unwanted)); err == nil {
+			t.Errorf("created %s for an agent that was not chosen", unwanted)
+		}
+	}
+}
