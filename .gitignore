@@ -48,7 +48,6 @@ tools/
 # local tooling
 .pi/
 
-# agent-chat export assets and generated viewer (not tracked)
-agent-chats/assets/
-agent-chats/*/assets/
-agent-chats/index.html
+# Chat logs live in their own repo (choonkeat/swe-swe-agent-chats), cloned
+# here as a nested, ignored checkout.
+/agent-chats/
