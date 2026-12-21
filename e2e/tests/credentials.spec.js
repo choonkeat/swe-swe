@@ -1,5 +1,6 @@
 import { test, expect } from './_helpers/reaper.js';
 import crypto from 'crypto';
+import { execSync } from 'child_process';
 import { openSessionViaPost } from './_helpers/sessions.js';
 
 // Auth cookie comes from the suite-wide storageState (see playwright.config.js
@@ -763,5 +764,113 @@ test.describe('credentials survive ending a session and starting a new one', () 
     await openSession(page);
     await waitForUi(page, () => (window.terminalUI?._signingFingerprint || '').startsWith('SHA256:'));
     expect(await page.evaluate(() => window.terminalUI._signingFingerprint)).toBe(TEST_SIGNING_FINGERPRINT);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Clone with a saved token -> the new repo's session gets the signing key too.
+// The dialog seeds the new repo's trust entry so the token comes back without
+// a second prompt; that entry used to carry no fingerprint, so the session got
+// the token and silently lost commit signing. Nothing here is stubbed: an
+// https URL on a made-up host is rewritten (git insteadOf) to a local bare
+// repo, so the dialog attaches the saved token exactly as it would for a
+// private forge and the server really clones.
+// ---------------------------------------------------------------------------
+test.describe('clone with saved credentials carries the trusted signing key', () => {
+  const CLONE_HOST = 'git.e2e-sign.invalid';
+  const CLONE_URL = `https://${CLONE_HOST}/acme/signed.git`;
+  const BARE = '/tmp/e2e-sign-origin.git';
+  const CLONE_BASE = '/repos/git.e2e-sign.invalid-acme-signed';
+  const CLONE_PATH = `${CLONE_BASE}/workspace`;
+
+  function container() {
+    const name = execSync(
+      `docker ps --format "{{.Names}}" | grep "e2e" | grep "swe-swe" | grep -v "traefik" | head -1`
+    ).toString().trim();
+    if (!name) throw new Error('No e2e swe-swe container found');
+    return name;
+  }
+  function inContainer(script) {
+    execSync(`docker exec -u root ${container()} sh -c '${script}'`);
+  }
+  function teardown() {
+    inContainer(`
+      rm -rf ${BARE} ${CLONE_BASE};
+      git config --system --unset-all url.${BARE}.insteadOf || true;
+      git config --system --unset-all safe.directory ${BARE} || true
+    `);
+  }
+
+  test.beforeAll(() => {
+    teardown();
+    inContainer(`
+      set -e
+      git init -q --bare -b main ${BARE}
+      tmp=$(mktemp -d) && cd $tmp && git init -q -b main &&
+      git -c user.email=e2e@test.invalid -c user.name=e2e commit -q --allow-empty -m "init $(date +%s%N)" &&
+      git push -q ${BARE} main && cd / && rm -rf $tmp
+      chown -R --reference=/repos ${BARE}
+      git config --system url.${BARE}.insteadOf ${CLONE_URL}
+      git config --system --add safe.directory ${BARE}
+    `);
+  });
+  test.afterAll(() => teardown());
+
+  test('the cloned repo session auto-restores the signing key trusted on another repo', async ({ page }) => {
+    await page.goto('/');
+    // This browser: a saved token for the forge, and a signing key the user
+    // ticked "Remember" for on some OTHER repo here.
+    await page.evaluate((o) => {
+      Object.keys(localStorage)
+        .filter(k => k.startsWith('swe-swe-creds:') || k.startsWith('swe-swe-signing:') || k.startsWith('swe-swe:signing-'))
+        .forEach(k => localStorage.removeItem(k));
+      localStorage.setItem('swe-swe-creds:' + o.host, JSON.stringify({ username: 'x-access-token', token: 'tok_e2e_clone' }));
+      localStorage.setItem('swe-swe:signing-key:' + o.fp, JSON.stringify({
+        pem: o.pem, label: 'clone-carry-key', fingerprint: o.fp, savedAt: Date.now(),
+      }));
+      localStorage.setItem('swe-swe:signing-trust:' + window.location.origin + '|' + 'other-repo-init-sha', JSON.stringify({
+        fingerprint: o.fp, savedAt: Date.now(),
+      }));
+    }, { host: CLONE_HOST, fp: TEST_SIGNING_FINGERPRINT, pem: TEST_SIGNING_KEY_PEM });
+
+    // Clone through the real dialog: Where -> Clone, URL, Next.
+    const prepared = page.waitForResponse((r) => r.url().includes('/api/repo/prepare') && r.request().method() === 'POST');
+    await page.click('#btn-new-session');
+    await page.waitForFunction(() => {
+      const sel = document.getElementById('new-session-mode');
+      return !!sel && Array.from(sel.options).some((o) => o.value === 'clone');
+    }, null, { timeout: 15_000 });
+    await page.evaluate(() => {
+      const sel = document.getElementById('new-session-mode');
+      sel.value = 'clone';
+      sel.dispatchEvent(new Event('change'));
+      const combo = document.getElementById('where-combo');
+      if (combo && typeof combo._close === 'function') combo._close();
+    });
+    await page.fill('#new-session-url', CLONE_URL);
+    await page.click('#clone-next-btn');
+    const resp = await prepared;
+    const sent = JSON.parse(resp.request().postData() || '{}');
+    const data = await resp.json();
+    // The saved token rode along and the clone was real.
+    expect(sent).toMatchObject({ mode: 'clone', url: CLONE_URL, credHost: CLONE_HOST, credToken: 'tok_e2e_clone' });
+    expect(data, JSON.stringify(data)).toMatchObject({ path: CLONE_PATH, justCloned: true });
+    expect(data.initSha).toBeTruthy();
+
+    // The new repo's trust entry binds the signing key, not just the token.
+    const trust = await page.evaluate((sha) => {
+      const raw = localStorage.getItem('swe-swe:signing-trust:' + window.location.origin + '|' + sha);
+      return raw ? JSON.parse(raw) : null;
+    }, data.initSha);
+    expect(trust).not.toBeNull();
+    expect(trust.fingerprint).toBe(TEST_SIGNING_FINGERPRINT);
+
+    // And a session in the cloned repo actually gets the key back.
+    await openSessionViaPost(page, { assistant: 'shell', session: 'terminal', pwd: CLONE_PATH });
+    await page.locator('.terminal-ui__terminal').waitFor({ timeout: 30_000 });
+    expect(await page.evaluate(() => document.querySelector('terminal-ui')?.dataset?.initSha || '')).toBe(data.initSha);
+    await waitForUi(page, () => (window.terminalUI?._signingFingerprint || '').startsWith('SHA256:'));
+    expect(await page.evaluate(() => window.terminalUI._signingFingerprint)).toBe(TEST_SIGNING_FINGERPRINT);
+    expect(await page.evaluate(() => window.terminalUI._credsStoredHosts || [])).toContain(CLONE_HOST);
   });
 });
