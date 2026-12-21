@@ -87,6 +87,15 @@ for n in xdg-open open x-www-browser www-browser sensible-browser; do
 done
 [ -z "$(for n in xdg-open open x-www-browser www-browser sensible-browser; do [ "$(readlink "$SWEDIR/bin/$n")" = swe-swe-open ] || echo x; done)" ] && pass "xdg-open/open/... symlinks present"
 [ "$(cat "$SWEDIR/mode")" = "dockerless" ] && pass "mode marker = dockerless" || fail "mode marker wrong/missing"
+# Bundled /swe-swe: commands land in the host user's home (the agent's real
+# $HOME), reached through each chosen agent's own command dir.
+for d in .claude/commands .config/opencode/command; do
+    [ -f "$HOME_DIR/$d/swe-swe/setup.md" ] && pass "bundled /swe-swe: commands reachable via ~/$d/swe-swe" \
+        || fail "bundled /swe-swe: commands missing from ~/$d/swe-swe"
+done
+# A command the user made themselves, for the / menu check in the Playwright
+# phase: the menu must list it alongside the bundled ones.
+printf -- '---\ndescription: e2e user command\n---\nhello\n' > "$HOME_DIR/.config/opencode/command/e2e-own-command.md"
 if [ -n "$E2E_WITHOUT_MCP" ]; then
     # The whole point of the mode: the agent is never handed MCP config,
     # because on these hosts it would ignore it (or refuse to boot with it).

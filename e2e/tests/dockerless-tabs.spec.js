@@ -163,4 +163,39 @@ test.describe('dockerless live tabs', () => {
     expect(src).toBeTruthy();
     expect(src).not.toBe('');
   });
+  // The / menu in Agent Chat is built by the server's autocomplete API. It
+  // used to search only the container's /home/app, so a dockerless agent's /
+  // menu showed none of the bundled /swe-swe: commands (nor the user's own
+  // ~/.config/opencode/command ones). scripts/e2e-dockerless.sh plants
+  // e2e-own-command.md there before boot. The API takes the session's own
+  // MCP_AUTH_KEY, which only the agent process holds, so read it from that
+  // process's environment (Linux /proc; the server runs on this host).
+  test('/ menu lists bundled /swe-swe: commands and the user\'s own', async ({ page }) => {
+    test.skip(process.platform !== 'linux', 'reads the session key from /proc');
+    const fs = await import('node:fs');
+    const uuid = await openNewSession(page, { assistant: 'opencode', session: 'chat' });
+    await page.locator('.terminal-ui__terminal').waitFor({ timeout: 30_000 });
+
+    const findKey = () => {
+      for (const pid of fs.readdirSync('/proc').filter((d) => /^\d+$/.test(d))) {
+        let env;
+        try { env = fs.readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0'); } catch { continue; }
+        if (!env.includes(`SESSION_UUID=${uuid}`)) continue;
+        const kv = env.find((e) => e.startsWith('MCP_AUTH_KEY='));
+        if (kv) return kv.slice('MCP_AUTH_KEY='.length);
+      }
+      return '';
+    };
+    let key = '';
+    await expect.poll(() => (key = findKey()), { timeout: 30_000 }).not.toBe('');
+
+    const resp = await page.request.post(
+      `/api/autocomplete/${uuid}?key=${encodeURIComponent(key)}`,
+      { data: { type: 'slash-command', query: '' } },
+    );
+    expect(resp.status()).toBe(200);
+    const names = (await resp.json()).results.map((r) => r.v);
+    expect(names).toContain('swe-swe:setup');
+    expect(names).toContain('e2e-own-command');
+  });
 });
