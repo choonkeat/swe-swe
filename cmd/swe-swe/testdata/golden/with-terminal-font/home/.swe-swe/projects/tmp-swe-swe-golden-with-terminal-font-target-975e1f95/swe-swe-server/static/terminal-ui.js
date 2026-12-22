@@ -428,6 +428,11 @@ function saveLayoutState(state) {
     catch (e) { /* out of quota / disabled -- layout is session-only */ }
 }
 
+// "Open in a new browser tab": a double arrow, top right to bottom left, in the
+// same stroke style as the homepage Preview button's arrow.
+const POPOUT_ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">' +
+    '<path d="M5 19L19 5M13 5H19V11M11 19H5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+
 class TerminalUI extends HTMLElement {
     constructor() {
         super();
@@ -1156,7 +1161,7 @@ class TerminalUI extends HTMLElement {
                         <option value="shell">Terminal</option>
                         <option value="browser" hidden disabled>Agent View</option>
                     </select>
-                    <button class="terminal-ui__mobile-nav-popout" type="button" title="Open in new browser tab" hidden>↗</button>
+                    <button class="terminal-ui__mobile-nav-popout" type="button" title="Open in new browser tab" hidden>${POPOUT_ICON}</button>
                     <span class="terminal-ui__assistant-badge">CLAUDE</span>
                 </div>
 
@@ -7160,7 +7165,7 @@ class TerminalUI extends HTMLElement {
                 const hint = this._popoutHintText();
                 const glyph = document.createElement('span');
                 glyph.className = 'terminal-ui__slot-tab-popout';
-                glyph.textContent = '↗'; // up-right arrow
+                glyph.innerHTML = POPOUT_ICON;
                 glyph.setAttribute('aria-label', hint);
                 // Plain click on the glyph pops out directly (no modifier).
                 glyph.addEventListener('click', (e) => tryPopout(e));
@@ -7476,7 +7481,7 @@ class TerminalUI extends HTMLElement {
     _popoutHintText() {
         const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
         const mod = isMac ? '⌘' : 'Ctrl';
-        return `Open in a new browser tab: click ↗, ${mod}+click, or middle-click`;
+        return `Open in a new browser tab: click the double arrow, ${mod}+click, or middle-click`;
     }
 
     // Lazily create the single shared popout tooltip element. Appended to

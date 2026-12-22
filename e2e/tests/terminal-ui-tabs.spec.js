@@ -739,7 +739,7 @@ test.describe('terminal-ui tab switching', () => {
     expect(src).toContain(`:${filesProxyPort}`);
     // The pane starts on the file list even when the workspace holds an
     // index.html; every other folder opens however md-serve decides.
-    expect(src).toMatch(/\/\?listing=1$/);
+    expect(src).toMatch(/\/\?listing=1&accent=[0-9a-f]{6}$/);
 
     // Finally, confirm md-serve is actually answering on that proxy port by
     // fetching the directory listing it renders for the session workDir.
