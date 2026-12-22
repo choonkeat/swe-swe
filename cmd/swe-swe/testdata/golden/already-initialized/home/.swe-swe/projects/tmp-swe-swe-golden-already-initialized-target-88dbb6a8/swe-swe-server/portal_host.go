@@ -61,11 +61,9 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		conn.Close()
 		return
 	}
-	p.serveLink(&portalLink{
-		peer:  peer,
-		since: time.Now(),
-		mux:   newPortalMux(conn, false, nil, nil),
-	}, st.Key)
+	l := &portalLink{peer: peer, since: time.Now()}
+	l.mux = newPortalMux(conn, false, nil, func(ctl tunnelControl) { p.receive(l, ctl) })
+	p.serveLink(l, st.Key)
 }
 
 // serveLink registers a joined box and runs its link until it ends. A second
@@ -88,12 +86,19 @@ func (p *portal) serveLink(l *portalLink, key string) {
 	}
 	log.Printf("team portal: %q joined (swe-swe %s, protocol %d)", l.peer.Name, l.peer.Version, l.peer.Protocol)
 
+	done := make(chan struct{})
+	go func() {
+		defer recoverGoroutine("team portal session lists")
+		p.sendLists(l, done)
+	}()
 	err := l.mux.run()
+	close(done)
 	l.mux.close()
 
 	p.mu.Lock()
 	if p.links[l.peer.BoxID] == l {
 		delete(p.links, l.peer.BoxID)
+		p.changedLocked()
 	}
 	p.mu.Unlock()
 	log.Printf("team portal: link to %q ended: %v", l.peer.Name, err)

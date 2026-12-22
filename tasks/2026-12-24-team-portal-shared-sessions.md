@@ -1,6 +1,6 @@
 # Team portal: see and join sessions from other swe-swe machines
 
-Status: DESIGN SETTLED 2026-12-24, build plan approved. Phase 1 built. Next: Phase 2. Origin: session
+Status: DESIGN SETTLED 2026-12-24, build plan approved. Phases 1 and 2 built. Next: Phase 3. Origin: session
 a22eb19c-2a4f-47b6-addd-577b5d617832 (2026-12-23/24).
 
 ## Goal
@@ -99,7 +99,7 @@ None.
 
 # Build plan
 
-Approved by the user 2026-12-24. Phase 1 is built.
+Approved by the user 2026-12-24. Phases 1 and 2 are built.
 
 Paths are relative to cmd/swe-swe/templates/host/swe-swe-server/ unless they
 start with a repo directory.

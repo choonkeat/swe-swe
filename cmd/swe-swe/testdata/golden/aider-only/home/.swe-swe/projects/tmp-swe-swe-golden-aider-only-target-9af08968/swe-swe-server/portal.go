@@ -7,6 +7,7 @@ package main
 // design.
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -29,6 +30,9 @@ type portalOptions struct {
 	retryMin, retryMax, steadyAfter time.Duration
 	proxy                           func(*http.Request) (*url.URL, error)
 	limiter                         *authRateLimiter
+	// How often to look for changes in this box's shared sessions, and how.
+	refreshEvery time.Duration
+	listOwn      func(*portal) []portalSession
 }
 
 func defaultPortalOptions() portalOptions {
@@ -37,6 +41,8 @@ func defaultPortalOptions() portalOptions {
 		retryMin: time.Second, retryMax: 30 * time.Second, steadyAfter: 10 * time.Second,
 		proxy:   http.ProxyFromEnvironment, // HTTPS_PROXY, HTTP_PROXY, NO_PROXY
 		limiter: authLoginLimiter,
+
+		refreshEvery: 2 * time.Second, listOwn: listSharedSessions,
 	}
 }
 
@@ -51,11 +57,23 @@ type portal struct {
 	state  portalState
 	links  map[string]*portalLink // host: joined boxes by box id
 	member *portalMemberLink      // member: our link to the host
+
+	// See portal_share.go.
+	own       []portalSession // what this box shares
+	changed   chan struct{}   // closed and replaced when any list changes
+	refreshCh chan struct{}
+	stopWatch context.CancelFunc // nil when off
+	choicesMu sync.Mutex         // guards the choices file
+}
+
+func newPortal(path string, st portalState, opts portalOptions) *portal {
+	return &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
+		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1)}
 }
 
 // teamPortal is this server's portal. main() replaces it once the home
 // directory is known; until then the role is "off".
-var teamPortal = &portal{state: portalState{Role: portalOff}, links: map[string]*portalLink{}}
+var teamPortal = newPortal("", portalState{Role: portalOff}, portalOptions{})
 
 // openPortal loads the saved role and, on a joined box, starts connecting.
 func openPortal(path string, opts portalOptions) *portal {
@@ -63,11 +81,27 @@ func openPortal(path string, opts portalOptions) *portal {
 	if err != nil {
 		log.Printf("team portal: ignoring the saved settings, portal is off: %v", err)
 	}
-	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{}}
-	if st.Role == portalMember {
-		p.member = startPortalMember(st, p.self(st), p.opts)
-	}
+	p := newPortal(path, st, opts)
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.startLocked()
 	return p
+}
+
+// startLocked starts what the current role needs: nothing when off.
+func (p *portal) startLocked() {
+	if p.state.Role == portalOff {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	p.stopWatch = cancel
+	go func() {
+		defer recoverGoroutine("team portal shared sessions")
+		p.watchOwn(ctx)
+	}()
+	if p.state.Role == portalMember {
+		p.member = startPortalMember(p, p.state)
+	}
 }
 
 func (p *portal) self(st portalState) portalPeer {
@@ -103,10 +137,12 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	} else {
 		p.links = map[string]*portalLink{}
 	}
-	p.state, p.member = st, nil
-	if st.Role == portalMember {
-		p.member = startPortalMember(st, p.self(st), p.opts)
+	if p.stopWatch != nil {
+		p.stopWatch()
 	}
+	p.state, p.member, p.own, p.stopWatch = st, nil, nil, nil
+	p.changedLocked()
+	p.startLocked()
 	p.mu.Unlock()
 
 	if oldMember != nil {
@@ -184,6 +220,8 @@ type portalStatus struct {
 	Error  string `json:"error,omitempty"`
 	// Boxes are the other ends of the live links.
 	Boxes []portalBoxStatus `json:"boxes"`
+	// Sessions are what the other boxes share.
+	Sessions []portalSession `json:"sessions"`
 }
 
 func (p *portal) status() portalStatus {
@@ -193,7 +231,7 @@ func (p *portal) status() portalStatus {
 		Role: p.state.Role, Name: p.state.Name, Address: p.state.Address,
 		Hostname: portalHostname(p.state.Address),
 		Version:  Version, Protocol: portalProtocol,
-		Boxes: []portalBoxStatus{},
+		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(),
 	}
 	switch p.state.Role {
 	case portalHost:
@@ -230,6 +268,10 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
+	if r.URL.Path == "/api/portal/share" {
+		p.handleShareAPI(w, r)
+		return
+	}
 	fail := func(code int, err error) {
 		w.WriteHeader(code)
 		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})

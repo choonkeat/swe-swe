@@ -1017,6 +1017,15 @@ class TerminalUI extends HTMLElement {
 
                                 <!-- SHARE SESSION -->
                                 <section class="settings-panel__pane" data-pane="share" role="tabpanel" hidden>
+                                    <div id="settings-portal-share" hidden>
+                                        <h3 class="settings-panel__pane-title">Team portal</h3>
+                                        <label class="settings-panel__label" style="display:flex; align-items:center; gap:8px; cursor:pointer;">
+                                            <input type="checkbox" id="settings-portal-share-box">
+                                            <span>Shared on <span id="settings-portal-share-host"></span></span>
+                                        </label>
+                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can see this session and has full control of it. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
+                                        <span class="settings-panel__pane-status" id="settings-portal-share-status" aria-live="polite"></span>
+                                    </div>
                                     <h3 class="settings-panel__pane-title">Share this session</h3>
                                     <p class="settings-panel__pane-sub">Create a link and password that let one other person join <strong>this</strong> session as a full participant. They can only reach this session &mdash; not the other sessions on the homepage, not new sessions, not recordings. The link stops working the moment this session ends.</p>
                                     <div class="settings-panel__pane-footer">
@@ -3037,6 +3046,11 @@ class TerminalUI extends HTMLElement {
             apprRevert.addEventListener('click', () => this._revertAppearance());
         }
 
+        const portalShareBox = panel.querySelector('#settings-portal-share-box');
+        if (portalShareBox) {
+            portalShareBox.addEventListener('change', () => this._syncPortalShare(portalShareBox.checked));
+        }
+
         // Share pane: create the guest link, plus per-field copy buttons.
         const shareCreate = panel.querySelector('#settings-share-create');
         if (shareCreate) {
@@ -3534,6 +3548,9 @@ class TerminalUI extends HTMLElement {
         if (tab === 'env') {
             this.populateEnvSection();
         }
+        if (tab === 'share') {
+            this._syncPortalShare();
+        }
     }
 
     // Render a warning at the top of the SSH Signing pane when the
@@ -3658,6 +3675,43 @@ class TerminalUI extends HTMLElement {
             status.textContent = 'The server did not confirm the new name. Try again.';
             status.setAttribute('data-state', 'err');
         }, 10000);
+    }
+
+    // "Shared on {hostname}" in the Share pane. No argument reads the current
+    // state; true/false changes it. Stays hidden without a team portal, and for
+    // a shared-link guest, whom the server refuses.
+    _syncPortalShare(shared) {
+        const panel = this.querySelector('.settings-panel');
+        const row = panel && panel.querySelector('#settings-portal-share');
+        if (!row || !this.sessionUUID) return;
+        const box = row.querySelector('#settings-portal-share-box');
+        const status = row.querySelector('#settings-portal-share-status');
+        const changing = typeof shared === 'boolean';
+        box.disabled = changing;
+        status.textContent = '';
+        status.removeAttribute('data-state');
+        fetch('/api/portal/share?session=' + encodeURIComponent(this.sessionUUID), changing ? {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ shared: shared }),
+        } : undefined)
+            .then(resp => resp.ok ? resp.json() : Promise.reject(new Error('HTTP ' + resp.status)))
+            .then(data => {
+                row.hidden = !data.hostname;
+                row.querySelector('#settings-portal-share-host').textContent = data.hostname;
+                box.checked = data.shared;
+                if (changing) {
+                    status.textContent = data.shared ? 'Shared.' : 'Not shared any more.';
+                    status.setAttribute('data-state', 'ok');
+                }
+            })
+            .catch(err => {
+                if (!changing) { row.hidden = true; return; }
+                box.checked = !shared;
+                status.textContent = 'Not changed: ' + err.message;
+                status.setAttribute('data-state', 'err');
+            })
+            .finally(() => { box.disabled = false; });
     }
 
     _createShareLink() {

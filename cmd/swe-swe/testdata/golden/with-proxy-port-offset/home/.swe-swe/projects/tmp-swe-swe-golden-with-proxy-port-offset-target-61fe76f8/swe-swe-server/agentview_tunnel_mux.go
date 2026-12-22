@@ -76,6 +76,8 @@ type tunnelControl struct {
 	// Portal links only.
 	Target string `json:"target,omitempty"`
 	Bytes  int    `json:"bytes,omitempty"`
+	// Sessions is the "sessions" op: see portal_share.go.
+	Sessions []portalSession `json:"sessions,omitempty"`
 }
 
 // portalStreamWindow is how far a portal stream's sender may run ahead of its

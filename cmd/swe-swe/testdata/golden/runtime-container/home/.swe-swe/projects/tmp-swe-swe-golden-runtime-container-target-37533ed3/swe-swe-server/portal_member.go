@@ -30,6 +30,7 @@ const (
 var errPortalWrongKey = errors.New("the host refused the team key; ask for a new link and join again")
 
 type portalMemberLink struct {
+	portal  *portal
 	address string
 	key     string
 	self    portalPeer
@@ -42,9 +43,9 @@ type portalMemberLink struct {
 	link   *portalLink // nil unless connected
 }
 
-func startPortalMember(st portalState, self portalPeer, opts portalOptions) *portalMemberLink {
+func startPortalMember(p *portal, st portalState) *portalMemberLink {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &portalMemberLink{address: st.Address, key: st.Key, self: self, opts: opts, cancel: cancel, status: portalConnecting}
+	m := &portalMemberLink{portal: p, address: st.Address, key: st.Key, self: p.self(st), opts: p.opts, cancel: cancel, status: portalConnecting}
 	go func() {
 		defer recoverGoroutine("team portal member")
 		m.run(ctx)
@@ -116,12 +117,18 @@ func (m *portalMemberLink) connectOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	mux := newPortalMux(conn, true, nil, nil)
-	m.set(portalConnected, nil, &portalLink{peer: host, since: time.Now(), mux: mux})
+	l := &portalLink{peer: host, since: time.Now()}
+	mux := newPortalMux(conn, true, nil, func(ctl tunnelControl) { m.portal.receive(l, ctl) })
+	l.mux = mux
+	m.set(portalConnected, nil, l)
 	log.Printf("team portal: connected to %q at %s (swe-swe %s, protocol %d)", host.Name, m.address, host.Version, host.Protocol)
 
 	done := make(chan struct{})
 	defer close(done)
+	go func() {
+		defer recoverGoroutine("team portal session lists")
+		m.portal.sendLists(l, done)
+	}()
 	go func() {
 		defer recoverGoroutine("team portal ping")
 		t := time.NewTicker(m.opts.pingEvery)

@@ -263,6 +263,7 @@
         dialogState.remoteHost = '';
         dialogState.prefillName = '';
         syncEnvField();
+        hidePortalShare();
         // Whatever repo the in-flight checks were for, it is not the one the
         // user is now looking at.
         abortPickCheck();
@@ -1526,6 +1527,7 @@
                 preseedCredsTrust(data.initSha);
             }
             dialogState.repoPath = data.path;
+            syncPortalShare(data.path);
             // Which host a saved PAT would be filed under, so the background
             // branch refresh can attach it. Empty for SSH/local remotes.
             dialogState.remoteHost = data.remoteHost || '';
@@ -1931,9 +1933,41 @@
             onceInput.value = '1';
             form.appendChild(onceInput);
         }
+        // Left out when there is no portal or its answer has not arrived: the
+        // server then follows the repo's last choice by itself.
+        if (portalField && !portalField.classList.contains('dialog__field--hidden')) {
+            var shareInput = document.createElement('input');
+            shareInput.type = 'hidden';
+            shareInput.name = 'portal_share';
+            shareInput.value = portalShareBox.checked ? '1' : '0';
+            form.appendChild(shareInput);
+        }
         document.body.appendChild(form);
         setStartBusy(sessionMode);
         form.submit();
+    }
+
+    // "Shared on {hostname}": only with a team portal set up. Starts as the
+    // last choice for the picked repo, which the server remembers.
+    var portalField = document.getElementById('new-session-portal-field');
+    var portalShareBox = document.getElementById('new-session-portal-share');
+    function hidePortalShare() {
+        if (!portalField) return;
+        portalField.classList.add('dialog__field--hidden');
+        portalShareBox.checked = false;
+    }
+    function syncPortalShare(repoPath) {
+        hidePortalShare();
+        if (!portalField) return;
+        fetch('/api/portal/share?path=' + encodeURIComponent(repoPath))
+            .then(function(r) { return r.ok ? r.json() : null; })
+            .then(function(share) {
+                if (!share || !share.hostname || dialogState.repoPath !== repoPath) return;
+                document.getElementById('new-session-portal-host').textContent = share.hostname;
+                portalShareBox.checked = share.shared;
+                portalField.classList.remove('dialog__field--hidden');
+            })
+            .catch(function() { /* no checkbox; the server uses the last choice */ });
     }
 
     // Chat-log screenshots picker: remembered per device, greyed out while

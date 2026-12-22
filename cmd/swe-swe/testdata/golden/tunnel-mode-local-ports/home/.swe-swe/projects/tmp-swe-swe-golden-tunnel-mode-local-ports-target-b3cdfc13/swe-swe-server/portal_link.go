@@ -123,4 +123,6 @@ type portalLink struct {
 	peer  portalPeer
 	since time.Time
 	mux   *tunnelMux
+	// sessions is the last list the other end sent. Guarded by portal.mu.
+	sessions []portalSession
 }

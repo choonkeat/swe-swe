@@ -621,6 +621,9 @@ type Session struct {
 	// only in memory, so it dies when the session ends -- that is the whole
 	// revocation model. Guarded by mu.
 	SharePassword string
+	// SharedOn is the team portal this session is shared on, "" = not shared.
+	// Guarded by mu. See portal_share.go.
+	SharedOn string
 	// Agent Chat sidecar (nil for terminal-only sessions)
 	AgentChatCmd    *exec.Cmd
 	agentChatCancel context.CancelFunc // cancels sessionCtx (stops sidecar watcher)
@@ -5547,6 +5550,9 @@ type SessionParams struct {
 	EnvOnce bool
 	// HomepageAssistant: see Session.HomepageAssistant.
 	HomepageAssistant bool
+	// ShareAnswer is the dialog's "Shared on {hostname}" checkbox: "1", "0", or
+	// "" when nobody was asked. See portal.shareNewSession.
+	ShareAnswer string
 }
 
 // stagedSession is a creation intent parked in pendingSessions until the first
@@ -5995,8 +6001,14 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		checkoutBranch = ""
 	}
 
+	sharedOn := ""
+	if p.ParentUUID == "" {
+		sharedOn = teamPortal.shareNewSession(p.ShareAnswer, workDir)
+	}
+
 	now := time.Now()
 	sess := &Session{
+		SharedOn:        sharedOn,
 		UUID:            p.UUID,
 		Name:            name,
 		BranchName:      p.Branch,
@@ -9053,6 +9065,8 @@ func handleNewSessionAPI(w http.ResponseWriter, r *http.Request) {
 		// arrive after spawn -- too late). Memory-only, never persisted.
 		EnvRaw:  r.FormValue("env"),
 		EnvOnce: r.FormValue("env_once") == "1",
+
+		ShareAnswer: r.FormValue("portal_share"),
 	}, "new", "")
 
 	// Echo the dialog's params onto the redirect so the WS handler resolves the

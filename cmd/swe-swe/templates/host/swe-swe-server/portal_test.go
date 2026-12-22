@@ -28,6 +28,7 @@ const portalTestPassword = "login-password"
 func fastPortalOptions() portalOptions {
 	o := defaultPortalOptions()
 	o.retryMin, o.retryMax = 5*time.Millisecond, 20*time.Millisecond
+	o.refreshEvery = 5 * time.Millisecond
 	o.limiter = &authRateLimiter{attempts: map[string][]time.Time{}}
 	return o
 }
@@ -185,7 +186,7 @@ func TestPortalSameBoxReplacesOldLink(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ws.Close() })
-		c := newPortalConn(ws, time.Minute)
+		c := newPortalConn(ws, 5*time.Second)
 		if _, err := c.handshake(portalPeer{BoxID: "same-box", Name: "Ann", Protocol: portalProtocol}); err != nil {
 			t.Fatal(err)
 		}
@@ -195,8 +196,13 @@ func TestPortalSameBoxReplacesOldLink(t *testing.T) {
 	eventually(t, "first link", func() bool { return boxNames(host) == "Ann" })
 	since := host.status().Boxes[0].Since
 	dial()
-	if _, _, err := first.ReadMessage(); err == nil {
-		t.Error("the first link is still open")
+	for { // session lists may still arrive before the end
+		if _, _, err := first.ReadMessage(); err != nil {
+			if ne, ok := err.(net.Error); ok && ne.Timeout() {
+				t.Error("the first link is still open")
+			}
+			break
+		}
 	}
 	eventually(t, "second link takes over", func() bool {
 		b := host.status().Boxes
