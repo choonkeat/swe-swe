@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // homepageSessions replaces the live-session table for one test.
@@ -317,5 +320,48 @@ func TestStarterIsSharedRestartedAndStopped(t *testing.T) {
 	homepageSessions(t, assistantSession("a1", "Assistant"))
 	if w := homepageReq("POST", "/api/homepage/assistant/starter", "{}"); !strings.Contains(w.Body.String(), "/proxy/a1/") || starts != 2 {
 		t.Errorf("= %s, starts %d", w.Body, starts)
+	}
+}
+
+// Nobody is asked whether to share the homepage's assistant chat, so it starts
+// private even where the repo's last choice was to share.
+func TestHomepageAssistantStartsPrivate(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("SHELL", "/bin/sh")
+	t.Setenv("PATH", "/usr/bin:/bin") // no md-serve
+	origPortal, origAssistants, origRecordings, origCtx := teamPortal, availableAssistants, recordingsDir, serverCtx
+	t.Cleanup(func() {
+		teamPortal, availableAssistants, recordingsDir, serverCtx = origPortal, origAssistants, origRecordings, origCtx
+	})
+	availableAssistants = []AssistantConfig{{Name: "Fake", Binary: "fake", ShellCmd: "cat"}}
+	recordingsDir = t.TempDir()
+	if serverCtx == nil {
+		serverCtx = context.Background()
+	}
+	homepageSessions(t)
+	teamPortal = newTestPortal(t, noLocalSessions)
+	if err := teamPortal.host("https://team.example", "Hub"); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	teamPortal.rememberShared("team.example", dir, true)
+
+	for _, tc := range []struct {
+		assistant bool
+		want      string
+	}{{false, "team.example"}, {true, ""}} {
+		id := uuid.New().String()
+		sess, _, err := getOrCreateSession(SessionParams{UUID: id, Assistant: "fake", WorkDir: dir, SessionMode: "terminal", HomepageAssistant: tc.assistant}, true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sess.startPTYReader()
+		t.Cleanup(func() { endSessionByUUID(id) })
+		if sess.SharedOn != tc.want {
+			t.Errorf("homepage assistant = %v: shared on %q, want %q", tc.assistant, sess.SharedOn, tc.want)
+		}
+	}
+	if !teamPortal.defaultShared(dir) {
+		t.Error("the assistant chat changed the repo's choice")
 	}
 }

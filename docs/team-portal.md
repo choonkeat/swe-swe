@@ -32,6 +32,9 @@ session's settings. The box starts as your last choice for that repo. Nothing
 is shared until you tick it. Unticking it closes the session for everyone else;
 it keeps running for you.
 
+The assistant chat on the homepage always starts private. Share it in its
+session's settings if you want to.
+
 ## Open a teammate's session
 
 Shared sessions are listed under **Shared by your team** on the homepage. Press
