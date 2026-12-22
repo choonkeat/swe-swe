@@ -25,6 +25,14 @@ import (
 // exists only on links; the browser never sees it.
 const portalSessionPath = "/swe-swe-portal/session/"
 
+// portalPanePath + uuid/pane/... is a pane as its own port serves it, where
+// /proxy/{uuid}/... is the form for a page on the main port. Also only on links.
+const portalPanePath = "/swe-swe-portal/pane/"
+
+// portalBrowserHostHeader tells the owner's box the Host the browser used.
+// Panes need it: Preview picks an app by it, and redirects are built from it.
+const portalBrowserHostHeader = "X-Swe-Swe-Portal-Host"
+
 // ownerSessionActions are the /api/session/{uuid}/ calls a joined page makes.
 // Not here: starting more sessions, share links, and calls meant for agents.
 var ownerSessionActions = map[string]http.HandlerFunc{
@@ -169,7 +177,21 @@ func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 		_, forAgents := proxyPreviewMCPPath(path)
 		_, forShims := proxyOpenControlPath(path)
 		if ok && !forAgents && !forShims {
-			serve = func() { serveProxyRoute(w, r) }
+			serve = func() { serveProxyRoute(w, withBrowserHost(r)) }
+		}
+	case strings.HasPrefix(path, portalPanePath):
+		var rest string
+		id, rest, _ = strings.Cut(path[len(portalPanePath):], "/")
+		pane, _, ok := strings.Cut(rest, "/")
+		if sess := p.opts.findSession(id); ok && sess != nil {
+			sess.mu.RLock()
+			h := sess.paneHandlers[pane]
+			sess.mu.RUnlock()
+			if h != nil {
+				serve = func() {
+					http.StripPrefix(portalPanePath+id+"/"+pane, h).ServeHTTP(w, withBrowserHost(r))
+				}
+			}
 		}
 	case strings.HasPrefix(path, "/api/session/"):
 		var action string
@@ -198,6 +220,18 @@ func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	serve()
+}
+
+// withBrowserHost gives r the Host the browser used on the guest's box.
+func withBrowserHost(r *http.Request) *http.Request {
+	host := r.Header.Get(portalBrowserHostHeader)
+	if host == "" {
+		return r
+	}
+	r = r.Clone(r.Context())
+	r.Host = host
+	r.Header.Del(portalBrowserHostHeader)
+	return r
 }
 
 // trackOwnerConn remembers that conn is serving session id until the returned

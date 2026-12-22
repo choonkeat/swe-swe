@@ -1840,7 +1840,14 @@ terminal-ui.embedded-in-iframe .mobile-only {
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    max-width: 180px;
+    max-width: min(180px, 40vw);
+    /* The session name gives way first: whose machine this is matters more. */
+    flex-shrink: 0;
+}
+
+/* Only on a teammate's session: make room for the box name. */
+.terminal-ui__branch-badge:empty:has(+ .terminal-ui__team-box:not([hidden])) {
+    display: none;
 }
 
 .terminal-ui__team-box[hidden],

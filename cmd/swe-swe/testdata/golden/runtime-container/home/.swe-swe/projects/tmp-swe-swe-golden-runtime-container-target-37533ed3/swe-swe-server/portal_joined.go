@@ -40,9 +40,10 @@ type joinedSession struct {
 	ctx    context.Context
 	cancel context.CancelFunc
 
-	slot          int          // preview port, the key into joinedSlots
-	agentChatPort int          // our chat listener, 0 = none (use the path form)
-	chatServer    *http.Server // nil = none
+	slot int // preview port, the key into joinedSlots
+	// Our listeners, by pane name. A pane without one uses the path form.
+	panePorts   map[string]int
+	paneServers []*http.Server
 
 	children map[string]bool // Terminal panes seen; guarded by portal.mu
 }
@@ -56,6 +57,10 @@ var (
 // portalOwnerHost is the Host and Origin the owner's box sees. The real ones
 // name the guest's box and are checked there.
 const portalOwnerHost = "localhost"
+
+// portalBareHost stands for a browser address that names no app of the
+// owner's. It never reaches an app: Preview replaces it.
+const portalBareHost = "swe-swe-portal"
 
 // findLocalSession is the real portalOptions.findSession.
 func findLocalSession(id string) *Session {
@@ -152,8 +157,8 @@ func releaseJoined(j *joinedSession, why string) {
 	defer recoverGoroutine("team portal leave session")
 	log.Printf("team portal: left session %s of %q: %s", j.info.UUID, j.info.Box, why)
 	j.cancel()
-	if j.chatServer != nil {
-		j.chatServer.Close()
+	for _, srv := range j.paneServers {
+		srv.Close()
 	}
 	sessionsMu.Lock()
 	delete(joinedSlots, j.slot)
@@ -215,8 +220,8 @@ func (p *portal) joinSession(ctx context.Context, s portalSession) (*joinedSessi
 		j.cancel()
 		return nil, err
 	}
-	if j.page.SessionMode == "chat" && !singlePortMode {
-		p.startJoinedChat(j)
+	if !singlePortMode {
+		j.startPanes()
 	}
 
 	p.mu.Lock()
@@ -294,15 +299,39 @@ func (p *portal) newJoinedProxy(s portalSession) *httputil.ReverseProxy {
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", s.BoxID
 			pr.Out.Host = portalOwnerHost
-			if pr.Out.Header.Get("Origin") != "" {
-				pr.Out.Header.Set("Origin", "http://"+portalOwnerHost)
-			}
 			stripLoginCookie(pr.Out.Header)
+			pr.Out.Header.Del(portalBrowserHostHeader)
+			if strings.HasPrefix(pr.In.URL.Path, "/api/") {
+				if pr.Out.Header.Get("Origin") != "" {
+					pr.Out.Header.Set("Origin", "http://"+portalOwnerHost)
+				}
+				return
+			}
+			// A pane: its app gets what it would get from a browser on the
+			// owner's box.
+			for _, k := range []string{"X-Forwarded-For", "X-Forwarded-Host", "X-Forwarded-Proto", "Forwarded"} {
+				if v := pr.In.Header.Values(k); len(v) > 0 {
+					pr.Out.Header[k] = v
+				}
+			}
+			if pr.In.TLS != nil && pr.In.Header.Get("X-Forwarded-Proto") == "" {
+				pr.Out.Header.Set("X-Forwarded-Proto", "https")
+			}
+			host := pr.In.Host
+			if strings.HasPrefix(pr.In.URL.Path, portalPanePath) && bareAddress(pr.In) {
+				host = portalBareHost
+			}
+			pr.Out.Header.Set(portalBrowserHostHeader, host)
 		},
 		Transport:     p.transport,
 		FlushInterval: -1,
 		ModifyResponse: func(resp *http.Response) error {
 			stripLoginSetCookie(resp.Header)
+			if loc := resp.Header.Get("Location"); loc != "" {
+				if browser, ok := resp.Request.Context().Value(browserHostKey{}).(string); ok {
+					resp.Header.Set("Location", strings.Replace(loc, "://"+portalBareHost+"/", "://"+browser+"/", 1))
+				}
+			}
 			return nil
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
@@ -322,9 +351,11 @@ func (j *joinedSession) bound(r *http.Request) (*http.Request, func()) {
 }
 
 func (j *joinedSession) forward(w http.ResponseWriter, r *http.Request) {
-	// The owner's box sees a rewritten Origin, so the check for other
-	// websites' pages has to happen here.
-	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && !checkWebSocketOrigin(r) {
+	// Checked here, as the owner's box does not know our addresses. Not for
+	// Preview's own port, where our sessions do not check either: one app may
+	// connect to another.
+	if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") && !checkWebSocketOrigin(r) &&
+		!strings.HasPrefix(r.URL.Path, portalPanePath+j.info.UUID+"/preview/") {
 		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
@@ -333,24 +364,63 @@ func (j *joinedSession) forward(w http.ResponseWriter, r *http.Request) {
 	j.proxy.ServeHTTP(w, r)
 }
 
-// startJoinedChat opens the port a chat of our own would have. Without it the
-// page uses /proxy/{uuid}/agentchat.
-func (p *portal) startJoinedChat(j *joinedSession) {
-	prefix := "/proxy/" + j.info.UUID + "/agentchat"
-	port := agentChatProxyPort(agentChatPortFromPreview(j.slot))
-	handler := corsWrapper(requireAuthCookie(os.Getenv("SWE_SWE_PASSWORD"),
-		// A guest with a link to one session of ours has no business here.
-		func(scope string) bool { return scope == "" },
-		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r = r.Clone(r.Context())
-			if r.URL.RawPath != "" {
-				r.URL.RawPath = prefix + r.URL.RawPath
-			}
-			r.URL.Path = prefix + r.URL.Path
-			j.forward(w, r)
-		})))
-	if j.chatServer = startProxyListener("joined agent chat", j.info.UUID, fmt.Sprintf(":%d", port), handler); j.chatServer != nil {
-		j.agentChatPort = port
+type (
+	browserHostKey struct{}
+	bareAddressKey struct{}
+)
+
+// bareAddress is true for a request to a pane's port whose Host only names
+// this box: the owner's box must not take it for the name of an app.
+func bareAddress(r *http.Request) bool {
+	bare, _ := r.Context().Value(bareAddressKey{}).(bool)
+	return bare
+}
+
+// previewHostIsBare says whether host is this box's own address for its Preview
+// listener on port, rather than {app}.{address}. See resolvePreviewVhost.
+func previewHostIsBare(host string, port int) bool {
+	label, _, ok := splitLeftmostLabel(host)
+	if !ok || label == previewReachLabel() {
+		return true
+	}
+	// {port}.{hostname}: how a tunnel or SWE_PUBLIC_HOSTNAME reaches us.
+	name, p, parsed := parsePreviewLabel(label)
+	return parsed && name == "" && p == port
+}
+
+// startPanes opens the ports a session of our own would have. A pane whose port
+// cannot be opened uses /proxy/{uuid}/{pane}, as in single-port mode.
+func (j *joinedSession) startPanes() {
+	j.panePorts = map[string]int{}
+	ports := map[string]int{
+		"preview": previewProxyPort(j.slot),
+		"vnc":     vncProxyPort(vncPortFromPreview(j.slot)),
+		"files":   filesProxyPort(filesPortFromPreview(j.slot)),
+	}
+	if j.page.SessionMode == "chat" {
+		ports["agentchat"] = agentChatProxyPort(agentChatPortFromPreview(j.slot))
+	}
+	for pane, port := range ports {
+		prefix := portalPanePath + j.info.UUID + "/" + pane
+		handler := corsWrapper(requireAuthCookie(os.Getenv("SWE_SWE_PASSWORD"),
+			// A guest with a link to one session of ours has no business here.
+			func(scope string) bool { return scope == "" },
+			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				ctx := context.WithValue(r.Context(), browserHostKey{}, r.Host)
+				if pane == "preview" {
+					ctx = context.WithValue(ctx, bareAddressKey{}, previewHostIsBare(r.Host, port))
+				}
+				r = r.Clone(ctx)
+				if r.URL.RawPath != "" {
+					r.URL.RawPath = prefix + r.URL.RawPath
+				}
+				r.URL.Path = prefix + r.URL.Path
+				j.forward(w, r)
+			})))
+		if srv := startProxyListener("joined "+pane, j.info.UUID, fmt.Sprintf(":%d", port), handler); srv != nil {
+			j.panePorts[pane] = port
+			j.paneServers = append(j.paneServers, srv)
+		}
 	}
 }
 
@@ -521,7 +591,7 @@ func (p *portal) relayJoinedWS(w http.ResponseWriter, r *http.Request, j *joined
 }
 
 // localize replaces what is only true on the owner's box in a message for the
-// page. Panes without a port here use the path form, as in single-port mode.
+// page.
 func (j *joinedSession) localize(b []byte) []byte {
 	if !bytes.Contains(b, []byte(`"status"`)) && !bytes.Contains(b, []byte(`"session_gone"`)) {
 		return b
@@ -546,13 +616,17 @@ func (j *joinedSession) localize(b []byte) []byte {
 			delete(m, k)
 		}
 		var chat int
-		if json.Unmarshal(m["agentChatPort"], &chat) == nil && chat != 0 && j.agentChatPort != 0 {
-			set("agentChatProxyPort", j.agentChatPort)
+		json.Unmarshal(m["agentChatPort"], &chat) // absent = no chat
+		for pane, k := range map[string]string{"preview": "previewProxyPort", "vnc": "vncProxyPort", "files": "filesProxyPort", "agentchat": "agentChatProxyPort"} {
+			if port := j.panePorts[pane]; port != 0 && (pane != "agentchat" || chat != 0) {
+				set(k, port)
+			}
 		}
 		set("publicPort", 0)
 		set("originUUID", "")
-		set("previewVhostSuffix", "")
-		set("previewReachCandidates", []string{})
+		// The suffix stays the owner's, whose box turns names into apps; the
+		// addresses to try are ours.
+		set("previewReachCandidates", previewReachCandidates())
 		set("publicHostname", getLiveTunnelHostname())
 		if ts := getLiveTunnelStatus(); ts.State != "" {
 			set("tunnelStatus", ts)

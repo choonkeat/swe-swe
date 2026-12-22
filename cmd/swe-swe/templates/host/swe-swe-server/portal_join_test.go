@@ -271,8 +271,7 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 	var st map[string]any
 	until(t, ws, "status", message("status", &st))
 	acProxy := agentChatProxyPort(agentChatPortFromPreview(previewPortStart + 1))
-	if st["agentChatProxyPort"] != float64(acProxy) || st["previewProxyPort"] != nil || st["filesProxyPort"] != nil ||
-		st["vncProxyPort"] != nil || st["publicPort"] != float64(0) || st["sessionName"] != "demo" {
+	if st["agentChatProxyPort"] != float64(acProxy) || st["publicPort"] != float64(0) || st["sessionName"] != "demo" {
 		t.Errorf("status: %v", st)
 	}
 	ws.WriteMessage(websocket.BinaryMessage, []byte("hello from ben\r"))

@@ -1,6 +1,6 @@
 # Team portal: see and join sessions from other swe-swe machines
 
-Status: DESIGN SETTLED 2026-12-24, build plan approved. Phases 1 to 3 built. Next: Phase 4. Origin: session
+Status: DESIGN SETTLED 2026-12-24, build plan approved. Phases 1 to 4 built. Next: Phase 5. Origin: session
 a22eb19c-2a4f-47b6-addd-577b5d617832 (2026-12-23/24).
 
 ## Goal
@@ -99,7 +99,7 @@ None.
 
 # Build plan
 
-Approved by the user 2026-12-24. Phases 1 to 3 are built.
+Approved by the user 2026-12-24. Phases 1 to 4 are built.
 
 Paths are relative to cmd/swe-swe/templates/host/swe-swe-server/ unless they
 start with a repo directory.
@@ -298,6 +298,16 @@ Steps:
    preview-ready, browser/start) to the owner.
 5. Preview subdomains (vhost): pass the browser's original Host to the owner as
    data so the existing demux can use it.
+
+As built:
+- The stream target stays the owner's box id. The form is in the path of the
+  HTTP request inside it: /proxy/{uuid}/{pane}/... or
+  /swe-swe-portal/pane/{uuid}/{pane}/... (portal_owner.go).
+- browser/start is not forwarded. Only the agent calls it, on its own box and
+  with its own key; no page does.
+- An address that only names the guest's box (its reach domain, or
+  {port}.{hostname}) is replaced by a marker, or the owner's box would take it
+  for the name of an app or one of its own ports.
 
 Verify:
 - Unit: each pane in both forms, including WebSocket upgrades, a redirect, a
