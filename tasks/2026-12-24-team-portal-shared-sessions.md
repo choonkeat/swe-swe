@@ -40,6 +40,9 @@ which stays for now: it is the only way in for a guest with no swe-swe.
    - Host a portal: swe-swe takes the address from the browser's address bar
      and shows one join link containing the team key. If that address is
      localhost, warn and let the user edit it.
+   - The join link stays the same, also after hosting stops and starts again.
+     A separate "Regenerate" action, available any time, replaces it and
+     disconnects everyone who has the old one (user decision 2026-12-24).
    - Join a portal: paste the link. That box's server dials out to the host.
    - Every box, the host included, shows the host's address in
      "Shared on {hostname}".
@@ -169,7 +172,7 @@ Steps:
    docker-compose.yml: a router for exactly that path without forwardauth, like
    the existing swe-auth router.
 8. API behind the normal login: GET /api/portal (never returns the key to a
-   shared-session guest), POST /api/portal/host, /join and /leave. Add
+   shared-session guest), POST /api/portal/host, /join, /leave and /regenerate. Add
    /api/portal to the denied list in scopedPathAllowed.
 
 Verify:
@@ -205,7 +208,7 @@ Steps:
    branch label, box id and name, busy state.
 5. Link lost = that box's sessions leave the list at once.
 6. UI: Team portal section (settings-gear.js, homepage template) with Host,
-   Join, Leave, connection state and Copy link. localhost address = warning
+   Join, Leave, connection state, Copy link and Regenerate link. localhost address = warning
    plus an editable field.
 7. UI: checkbox in new-session-dialog.js and in Session Settings, shown only
    when a portal is configured. Homepage section "Shared by your team",
@@ -339,5 +342,5 @@ Verify:
 3. Everything is relayed, so Agent View through a slow host will feel slow.
 4. The team key is readable by agents running on the box, like other files in
    that home directory.
-5. There is no way in this plan to replace a leaked team key without everyone
-   re-joining: hosting again makes a new key and disconnects all members.
+5. Replacing a leaked team key (Regenerate) means everyone has to re-join with
+   the new link.

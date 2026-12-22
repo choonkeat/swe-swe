@@ -307,13 +307,13 @@ func TestPortalWrongKeyStopsRetrying(t *testing.T) {
 	joinTestPortal(t, ann, host.status().JoinLink, "Ann")
 	eventually(t, "Ann joins", func() bool { return boxNames(host) == "Ann" })
 
-	// Hosting again makes a new key and shuts out everyone with the old one.
+	// A new link shuts out everyone with the old one.
 	old := host.status().JoinLink
-	if err := host.host(host.state.Address, ""); err != nil {
+	if err := host.regenerate(); err != nil {
 		t.Fatal(err)
 	}
 	if host.status().JoinLink == old {
-		t.Error("hosting again kept the old key")
+		t.Error("regenerating kept the old key")
 	}
 	eventually(t, "Ann is refused", func() bool { return ann.status().Status == portalWrongKey })
 	if ann.status().Error == "" {
@@ -329,6 +329,44 @@ func TestPortalWrongKeyStopsRetrying(t *testing.T) {
 	if attempts() != n {
 		t.Error("still retrying a key that can never work")
 	}
+}
+
+// The link only changes when someone asks for a new one.
+func TestPortalLinkStaysTheSame(t *testing.T) {
+	host, _ := hostTestPortal(t, "Hub")
+	ann := newTestPortal(t)
+	link := host.status().JoinLink
+	joinTestPortal(t, ann, link, "Ann")
+	eventually(t, "Ann joins", func() bool { return boxNames(host) == "Ann" })
+	since := host.status().Boxes[0].Since
+
+	// Saving the host settings again does not even interrupt anyone.
+	if err := host.host(host.state.Address, "Hub 2"); err != nil {
+		t.Fatal(err)
+	}
+	if st := host.status(); st.JoinLink != link || len(st.Boxes) != 1 || !st.Boxes[0].Since.Equal(since) {
+		t.Errorf("hosting again: %+v", st)
+	}
+
+	// Stop hosting, join someone else, restart, host again: same link, and Ann
+	// comes back by herself.
+	address := host.state.Address
+	if err := host.leave(); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "Ann waits", func() bool { return ann.status().Status == portalReconnecting })
+	other, _ := hostTestPortal(t, "Other")
+	joinTestPortal(t, host, other.status().JoinLink, "")
+	if st, err := loadPortalState(host.path); err != nil || portalJoinLink(address, st.HostKey) != link {
+		t.Errorf("the link was not kept on disk: %v", err)
+	}
+	if err := host.host(address, ""); err != nil {
+		t.Fatal(err)
+	}
+	if got := host.status().JoinLink; got != link {
+		t.Errorf("the link changed after a pause")
+	}
+	eventually(t, "Ann is back", func() bool { return boxNames(host) == "Ann" })
 }
 
 func TestPortalMemberExplainsProblems(t *testing.T) {
@@ -475,7 +513,7 @@ func TestPortalAPI(t *testing.T) {
 	}
 	key := p.state.Key
 
-	for _, path := range []string{"/api/portal", "/api/portal/host", "/api/portal/join", "/api/portal/leave"} {
+	for _, path := range []string{"/api/portal", "/api/portal/host", "/api/portal/join", "/api/portal/leave", "/api/portal/regenerate"} {
 		for _, method := range []string{"GET", "POST"} {
 			if code, _, raw := call(method, path, `{}`, guest); code != http.StatusForbidden || strings.Contains(raw, key) {
 				t.Errorf("shared-session guest %s %s: %d %s", method, path, code, raw)
@@ -506,8 +544,15 @@ func TestPortalAPI(t *testing.T) {
 		t.Error("a refused request changed the settings")
 	}
 
+	oldLink := st.JoinLink
+	if code, st, _ := call("POST", "/api/portal/regenerate", "", user); code != 200 || st.Role != portalHost || st.JoinLink == oldLink || st.JoinLink == "" {
+		t.Errorf("regenerate: %d %+v", code, st)
+	}
 	if code, st, _ := call("POST", "/api/portal/leave", "", user); code != 200 || st.Role != portalOff || st.JoinLink != "" {
 		t.Errorf("leave: %d %+v", code, st)
+	}
+	if code, _, _ := call("POST", "/api/portal/regenerate", "", user); code != http.StatusConflict {
+		t.Errorf("regenerate while not hosting: %d", code)
 	}
 	other, _ := hostTestPortal(t, "Other")
 	code, st, _ = call("POST", "/api/portal/join", `{"link":"`+other.status().JoinLink+`"}`, user)

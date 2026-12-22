@@ -74,7 +74,7 @@ func (p *portal) self(st portalState) portalPeer {
 	return portalPeer{BoxID: st.BoxID, Name: st.Name, Version: Version, Protocol: portalProtocol}
 }
 
-// change saves the new role, then drops every link of the old one.
+// change saves the new role, then drops the links that belonged to the old one.
 func (p *portal) change(name string, edit func(*portalState)) error {
 	p.changeMu.Lock()
 	defer p.changeMu.Unlock()
@@ -98,7 +98,12 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 
 	p.mu.Lock()
 	oldLinks, oldMember := p.links, p.member
-	p.state, p.links, p.member = st, map[string]*portalLink{}, nil
+	if p.state.Role == portalHost && st.Role == portalHost && p.state.Key == st.Key {
+		oldLinks = nil // same portal, new name or address: nobody is cut off
+	} else {
+		p.links = map[string]*portalLink{}
+	}
+	p.state, p.member = st, nil
 	if st.Role == portalMember {
 		p.member = startPortalMember(st, p.self(st), p.opts)
 	}
@@ -113,11 +118,31 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	return nil
 }
 
-// host makes this box the meeting point. Always a new key, so hosting again is
-// also how to shut out everyone holding the old link.
+// host makes this box the meeting point, with the same key as last time.
 func (p *portal) host(address, name string) error {
 	return p.change(name, func(st *portalState) {
-		st.Role, st.Address, st.Key = portalHost, address, newPortalKey()
+		if st.HostKey == "" {
+			st.HostKey = newPortalKey()
+		}
+		st.Role, st.Address, st.Key = portalHost, address, st.HostKey
+	})
+}
+
+var errPortalNotHosting = errors.New("this machine is not hosting a team portal")
+
+// regenerate makes a new join link and shuts out everyone holding the old one.
+func (p *portal) regenerate() error {
+	p.mu.Lock()
+	hosting := p.state.Role == portalHost
+	p.mu.Unlock()
+	if !hosting {
+		return errPortalNotHosting
+	}
+	return p.change("", func(st *portalState) {
+		st.HostKey = newPortalKey()
+		if st.Role == portalHost {
+			st.Key = st.HostKey
+		}
 	})
 }
 
@@ -195,6 +220,7 @@ func (p *portal) status() portalStatus {
 //	POST /api/portal/host  {"address", "name"}     -> portalStatus
 //	POST /api/portal/join  {"link", "name"}        -> portalStatus
 //	POST /api/portal/leave                         -> portalStatus
+//	POST /api/portal/regenerate                    -> portalStatus, new link
 //
 // Never for a shared-session guest: the answer can contain the team key.
 func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
@@ -244,7 +270,7 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.mu.Lock()
-		own := p.state.Role == portalHost && p.state.Key == key
+		own := p.state.HostKey == key
 		p.mu.Unlock()
 		if own {
 			fail(http.StatusBadRequest, errors.New("that is this machine's own link; send it to a teammate"))
@@ -253,6 +279,11 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 		err = p.join(address, key, body.Name)
 	case "leave":
 		err = p.leave()
+	case "regenerate":
+		if err = p.regenerate(); errors.Is(err, errPortalNotHosting) {
+			fail(http.StatusConflict, err)
+			return
+		}
 	default:
 		fail(http.StatusNotFound, errors.New("not found"))
 		return

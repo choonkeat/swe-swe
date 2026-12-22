@@ -40,7 +40,11 @@ type portalState struct {
 	Role portalRole `json:"role"`
 	// Address is the host's origin, e.g. "https://team.example.com".
 	Address string `json:"address,omitempty"`
-	Key     string `json:"key,omitempty"`
+	// Key is the team key in use: our own when hosting, the host's when joined.
+	Key string `json:"key,omitempty"`
+	// HostKey is our own team key, kept while not hosting so the join link
+	// stays the same until someone regenerates it.
+	HostKey string `json:"host_key,omitempty"`
 	// BoxID identifies this box to the portal. Created on first use, then kept
 	// across leaving and re-joining.
 	BoxID string `json:"box_id,omitempty"`
