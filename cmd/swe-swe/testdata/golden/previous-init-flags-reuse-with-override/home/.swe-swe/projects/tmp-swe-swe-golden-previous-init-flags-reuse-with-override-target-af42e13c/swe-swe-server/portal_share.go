@@ -82,6 +82,7 @@ func (p *portal) watchOwn(ctx context.Context) {
 	defer t.Stop()
 	for {
 		p.refreshOwn()
+		p.closeUnshared()
 		select {
 		case <-ctx.Done():
 			return // the portal was left or changed, which change() logs
@@ -106,8 +107,8 @@ func (p *portal) refreshOwn() {
 	for i := range own {
 		own[i].BoxID, own[i].Box = p.state.BoxID, p.state.Name
 	}
-	if !reflect.DeepEqual(own, p.own) {
-		p.own = own
+	if !p.ownListed || !reflect.DeepEqual(own, p.own) {
+		p.own, p.ownListed = own, true
 		p.changedLocked()
 	}
 }
@@ -129,20 +130,27 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 			list[i].BoxID, list[i].Box = l.peer.BoxID, l.peer.Name
 		}
 	}
-	l.sessions = list
+	l.sessions, l.boxes, l.listed = list, ctl.Boxes, true
+	p.dropGoneLocked()
 	p.changedLocked()
 }
 
 // outgoingLocked is the list to send over a link: a joined box sends its own
-// sessions, the host everybody's.
-func (p *portal) outgoingLocked() []portalSession {
-	out := slices.Clone(p.own)
+// sessions, the host everybody's and which boxes those are. That tells a
+// session that ended from one whose box is away.
+func (p *portal) outgoingLocked() tunnelControl {
+	out := tunnelControl{Op: "sessions", Sessions: slices.Clone(p.own)}
 	if p.state.Role == portalHost {
-		for _, l := range p.links {
-			out = append(out, l.sessions...)
+		out.Boxes = []string{p.state.BoxID}
+		for id, l := range p.links {
+			if l.listed {
+				out.Boxes = append(out.Boxes, id)
+				out.Sessions = append(out.Sessions, l.sessions...)
+			}
 		}
+		slices.Sort(out.Boxes)
 	}
-	sortPortalSessions(out)
+	sortPortalSessions(out.Sessions)
 	return out
 }
 
@@ -156,13 +164,14 @@ func sortPortalSessions(list []portalSession) {
 // sendLists sends the current list over l now and after every change, until
 // done closes or the link fails.
 func (p *portal) sendLists(l *portalLink, done <-chan struct{}) {
-	var sent []portalSession
-	for first := true; ; first = false {
+	var sent tunnelControl
+	for {
 		p.mu.Lock()
-		list, changed := p.outgoingLocked(), p.changed
+		list, changed, ready := p.outgoingLocked(), p.changed, p.ownListed
 		p.mu.Unlock()
-		if first || !reflect.DeepEqual(list, sent) {
-			if err := l.mux.writeControl(tunnelControl{Op: "sessions", Sessions: list}); err != nil {
+		// Not before our own sessions were read: an empty list means "ended".
+		if ready && !reflect.DeepEqual(list, sent) {
+			if err := l.mux.writeControl(list); err != nil {
 				log.Printf("team portal: could not send the session list to %q: %v", l.peer.Name, err)
 				l.mux.close()
 				return
@@ -177,26 +186,32 @@ func (p *portal) sendLists(l *portalLink, done <-chan struct{}) {
 	}
 }
 
-// teamSessionsLocked lists what the other boxes share, never this box's own.
-func (p *portal) teamSessionsLocked() []portalSession {
+// teamSession is a teammate's session as this box's homepage shows it.
+type teamSession struct {
+	portalSession
+	Joined  bool `json:"joined,omitempty"`  // open here, holding a slot
+	Offline bool `json:"offline,omitempty"` // open here, but its box is away
+}
+
+// teamSessionsLocked lists what the other boxes share, never this box's own,
+// plus what is still open here from a box that is away.
+func (p *portal) teamSessionsLocked() []teamSession {
+	_, shared := p.listedLocked()
 	var all []portalSession
-	switch p.state.Role {
-	case portalHost:
-		for _, l := range p.links {
-			all = append(all, l.sessions...)
-		}
-	case portalMember:
-		if _, _, l := p.member.snapshot(); l != nil {
-			all = l.sessions
+	for _, s := range shared {
+		all = append(all, s)
+	}
+	for id, j := range p.joined {
+		if _, ok := shared[id]; !ok {
+			all = append(all, j.info)
 		}
 	}
-	out := []portalSession{}
+	sortPortalSessions(all)
+	out := []teamSession{}
 	for _, s := range all {
-		if s.BoxID != p.state.BoxID {
-			out = append(out, s)
-		}
+		_, ok := shared[s.UUID]
+		out = append(out, teamSession{s, p.joined[s.UUID] != nil, !ok})
 	}
-	sortPortalSessions(out)
 	return out
 }
 
@@ -219,15 +234,13 @@ func listSharedSessions(p *portal) []portalSession {
 	var workDirs, agentIDs []string
 	sessionsMu.RLock()
 	for _, sess := range sessions {
-		if sess.ParentUUID != "" || (sess.Cmd != nil && sess.Cmd.ProcessState != nil) {
+		if sess.ParentUUID != "" || !sess.sharedOn(hostname) {
 			continue
 		}
 		sess.mu.RLock()
-		if sess.SharedOn == hostname && !sess.ending {
-			out = append(out, portalSession{UUID: sess.UUID, Name: sess.Name, Assistant: sess.Assistant, Mode: sess.SessionMode})
-			workDirs = append(workDirs, sess.WorkDir)
-			agentIDs = append(agentIDs, sess.AgentSessionID)
-		}
+		out = append(out, portalSession{UUID: sess.UUID, Name: sess.Name, Assistant: sess.Assistant, Mode: sess.SessionMode})
+		workDirs = append(workDirs, sess.WorkDir)
+		agentIDs = append(agentIDs, sess.AgentSessionID)
 		sess.mu.RUnlock()
 	}
 	sessionsMu.RUnlock()

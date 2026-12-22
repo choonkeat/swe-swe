@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -33,6 +34,10 @@ type portalOptions struct {
 	// How often to look for changes in this box's shared sessions, and how.
 	refreshEvery time.Duration
 	listOwn      func(*portal) []portalSession
+	// findSession looks up a session of this box's own.
+	findSession func(string) *Session
+	// How long after connecting a missing session may still turn up.
+	settleAfter time.Duration
 }
 
 func defaultPortalOptions() portalOptions {
@@ -43,6 +48,7 @@ func defaultPortalOptions() portalOptions {
 		limiter: authLoginLimiter,
 
 		refreshEvery: 2 * time.Second, listOwn: listSharedSessions,
+		findSession: findLocalSession, settleAfter: 45 * time.Second,
 	}
 }
 
@@ -60,15 +66,31 @@ type portal struct {
 
 	// See portal_share.go.
 	own       []portalSession // what this box shares
+	ownListed bool            // own has been read since the last change
 	changed   chan struct{}   // closed and replaced when any list changes
 	refreshCh chan struct{}
 	stopWatch context.CancelFunc // nil when off
 	choicesMu sync.Mutex         // guards the choices file
+
+	// Serving our sessions to other boxes: portal_owner.go.
+	ownerServer *http.Server
+	serving     map[string]map[net.Conn]bool // by session
+
+	// Sessions of other boxes opened here: portal_joined.go.
+	started   time.Time
+	transport *http.Transport
+	joinMu    sync.Mutex // one at a time
+	joined    map[string]*joinedSession
+	gone      map[string]bool // were joined, then ended or unshared
 }
 
 func newPortal(path string, st portalState, opts portalOptions) *portal {
-	return &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
-		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1)}
+	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
+		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1),
+		serving: map[string]map[net.Conn]bool{}, started: time.Now(),
+		joined: map[string]*joinedSession{}, gone: map[string]bool{}}
+	p.transport = p.newTransport()
+	return p
 }
 
 // teamPortal is this server's portal. main() replaces it once the home
@@ -82,6 +104,7 @@ func openPortal(path string, opts portalOptions) *portal {
 		log.Printf("team portal: ignoring the saved settings, portal is off: %v", err)
 	}
 	p := newPortal(path, st, opts)
+	p.ownerServer = p.newOwnerServer() // not in newPortal: teamPortal's initializer cannot refer to it
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.startLocked()
@@ -131,16 +154,17 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	}
 
 	p.mu.Lock()
-	oldLinks, oldMember := p.links, p.member
+	oldLinks, oldMember, oldJoined := p.links, p.member, p.joined
 	if p.state.Role == portalHost && st.Role == portalHost && p.state.Key == st.Key {
-		oldLinks = nil // same portal, new name or address: nobody is cut off
+		// Same portal, new name or address: nobody is cut off.
+		oldLinks, oldJoined = nil, nil
 	} else {
-		p.links = map[string]*portalLink{}
+		p.links, p.joined = map[string]*portalLink{}, map[string]*joinedSession{}
 	}
 	if p.stopWatch != nil {
 		p.stopWatch()
 	}
-	p.state, p.member, p.own, p.stopWatch = st, nil, nil, nil
+	p.state, p.member, p.own, p.ownListed, p.stopWatch = st, nil, nil, false, nil
 	p.changedLocked()
 	p.startLocked()
 	p.mu.Unlock()
@@ -150,6 +174,9 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	}
 	for _, l := range oldLinks {
 		l.mux.close()
+	}
+	for _, j := range oldJoined {
+		releaseJoined(j, "the portal was left or changed")
 	}
 	return nil
 }
@@ -220,8 +247,8 @@ type portalStatus struct {
 	Error  string `json:"error,omitempty"`
 	// Boxes are the other ends of the live links.
 	Boxes []portalBoxStatus `json:"boxes"`
-	// Sessions are what the other boxes share.
-	Sessions []portalSession `json:"sessions"`
+	// Sessions are what the other boxes share, and what is still open here.
+	Sessions []teamSession `json:"sessions"`
 }
 
 func (p *portal) status() portalStatus {

@@ -593,6 +593,11 @@ class TerminalUI extends HTMLElement {
         return this.getAttribute('assistant') || '';
     }
 
+    // The machine a teammate's session runs on, '' for a session of our own.
+    get teamBox() {
+        return this.dataset.teamBox || '';
+    }
+
     // True when this page should open in Agent Chat. The server fills
     // data-session-mode from the running session, so a bare
     // /session/<uuid> link works; the ?session= link param is the fallback.
@@ -1054,6 +1059,7 @@ class TerminalUI extends HTMLElement {
                         </div>
                         <footer class="settings-panel__footer">
                             <button class="settings-panel__end-link" id="settings-end-session" type="button">End session</button>
+                            <button class="settings-panel__logout-link settings-panel__leave-link" id="settings-leave-session" type="button" hidden>Leave</button>
                             <a class="settings-panel__logout-link" id="settings-logout" href="/swe-swe-auth/logout">Log out</a>
                             <div class="settings-panel__footer-meta" id="settings-footer-meta"></div>
                             <button class="settings-panel__btn settings-panel__btn--secondary settings-panel__footer-close" type="button">Close</button>
@@ -1136,6 +1142,7 @@ class TerminalUI extends HTMLElement {
                         <div class="terminal-ui__session-info">
                             <span class="terminal-ui__session-name" title="Click to rename session">Session</span>
                             <span class="terminal-ui__branch-badge desktop-only"></span>
+                            <span class="terminal-ui__team-box" hidden></span>
                         </div>
                         <span class="terminal-ui__connection-status">
                             <span class="terminal-ui__status-dot"></span>
@@ -1696,6 +1703,10 @@ class TerminalUI extends HTMLElement {
         if (extraArgsParam) {
             url += '&extra_args=' + encodeURIComponent(extraArgsParam);
         }
+        // Lets the server tell "ended" from "not connected to the team yet"
+        if (this.teamBox) {
+            url += '&team=1';
+        }
         // Forward current theme to server so shell env (COLORFGBG) matches
         const currentTheme = document.documentElement.getAttribute('data-theme') || 'dark';
         url += '&theme=' + encodeURIComponent(currentTheme);
@@ -2044,6 +2055,7 @@ class TerminalUI extends HTMLElement {
                 // the ended screen. The server closes with 4003 right after.
                 this._sessionGone = true;
                 this._sessionGoneCanResume = msg.canResume === true;
+                this._sessionGoneCanRejoin = msg.canRejoin === true;
                 // Whether a recorded chat / terminal playback exists on disk for
                 // this ended session, so the ended screen can offer to view them.
                 this._sessionGoneHasChat = msg.hasChat === true;
@@ -2378,7 +2390,9 @@ class TerminalUI extends HTMLElement {
                                     // &mode=after resolved against parent_url. This is the
                                     // live swe-swe session uuid, which /api/fork resolves
                                     // in-memory.
-                                    setAgentChatSessionParams(u, this.sessionUUID);
+                                    // Not for a teammate's session: forks and side
+                                    // chats need its recordings, which are not here.
+                                    if (!this.teamBox) setAgentChatSessionParams(u, this.sessionUUID);
                                     // files_url enables agent-chat's workspace-file links:
                                     // a bare relative markdown link like [x](docs/foo.md)
                                     // gets this origin so cmd-click opens a real browser
@@ -2556,7 +2570,9 @@ class TerminalUI extends HTMLElement {
             return;
         }
 
-        const resumeBtn = canResume
+        const resumeBtn = this._sessionGoneCanRejoin
+            ? `<a class="session-gone__btn session-gone__btn--primary" href="/session/${encodeURIComponent(this.uuid)}">Open again</a>`
+            : canResume
             ? `<a class="session-gone__btn session-gone__btn--primary" href="/api/fork/${encodeURIComponent(this.uuid)}">Resume conversation</a>`
             : '';
 
@@ -2584,9 +2600,13 @@ class TerminalUI extends HTMLElement {
         this.innerHTML = `
             <div class="session-gone" style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:var(--bg-terminal,#1e1e1e);font-family:'Inter',system-ui,sans-serif;color:var(--text-primary,#e0e0e0);">
                 <div style="width:520px;max-width:calc(100vw - 32px);background:var(--bg-secondary,#252526);border:1px solid var(--border-color,#3a3a3a);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.5);padding:24px;">
-                    <h1 style="font-size:18px;font-weight:600;margin:0 0 10px;">This session has ended</h1>
+                    <h1 style="font-size:18px;font-weight:600;margin:0 0 10px;">${this._sessionGoneCanRejoin ? 'You are no longer in this session' : this.teamBox ? 'This session is not available any more' : 'This session has ended'}</h1>
                     <p style="font-size:14px;line-height:1.5;color:var(--text-secondary,#b0b0b0);margin:0 0 18px;">
-                        ${canResume
+                        ${this._sessionGoneCanRejoin
+                            ? 'It is still running on your teammate\'s machine.'
+                            : this.teamBox
+                            ? 'It has ended or is not shared any more.'
+                            : canResume
                             ? 'The session is no longer running. You can resume it (fork: restores the chat history and reattaches the agent) or start a new one.'
                             : 'The session is no longer running. Start a new session to continue.'}
                     </p>
@@ -2686,6 +2706,11 @@ class TerminalUI extends HTMLElement {
 
         if (sessionNameEl) {
             sessionNameEl.textContent = this.sessionName || this.uuidShort || 'Session';
+        }
+        const teamBoxEl = this.querySelector('.terminal-ui__team-box');
+        if (teamBoxEl && this.teamBox) {
+            teamBoxEl.textContent = 'On ' + this.teamBox;
+            teamBoxEl.hidden = false;
         }
         // The name arrives over the websocket, well after the server rendered
         // <title>, and changes again whenever the agent renames the session.
@@ -3081,6 +3106,7 @@ class TerminalUI extends HTMLElement {
         // (mirroring the homepage card); otherwise it stays the plain
         // single-button confirm so the common case is untouched.
         const endLink = panel.querySelector('#settings-end-session');
+        if (this.teamBox) this._setUpTeamSettings(panel);
         const endConfirm = panel.querySelector('#settings-end-confirm');
         const endCancel = panel.querySelector('#settings-end-cancel');
         const endYes = panel.querySelector('#settings-end-confirm-yes');
@@ -3677,6 +3703,31 @@ class TerminalUI extends HTMLElement {
         }, 10000);
     }
 
+    // Settings of a teammate's session: sharing it is its owner's business,
+    // leaving is ours.
+    _setUpTeamSettings(panel) {
+        const nav = panel.querySelector('.settings-panel__nav-item[data-tab="share"]');
+        nav.previousElementSibling.hidden = true; // its heading
+        nav.hidden = true;
+        const box = this.teamBox;
+        panel.querySelector('.settings-panel__end-confirm-title').textContent = 'End this session on ' + box + ', for everyone?';
+        const leave = panel.querySelector('#settings-leave-session');
+        leave.hidden = false;
+        leave.title = 'Close it on this machine only. It keeps running on ' + box + '.';
+        leave.addEventListener('click', () => {
+            leave.disabled = true;
+            this.processExited = true; // we are going, do not reconnect
+            fetch('/api/session/' + encodeURIComponent(this.uuid) + '/leave', { method: 'POST' })
+                .then((r) => { if (!r.ok && r.status !== 404) throw new Error('HTTP ' + r.status); })
+                .then(() => { window.location.href = '/'; })
+                .catch((err) => {
+                    leave.disabled = false;
+                    this.processExited = false;
+                    alert('Could not leave: ' + err.message);
+                });
+        });
+    }
+
     // "Shared on {hostname}" in the Share pane. No argument reads the current
     // state; true/false changes it. Stays hidden without a team portal, and for
     // a shared-link guest, whom the server refuses.
@@ -4167,6 +4218,7 @@ class TerminalUI extends HTMLElement {
     _maybeAutoConnectSecrets() {
         const initSha = this.dataset.initSha || '';
         const plan = planAutoSend({
+            joined: !!this.teamBox,
             initSha: initSha,
             protocol: window.location.protocol,
             hostname: window.location.hostname,

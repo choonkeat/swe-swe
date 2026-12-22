@@ -3,7 +3,7 @@
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, portalSummary, emptyListText } from './modules/portal-view.js';
+import { addressWarning, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 
 const POLL_MS = 3000;
 const $ = (id) => document.getElementById(id);
@@ -60,12 +60,31 @@ function renderTeam() {
         const meta = el('div', 'session-card__meta');
         meta.appendChild(el('span', 'session-card__meta-item', 'On ' + s.box));
         if (s.repo && s.repo !== title) meta.appendChild(el('span', 'session-card__meta-item', s.repo));
-        if (typeof s.busy === 'boolean') {
-            meta.appendChild(el('span', 'session-card__meta-item', s.busy ? 'Agent is working' : 'Waiting for a reply'));
-        }
+        if (teamSessionState(s)) meta.appendChild(el('span', 'session-card__meta-item', teamSessionState(s)));
         card.appendChild(meta);
+        const actions = el('div', 'session-card__actions');
+        const open = el('a', 'btn-join', s.joined ? 'Back to session' : 'Open');
+        open.href = teamSessionUrl(s);
+        actions.appendChild(open);
+        if (s.joined) {
+            const leave = el('button', 'settings-env__btn', 'Leave');
+            leave.type = 'button';
+            leave.title = 'Close it on this machine only. It keeps running on ' + s.box + '.';
+            leave.addEventListener('click', () => leaveSession(leave, s));
+            actions.appendChild(leave);
+        }
+        card.appendChild(actions);
         list.appendChild(card);
     }
+}
+
+function leaveSession(button, s) {
+    button.disabled = true;
+    fetch('/api/session/' + encodeURIComponent(s.uuid) + '/leave', { method: 'POST' })
+        // 404 = already gone, which the refresh shows.
+        .then((r) => { if (!r.ok && r.status !== 404) throw new Error('the server answered ' + r.status); })
+        .then(refresh)
+        .catch((err) => { button.disabled = false; alert('Could not leave: ' + err.message); });
 }
 
 let lastDrawn = '';

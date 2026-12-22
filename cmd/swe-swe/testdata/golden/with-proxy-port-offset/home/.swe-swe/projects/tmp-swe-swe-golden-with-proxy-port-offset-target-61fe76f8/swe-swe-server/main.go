@@ -2910,6 +2910,11 @@ func main() {
 			return
 		}
 
+		// A teammate's session opened here through the team portal.
+		if teamPortal.routeJoined(w, r) {
+			return
+		}
+
 		// Session proxy: /proxy/{uuid}/{preview|agentchat}/...
 		if strings.HasPrefix(r.URL.Path, "/proxy/") {
 			handleProxyRoute(w, r)
@@ -3221,75 +3226,13 @@ func main() {
 				return
 			}
 
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			// The Terminal pane shows a session page inside a frame.
-			stampSameOriginFraming(w.Header())
-			uuidShort := sessionUUID
-			if len(sessionUUID) >= 5 {
-				uuidShort = sessionUUID[:5]
-			}
-			var localUserName, localUserEmail, sessionWorkDir string
+			// Session not yet created (e.g. "+ New" from a recording link):
+			// the pwd query param carries the workdir if non-default.
+			sessionWorkDir := r.URL.Query().Get("pwd")
 			if exists {
-				localUserName, localUserEmail = readLocalGitUser(existingSession.WorkDir)
 				sessionWorkDir = existingSession.WorkDir
-			} else {
-				// Session not yet created (e.g. "+ New" from a recording link).
-				// The pwd query param carries the workdir if non-default.
-				sessionWorkDir = r.URL.Query().Get("pwd")
 			}
-			// Empty WorkDir means server cwd (see Session.WorkDir comment).
-			// Resolve so it matches the dialog's canonical whereKey (data.path).
-			if sessionWorkDir == "" {
-				if cwd, err := os.Getwd(); err == nil {
-					sessionWorkDir = cwd
-				}
-			}
-			// Init-commit SHA gives the browser a repo-identity it can bind
-			// stored signing keys to (auto-restore only fires when the
-			// browser's (origin, init_sha) trust entry matches the current
-			// session). Empty for non-git workdirs or empty repos.
-			initSHA := repoInitSHA(sessionWorkDir)
-			// Local-repo signing overrides: any key set in <workdir>/.git/config
-			// will silently win over the per-session GIT_CONFIG_GLOBAL we
-			// write. Surfaced in the SSH Signing tab so users can fix the
-			// trap (typically a host-leftover `gpg.format = openpgp`) before
-			// they hit "gpg failed to sign" on commit.
-			localGPGOverrides := readLocalSigningOverrides(sessionWorkDir)
-			// Host of the workdir's origin remote, used to autofill the
-			// Git HTTPS Host field so a non-github forge's stored creds
-			// apply without the user switching Host first.
-			localRemoteHost := readLocalRemoteHost(sessionWorkDir)
-			data := struct {
-				UUID              string
-				UUIDShort         string
-				Assistant         string
-				AssistantName     string
-				Version           string
-				LocalUserName     string
-				LocalUserEmail    string
-				WhereKey          string
-				InitSHA           string
-				LocalGPGOverrides string
-				LocalRemoteHost   string
-				SessionMode       string
-			}{
-				UUID:              sessionUUID,
-				UUIDShort:         uuidShort,
-				Assistant:         assistant,
-				AssistantName:     assistantName,
-				Version:           Version + "-" + GitCommit,
-				LocalUserName:     localUserName,
-				LocalUserEmail:    localUserEmail,
-				WhereKey:          sessionWorkDir,
-				InitSHA:           initSHA,
-				LocalGPGOverrides: localGPGOverrides,
-				LocalRemoteHost:   localRemoteHost,
-				SessionMode:       sessionMode,
-			}
-			if err := indexTemplate.Execute(w, data); err != nil {
-				log.Printf("Template error: %v", err)
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-			}
+			renderSessionPage(w, newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists))
 			return
 		}
 
@@ -5487,6 +5430,9 @@ func findAvailablePortQuintuple() (int, int, int, int, int, error) {
 			usedPorts[sess.PreviewPort] = true
 		}
 	}
+	for port := range joinedSlots { // teammates' sessions open here
+		usedPorts[port] = true
+	}
 
 	for port := previewPortStart; port <= previewPortEnd; port++ {
 		if usedPorts[port] {
@@ -6423,6 +6369,15 @@ func openControlParent(path string, sess *Session) (*Session, bool) {
 }
 
 func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
+	// Everything under /proxy/{uuid}/ is shown in a pane iframe on this same
+	// origin, so every response says so -- see sameOriginFrameWriter for why
+	// that happens as the headers go out rather than here.
+	serveProxyRoute(&sameOriginFrameWriter{ResponseWriter: w}, r)
+}
+
+// serveProxyRoute is handleProxyRoute without the framing headers, which only
+// the box the browser talks to can decide on.
+func serveProxyRoute(w http.ResponseWriter, r *http.Request) {
 	// Extract session UUID from /proxy/{uuid}/{preview|agentchat}/...
 	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/proxy/"), "/", 2)
 	if len(parts) < 2 {
@@ -6450,10 +6405,7 @@ func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Everything under /proxy/{uuid}/ is shown in a pane iframe on this same
-	// origin, so every response says so -- see sameOriginFrameWriter for why
-	// that happens as the headers go out rather than here.
-	sess.SessionMux.ServeHTTP(&sameOriginFrameWriter{ResponseWriter: w}, r)
+	sess.SessionMux.ServeHTTP(w, r)
 }
 
 func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string) {

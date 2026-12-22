@@ -46,6 +46,20 @@ export function portalSummary(st) {
     }
 }
 
+/** The page of a teammate's session. */
+export function teamSessionUrl(s) {
+    const q = new URLSearchParams({ assistant: s.assistant || '' });
+    if (s.mode) q.set('session', s.mode);
+    return '/session/' + encodeURIComponent(s.uuid) + '?' + q;
+}
+
+/** What a team card says about its session, beyond name and machine. */
+export function teamSessionState(s) {
+    if (s.offline) return 'Not connected right now';
+    if (typeof s.busy === 'boolean') return s.busy ? 'Agent is working' : 'Waiting for a reply';
+    return '';
+}
+
 /** Text for the team list when it has no cards. */
 export function emptyListText(st) {
     if (st.role === 'member' && st.status !== 'connected') return portalSummary(st);

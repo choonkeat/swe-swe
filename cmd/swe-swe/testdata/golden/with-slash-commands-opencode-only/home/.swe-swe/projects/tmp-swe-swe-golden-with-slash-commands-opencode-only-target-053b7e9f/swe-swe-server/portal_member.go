@@ -118,7 +118,7 @@ func (m *portalMemberLink) connectOnce(ctx context.Context) error {
 		return err
 	}
 	l := &portalLink{peer: host, since: time.Now()}
-	mux := newPortalMux(conn, true, nil, func(ctl tunnelControl) { m.portal.receive(l, ctl) })
+	mux := newPortalMux(conn, true, func(s *tunnelStream, target string) { m.portal.handleStream(l, s, target) }, func(ctl tunnelControl) { m.portal.receive(l, ctl) })
 	l.mux = mux
 	m.set(portalConnected, nil, l)
 	log.Printf("team portal: connected to %q at %s (swe-swe %s, protocol %d)", host.Name, m.address, host.Version, host.Protocol)

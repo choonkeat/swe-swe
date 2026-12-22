@@ -33,7 +33,9 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"sync"
+	"time"
 )
 
 // Message type values match gorilla/websocket's TextMessage/BinaryMessage so a
@@ -78,6 +80,8 @@ type tunnelControl struct {
 	Bytes  int    `json:"bytes,omitempty"`
 	// Sessions is the "sessions" op: see portal_share.go.
 	Sessions []portalSession `json:"sessions,omitempty"`
+	// Boxes, from the host: whose sessions the list covers.
+	Boxes []string `json:"boxes,omitempty"`
 }
 
 // portalStreamWindow is how far a portal stream's sender may run ahead of its
@@ -364,6 +368,46 @@ type tunnelStream struct {
 	// Flow control, unused when mux.window is 0.
 	credit   int // bytes we may still send
 	consumed int // bytes read since the last grant we sent
+
+	// Deadlines, for net/http on portal links; Agent View sets none.
+	readBy, writeBy streamDeadline
+}
+
+// streamDeadline is one direction's deadline. Guarded by tunnelStream.mu.
+type streamDeadline struct {
+	at    time.Time
+	timer *time.Timer
+}
+
+func (d *streamDeadline) passed() bool { return !d.at.IsZero() && !time.Now().Before(d.at) }
+
+func (s *tunnelStream) setDeadline(d *streamDeadline, t time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if d.timer != nil {
+		d.timer.Stop()
+		d.timer = nil
+	}
+	d.at = t
+	if !t.IsZero() {
+		if wait := time.Until(t); wait > 0 {
+			d.timer = time.AfterFunc(wait, func() {
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				s.cond.Broadcast()
+			})
+		}
+	}
+	s.cond.Broadcast()
+}
+
+// The deadlines follow net.Conn. A write already handed to the link is not
+// interrupted, only one waiting for the reader.
+func (s *tunnelStream) SetReadDeadline(t time.Time) error  { s.setDeadline(&s.readBy, t); return nil }
+func (s *tunnelStream) SetWriteDeadline(t time.Time) error { s.setDeadline(&s.writeBy, t); return nil }
+func (s *tunnelStream) SetDeadline(t time.Time) error {
+	s.SetReadDeadline(t)
+	return s.SetWriteDeadline(t)
 }
 
 func newTunnelStream(id uint32, port int, m *tunnelMux) *tunnelStream {
@@ -428,8 +472,11 @@ func (s *tunnelStream) Read(p []byte) (int, error) {
 func (s *tunnelStream) read(p []byte) (n, grant int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	for len(s.buf) == 0 && s.readErr == nil {
+	for len(s.buf) == 0 && s.readErr == nil && !s.readBy.passed() {
 		s.cond.Wait()
+	}
+	if s.readBy.passed() {
+		return 0, 0, os.ErrDeadlineExceeded
 	}
 	if len(s.buf) == 0 {
 		return 0, 0, s.readErr
@@ -467,8 +514,12 @@ func (s *tunnelStream) writeWithCredit(p []byte) (int, error) {
 	sent := 0
 	for sent < len(p) {
 		s.mu.Lock()
-		for s.credit == 0 && s.writeErr == nil {
+		for s.credit == 0 && s.writeErr == nil && !s.writeBy.passed() {
 			s.cond.Wait()
+		}
+		if s.writeErr == nil && s.writeBy.passed() {
+			s.mu.Unlock()
+			return sent, os.ErrDeadlineExceeded
 		}
 		if s.writeErr != nil {
 			err := s.writeErr

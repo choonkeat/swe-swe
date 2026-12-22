@@ -1831,6 +1831,30 @@ terminal-ui.embedded-in-iframe .mobile-only {
     white-space: nowrap;
 }
 
+.terminal-ui__team-box {
+    font-size: 11px;
+    padding: 2px 8px;
+    border: 1px solid var(--border-color, currentColor);
+    color: var(--text-secondary);
+    border-radius: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 180px;
+}
+
+.terminal-ui__team-box[hidden],
+.settings-panel__leave-link[hidden],
+.settings-panel__nav-item[hidden],
+.settings-panel__nav-section[hidden] {
+    display: none;
+}
+
+.settings-panel__leave-link {
+    background: transparent;
+    border: 0;
+}
+
 .terminal-ui__connection-status {
     display: flex;
     align-items: center;

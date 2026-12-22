@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, portalSummary, emptyListText } from './portal-view.js';
+import { isLocalAddress, addressWarning, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -36,4 +36,12 @@ test('an empty list says why', () => {
     assert.match(emptyListText({ role: 'host', hostname: 'h' }), /Nobody on h is sharing/);
     assert.match(emptyListText({ role: 'member', hostname: 'h', status: 'connected' }), /Nobody on h is sharing/);
     assert.match(emptyListText({ role: 'member', hostname: 'h', status: 'reconnecting' }), /Trying to reach h/);
+});
+
+test('team cards', () => {
+    assert.equal(teamSessionUrl({ uuid: 'u', assistant: 'claude', mode: 'chat' }), '/session/u?assistant=claude&session=chat');
+    assert.equal(teamSessionUrl({ uuid: 'u', assistant: 'a&b' }), '/session/u?assistant=a%26b');
+    assert.equal(teamSessionState({ busy: true, offline: true }), 'Not connected right now');
+    assert.equal(teamSessionState({ busy: false }), 'Waiting for a reply');
+    assert.equal(teamSessionState({}), '');
 });
