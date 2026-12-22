@@ -1,0 +1,284 @@
+package main
+
+// portal.go -- the team portal: one swe-swe hosts, the others connect out to
+// it, and every box sees the sessions the others share. This file holds the
+// role and its API; see portal_host.go and portal_member.go for the two ends
+// of a connection, and tasks/2026-12-24-team-portal-shared-sessions.md for the
+// design.
+
+import (
+	"encoding/json"
+	"errors"
+	"log"
+	"net/http"
+	"net/url"
+	"os"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+)
+
+// portalOptions are fixed for a portal's lifetime. Tests shorten the waits.
+type portalOptions struct {
+	// The member pings, the host answers; silence for deadAfter ends the link.
+	pingEvery, deadAfter time.Duration
+	// Wait between dials, doubling from retryMin to retryMax. Only a link that
+	// lasted steadyAfter resets it, so two boxes sharing one id cannot throw
+	// each other out every second.
+	retryMin, retryMax, steadyAfter time.Duration
+	proxy                           func(*http.Request) (*url.URL, error)
+	limiter                         *authRateLimiter
+}
+
+func defaultPortalOptions() portalOptions {
+	return portalOptions{
+		pingEvery: 30 * time.Second, deadAfter: 75 * time.Second,
+		retryMin: time.Second, retryMax: 30 * time.Second, steadyAfter: 10 * time.Second,
+		proxy:   http.ProxyFromEnvironment, // HTTPS_PROXY, HTTP_PROXY, NO_PROXY
+		limiter: authLoginLimiter,
+	}
+}
+
+type portal struct {
+	path string
+	opts portalOptions
+
+	// changeMu serializes host/join/leave, which save a file and stop links.
+	changeMu sync.Mutex
+
+	mu     sync.Mutex
+	state  portalState
+	links  map[string]*portalLink // host: joined boxes by box id
+	member *portalMemberLink      // member: our link to the host
+}
+
+// teamPortal is this server's portal. main() replaces it once the home
+// directory is known; until then the role is "off".
+var teamPortal = &portal{state: portalState{Role: portalOff}, links: map[string]*portalLink{}}
+
+// openPortal loads the saved role and, on a joined box, starts connecting.
+func openPortal(path string, opts portalOptions) *portal {
+	st, err := loadPortalState(path)
+	if err != nil {
+		log.Printf("team portal: ignoring the saved settings, portal is off: %v", err)
+	}
+	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{}}
+	if st.Role == portalMember {
+		p.member = startPortalMember(st, p.self(st), p.opts)
+	}
+	return p
+}
+
+func (p *portal) self(st portalState) portalPeer {
+	return portalPeer{BoxID: st.BoxID, Name: st.Name, Version: Version, Protocol: portalProtocol}
+}
+
+// change saves the new role, then drops every link of the old one.
+func (p *portal) change(name string, edit func(*portalState)) error {
+	p.changeMu.Lock()
+	defer p.changeMu.Unlock()
+
+	p.mu.Lock()
+	st := p.state
+	p.mu.Unlock()
+	if st.BoxID == "" {
+		st.BoxID = randomHex(16)
+	}
+	if name = cleanPortalName(name); name != "" {
+		st.Name = name
+	}
+	if st.Name == "" {
+		st.Name, _ = os.Hostname()
+	}
+	edit(&st)
+	if err := savePortalState(p.path, st); err != nil {
+		return err
+	}
+
+	p.mu.Lock()
+	oldLinks, oldMember := p.links, p.member
+	p.state, p.links, p.member = st, map[string]*portalLink{}, nil
+	if st.Role == portalMember {
+		p.member = startPortalMember(st, p.self(st), p.opts)
+	}
+	p.mu.Unlock()
+
+	if oldMember != nil {
+		oldMember.stop()
+	}
+	for _, l := range oldLinks {
+		l.mux.close()
+	}
+	return nil
+}
+
+// host makes this box the meeting point. Always a new key, so hosting again is
+// also how to shut out everyone holding the old link.
+func (p *portal) host(address, name string) error {
+	return p.change(name, func(st *portalState) {
+		st.Role, st.Address, st.Key = portalHost, address, newPortalKey()
+	})
+}
+
+func (p *portal) join(address, key, name string) error {
+	return p.change(name, func(st *portalState) {
+		st.Role, st.Address, st.Key = portalMember, address, key
+	})
+}
+
+// leave turns the portal off, whichever role this box had.
+func (p *portal) leave() error {
+	p.mu.Lock()
+	off := p.state.Role == portalOff
+	p.mu.Unlock()
+	if off {
+		return nil
+	}
+	return p.change("", func(st *portalState) {
+		st.Role, st.Address, st.Key = portalOff, "", ""
+	})
+}
+
+type portalBoxStatus struct {
+	portalPeer
+	Since time.Time `json:"since"`
+}
+
+type portalStatus struct {
+	Role     portalRole `json:"role"`
+	Name     string     `json:"name,omitempty"`
+	Hostname string     `json:"hostname,omitempty"`
+	Address  string     `json:"address,omitempty"`
+	Version  string     `json:"version"`
+	Protocol int        `json:"protocol"`
+	// JoinLink contains the team key. Host only.
+	JoinLink string `json:"join_link,omitempty"`
+	// Status and Error describe a joined box's link to the host.
+	Status string `json:"status,omitempty"`
+	Error  string `json:"error,omitempty"`
+	// Boxes are the other ends of the live links.
+	Boxes []portalBoxStatus `json:"boxes"`
+}
+
+func (p *portal) status() portalStatus {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := portalStatus{
+		Role: p.state.Role, Name: p.state.Name, Address: p.state.Address,
+		Hostname: portalHostname(p.state.Address),
+		Version:  Version, Protocol: portalProtocol,
+		Boxes: []portalBoxStatus{},
+	}
+	switch p.state.Role {
+	case portalHost:
+		out.JoinLink = portalJoinLink(p.state.Address, p.state.Key)
+		for _, l := range p.links {
+			out.Boxes = append(out.Boxes, portalBoxStatus{l.peer, l.since})
+		}
+		sort.Slice(out.Boxes, func(i, j int) bool {
+			a, b := out.Boxes[i], out.Boxes[j]
+			return a.Name < b.Name || a.Name == b.Name && a.BoxID < b.BoxID
+		})
+	case portalMember:
+		var l *portalLink
+		if out.Status, out.Error, l = p.member.snapshot(); l != nil {
+			out.Boxes = append(out.Boxes, portalBoxStatus{l.peer, l.since})
+		}
+	}
+	return out
+}
+
+// handleAPI serves the settings, behind the normal login:
+//
+//	GET  /api/portal                               -> portalStatus
+//	POST /api/portal/host  {"address", "name"}     -> portalStatus
+//	POST /api/portal/join  {"link", "name"}        -> portalStatus
+//	POST /api/portal/leave                         -> portalStatus
+//
+// Never for a shared-session guest: the answer can contain the team key.
+func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
+	if requestCookieScope(r) != "" {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	fail := func(code int, err error) {
+		w.WriteHeader(code)
+		json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+	}
+
+	action := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/portal"), "/")
+	wantMethod := http.MethodPost
+	if action == "" {
+		wantMethod = http.MethodGet
+	}
+	if r.Method != wantMethod {
+		fail(http.StatusMethodNotAllowed, errors.New("method not allowed"))
+		return
+	}
+
+	var body struct{ Address, Link, Name string }
+	if action == "host" || action == "join" {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
+			fail(http.StatusBadRequest, errors.New("invalid JSON body"))
+			return
+		}
+	}
+
+	var err error
+	switch action {
+	case "":
+	case "host":
+		address, perr := parsePortalAddress(body.Address)
+		if perr != nil {
+			fail(http.StatusBadRequest, perr)
+			return
+		}
+		err = p.host(address, body.Name)
+	case "join":
+		address, key, perr := parsePortalJoinLink(body.Link)
+		if perr != nil {
+			fail(http.StatusBadRequest, perr)
+			return
+		}
+		p.mu.Lock()
+		own := p.state.Role == portalHost && p.state.Key == key
+		p.mu.Unlock()
+		if own {
+			fail(http.StatusBadRequest, errors.New("that is this machine's own link; send it to a teammate"))
+			return
+		}
+		err = p.join(address, key, body.Name)
+	case "leave":
+		err = p.leave()
+	default:
+		fail(http.StatusNotFound, errors.New("not found"))
+		return
+	}
+	if err != nil {
+		log.Printf("team portal: %s failed: %v", action, err)
+		fail(http.StatusInternalServerError, errors.New("could not save the portal settings; see the server log"))
+		return
+	}
+	json.NewEncoder(w).Encode(p.status())
+}
+
+// route serves the portal's paths and reports whether r was one of them.
+func (p *portal) route(w http.ResponseWriter, r *http.Request) bool {
+	switch {
+	case r.URL.Path == portalConnectPath:
+		p.handleConnect(w, r)
+	case isPortalAPIPath(r.URL.Path):
+		p.handleAPI(w, r)
+	default:
+		return false
+	}
+	return true
+}
+
+// isPortalAPIPath matches /api/portal and everything below it.
+func isPortalAPIPath(path string) bool {
+	return path == "/api/portal" || strings.HasPrefix(path, "/api/portal/")
+}

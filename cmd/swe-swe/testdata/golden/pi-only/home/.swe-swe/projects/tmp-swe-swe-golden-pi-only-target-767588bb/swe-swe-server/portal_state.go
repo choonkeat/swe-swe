@@ -1,0 +1,160 @@
+package main
+
+// portal_state.go -- what this box remembers about the team portal.
+//
+// Any swe-swe can host the portal; the others join it. One small file,
+// {sweHomeDir}/portal/state.json, holds the role, the host's address and the
+// team key. No file means no portal, and nothing else in the server changes.
+//
+// The team key is a live credential: never log it.
+
+import (
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"net/url"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"time"
+)
+
+type portalRole string
+
+const (
+	portalOff    portalRole = "off"
+	portalHost   portalRole = "host"
+	portalMember portalRole = "member"
+)
+
+// portalConnectPath is the one path a host accepts links on. It is exempt from
+// the login cookie (authMiddleware, and a Traefik router in docker-compose.yml)
+// and checks the team key instead.
+const portalConnectPath = "/swe-swe-portal/connect"
+
+type portalState struct {
+	Role portalRole `json:"role"`
+	// Address is the host's origin, e.g. "https://team.example.com".
+	Address string `json:"address,omitempty"`
+	Key     string `json:"key,omitempty"`
+	// BoxID identifies this box to the portal. Created on first use, then kept
+	// across leaving and re-joining.
+	BoxID string `json:"box_id,omitempty"`
+	Name  string `json:"name,omitempty"`
+}
+
+func portalStatePath() string {
+	return filepath.Join(sweHomeDir, "portal", "state.json")
+}
+
+// loadPortalState reads the state file. A missing file is "off" with no error.
+// An unusable one is also "off", with the error, and stays on disk untouched.
+func loadPortalState(path string) (portalState, error) {
+	off := portalState{Role: portalOff}
+	data, err := os.ReadFile(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return off, nil
+	}
+	if err != nil {
+		return off, err
+	}
+	var st portalState
+	if err := json.Unmarshal(data, &st); err != nil {
+		return off, fmt.Errorf("%s: %w", path, err)
+	}
+	switch st.Role {
+	case portalOff:
+		return st, nil
+	case portalHost, portalMember:
+		if _, err := parsePortalAddress(st.Address); err != nil {
+			return off, fmt.Errorf("%s: %w", path, err)
+		}
+		if !portalKeyRE.MatchString(st.Key) || st.BoxID == "" {
+			return off, fmt.Errorf("%s: missing team key or box id", path)
+		}
+		return st, nil
+	}
+	return off, fmt.Errorf("%s: unknown role %q", path, st.Role)
+}
+
+// savePortalState writes the file readable by this user only. A file that
+// loadPortalState could not use is moved aside first, never overwritten.
+func savePortalState(path string, st portalState) error {
+	data, err := json.MarshalIndent(st, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	if _, err := loadPortalState(path); err != nil {
+		aside := fmt.Sprintf("%s.unreadable-%d", path, time.Now().UnixNano())
+		if err := os.Rename(path, aside); err != nil {
+			return err
+		}
+	}
+	return atomicWriteFile(path, append(data, '\n'), 0600)
+}
+
+func randomHex(n int) string {
+	b := make([]byte, n)
+	rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func newPortalKey() string { return randomHex(32) }
+
+var portalKeyRE = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+// parsePortalAddress reduces what a person typed, or what the browser's address
+// bar shows, to an origin. No scheme means https.
+func parsePortalAddress(s string) (string, error) {
+	s = strings.TrimSpace(s)
+	if s == "" {
+		return "", errors.New("address is empty")
+	}
+	if !strings.Contains(s, "://") {
+		s = "https://" + s
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Hostname() == "" {
+		return "", errors.New("address is not valid")
+	}
+	if u.Scheme != "https" && u.Scheme != "http" {
+		return "", errors.New("address must start with https:// or http://")
+	}
+	if u.User != nil {
+		return "", errors.New("address must not contain a username or password")
+	}
+	return u.Scheme + "://" + strings.ToLower(u.Host), nil
+}
+
+// portalHostname is what "Shared on {hostname}" shows.
+func portalHostname(address string) string {
+	if u, err := url.Parse(address); err == nil {
+		return u.Host
+	}
+	return ""
+}
+
+// portalJoinLink puts the key after the "#": browsers and proxies never send
+// or log that part.
+func portalJoinLink(address, key string) string {
+	return address + portalConnectPath + "#" + key
+}
+
+func parsePortalJoinLink(link string) (address, key string, err error) {
+	bad := errors.New("this is not a team portal link; copy the whole link from the hosting machine")
+	u, perr := url.Parse(strings.TrimSpace(link))
+	if perr != nil || u.Path != portalConnectPath || !portalKeyRE.MatchString(u.Fragment) {
+		return "", "", bad // never echo the link: it may contain the key
+	}
+	if address, err = parsePortalAddress(u.Scheme + "://" + u.Host); err != nil {
+		return "", "", bad
+	}
+	return address, u.Fragment, nil
+}

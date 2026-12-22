@@ -15,6 +15,14 @@ package main
 //     either direction   {"op":"close","stream":7}
 //   - Data frames: WS binary messages, 4-byte big-endian stream id + payload.
 //
+// Team portal links (portal_link.go) reuse the mux through newPortalMux, which
+// adds three things Agent View never sends:
+//
+//   - {"op":"open","stream":7,"target":"..."}: a named target, not a port.
+//   - Both ends open streams: the dialer uses odd ids, the acceptor even ones.
+//   - {"op":"grant","stream":7,"bytes":n}: flow control. A sender may be at
+//     most one window ahead of the reader; reading earns it more.
+//
 // The mux is written against the tiny tunnelMessageConn interface (satisfied
 // by *websocket.Conn) so unit tests drive it over net.Pipe-backed fakes.
 
@@ -64,7 +72,20 @@ type tunnelControl struct {
 	Refused []tunnelRefusal `json:"refused,omitempty"`
 	Stream  uint32          `json:"stream,omitempty"`
 	Port    int             `json:"port,omitempty"`
+
+	// Portal links only.
+	Target string `json:"target,omitempty"`
+	Bytes  int    `json:"bytes,omitempty"`
 }
+
+// portalStreamWindow is how far a portal stream's sender may run ahead of its
+// reader. Both ends must agree on it, so changing it means a new
+// portalProtocol number. Var, not const, so tests can shrink it.
+var portalStreamWindow = 1 << 20
+
+// portalChunkMax bounds one portal data frame, so a bulk stream lets other
+// streams in between frames.
+const portalChunkMax = 32 << 10
 
 // encodeTunnelFrame prefixes payload with the 4-byte big-endian stream id.
 func encodeTunnelFrame(stream uint32, payload []byte) []byte {
@@ -99,7 +120,13 @@ type tunnelMux struct {
 	mu      sync.Mutex
 	streams map[uint32]*tunnelStream
 	nextID  uint32
+	idStep  uint32
 	closed  bool
+
+	// window > 0 turns on per-stream flow control (portal links only).
+	window int
+	// onTarget replaces onOpen on portal links.
+	onTarget func(s *tunnelStream, target string)
 
 	// onOpen runs in its own goroutine when the peer opens a stream (the
 	// handler dials a local port and must not stall the read loop).
@@ -113,9 +140,26 @@ func newTunnelMux(conn tunnelMessageConn, onOpen func(*tunnelStream, int), onCon
 	return &tunnelMux{
 		conn:      conn,
 		streams:   make(map[uint32]*tunnelStream),
+		idStep:    1,
 		onOpen:    onOpen,
 		onControl: onControl,
 	}
+}
+
+// newPortalMux builds a mux for a team portal link. dialer is true on the end
+// that dialed. A nil onTarget refuses every stream the peer opens.
+func newPortalMux(conn tunnelMessageConn, dialer bool, onTarget func(*tunnelStream, string), onControl func(tunnelControl)) *tunnelMux {
+	m := newTunnelMux(conn, nil, onControl)
+	m.window = portalStreamWindow
+	m.idStep = 2
+	if dialer {
+		m.nextID = ^uint32(0) // first id wraps to 1; the acceptor's is 2
+	}
+	m.onTarget = onTarget
+	if m.onTarget == nil {
+		m.onTarget = func(s *tunnelStream, _ string) { s.Close() }
+	}
+	return m
 }
 
 // run is the read loop. It blocks until the conn dies or close() is called,
@@ -155,9 +199,19 @@ func (m *tunnelMux) handleControl(ctl tunnelControl) {
 			m.mu.Unlock()
 			return
 		}
+		if m.window > 0 && (m.streams[ctl.Stream] != nil || ctl.Stream%2 == m.nextID%2) {
+			m.mu.Unlock()
+			log.Printf("tunnel: ignoring open with stream id %d, which is not the peer's to use", ctl.Stream)
+			return
+		}
 		m.streams[ctl.Stream] = s
 		m.mu.Unlock()
-		if m.onOpen != nil {
+		if m.onTarget != nil {
+			go func() {
+				defer recoverGoroutine("portal stream " + ctl.Target)
+				m.onTarget(s, ctl.Target)
+			}()
+		} else if m.onOpen != nil {
 			go m.onOpen(s, ctl.Port)
 		}
 	case "close":
@@ -167,6 +221,13 @@ func (m *tunnelMux) handleControl(ctl tunnelControl) {
 		m.mu.Unlock()
 		if s != nil {
 			s.peerClosed()
+		}
+	case "grant":
+		m.mu.Lock()
+		s := m.streams[ctl.Stream]
+		m.mu.Unlock()
+		if s != nil && m.window > 0 {
+			s.addCredit(ctl.Bytes)
 		}
 	default:
 		if m.onControl != nil {
@@ -187,7 +248,7 @@ func (m *tunnelMux) deliver(id uint32, payload []byte) {
 		return
 	}
 	if !s.enqueue(payload) {
-		log.Printf("tunnel: stream %d (port %d) exceeded %d byte buffer -- killing stream", id, s.port, tunnelStreamBufMax)
+		log.Printf("tunnel: stream %d (port %d) exceeded %d byte buffer -- killing stream", id, s.port, s.bufMax())
 		s.fail(errTunnelOverflow)
 		m.closeStream(s, true)
 	}
@@ -195,17 +256,27 @@ func (m *tunnelMux) deliver(id uint32, payload []byte) {
 
 // openStream allocates a stream id, registers the stream, and tells the peer.
 func (m *tunnelMux) openStream(port int) (*tunnelStream, error) {
+	return m.open(tunnelControl{Port: port})
+}
+
+// openTarget opens a stream by name (portal links only).
+func (m *tunnelMux) openTarget(target string) (*tunnelStream, error) {
+	return m.open(tunnelControl{Target: target})
+}
+
+func (m *tunnelMux) open(ctl tunnelControl) (*tunnelStream, error) {
 	m.mu.Lock()
 	if m.closed {
 		m.mu.Unlock()
 		return nil, errTunnelMuxClosed
 	}
-	m.nextID++
+	m.nextID += m.idStep
 	id := m.nextID
-	s := newTunnelStream(id, port, m)
+	s := newTunnelStream(id, ctl.Port, m)
 	m.streams[id] = s
 	m.mu.Unlock()
-	if err := m.writeControl(tunnelControl{Op: "open", Stream: id, Port: port}); err != nil {
+	ctl.Op, ctl.Stream = "open", id
+	if err := m.writeControl(ctl); err != nil {
 		m.mu.Lock()
 		delete(m.streams, id)
 		m.mu.Unlock()
@@ -287,12 +358,36 @@ type tunnelStream struct {
 	buf      []byte
 	readErr  error // sticky: peer closed (io.EOF), overflow, mux dead
 	writeErr error // sticky: local close or peer close
+
+	// Flow control, unused when mux.window is 0.
+	credit   int // bytes we may still send
+	consumed int // bytes read since the last grant we sent
 }
 
 func newTunnelStream(id uint32, port int, m *tunnelMux) *tunnelStream {
-	s := &tunnelStream{id: id, port: port, mux: m}
+	s := &tunnelStream{id: id, port: port, mux: m, credit: m.window}
 	s.cond = sync.NewCond(&s.mu)
 	return s
+}
+
+// bufMax is the most unread data a stream may hold. With flow control a
+// well-behaved peer can never exceed the window.
+func (s *tunnelStream) bufMax() int {
+	if s.mux.window > 0 {
+		return s.mux.window
+	}
+	return tunnelStreamBufMax
+}
+
+func (s *tunnelStream) addCredit(n int) {
+	if n <= 0 {
+		return
+	}
+	s.mu.Lock()
+	// More than one window can never be owed.
+	s.credit = min(s.credit+min(n, s.mux.window), s.mux.window)
+	s.cond.Broadcast()
+	s.mu.Unlock()
 }
 
 // enqueue appends received data; false means the bounded buffer would
@@ -306,7 +401,7 @@ func (s *tunnelStream) enqueue(p []byte) bool {
 	if s.readErr != nil {
 		return true // stream already dead; drop quietly
 	}
-	if len(s.buf)+len(p) > tunnelStreamBufMax {
+	if len(s.buf)+len(p) > s.bufMax() {
 		return false
 	}
 	s.buf = append(s.buf, p...)
@@ -315,20 +410,43 @@ func (s *tunnelStream) enqueue(p []byte) bool {
 }
 
 func (s *tunnelStream) Read(p []byte) (int, error) {
+	n, grant, err := s.read(p)
+	if grant > 0 {
+		// Outside s.mu: a write can block on the network. A failure means the
+		// link is dying, which the next Read reports.
+		if gerr := s.mux.writeControl(tunnelControl{Op: "grant", Stream: s.id, Bytes: grant}); gerr != nil {
+			log.Printf("tunnel: grant for stream %d failed: %v", s.id, gerr)
+		}
+	}
+	return n, err
+}
+
+// read drains the buffer and says how many bytes to grant the sender (0 = no
+// grant due). Grants go out once half a window was read, not on every Read.
+func (s *tunnelStream) read(p []byte) (n, grant int, err error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for len(s.buf) == 0 && s.readErr == nil {
 		s.cond.Wait()
 	}
-	if len(s.buf) > 0 {
-		n := copy(p, s.buf)
-		s.buf = s.buf[n:]
-		return n, nil
+	if len(s.buf) == 0 {
+		return 0, 0, s.readErr
 	}
-	return 0, s.readErr
+	n = copy(p, s.buf)
+	s.buf = s.buf[n:]
+	if s.mux.window > 0 && s.readErr == nil {
+		s.consumed += n
+		if s.consumed >= s.mux.window/2 {
+			grant, s.consumed = s.consumed, 0
+		}
+	}
+	return n, grant, nil
 }
 
 func (s *tunnelStream) Write(p []byte) (int, error) {
+	if s.mux.window > 0 {
+		return s.writeWithCredit(p)
+	}
 	s.mu.Lock()
 	err := s.writeErr
 	s.mu.Unlock()
@@ -339,6 +457,31 @@ func (s *tunnelStream) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// writeWithCredit sends p in chunks, waiting whenever the reader is a full
+// window behind.
+func (s *tunnelStream) writeWithCredit(p []byte) (int, error) {
+	sent := 0
+	for sent < len(p) {
+		s.mu.Lock()
+		for s.credit == 0 && s.writeErr == nil {
+			s.cond.Wait()
+		}
+		if s.writeErr != nil {
+			err := s.writeErr
+			s.mu.Unlock()
+			return sent, err
+		}
+		n := min(len(p)-sent, s.credit, portalChunkMax)
+		s.credit -= n
+		s.mu.Unlock()
+		if err := s.mux.writeData(s.id, p[sent:sent+n]); err != nil {
+			return sent, err
+		}
+		sent += n
+	}
+	return sent, nil
 }
 
 // Close ends the stream locally and notifies the peer. Idempotent.

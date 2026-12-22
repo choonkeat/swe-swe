@@ -1,0 +1,126 @@
+package main
+
+// portal_link.go -- one connection between a joined box and the portal host:
+// a WebSocket the joined box dialed, carrying many streams (newPortalMux).
+// Both ends introduce themselves in the first message, before any stream.
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/gorilla/websocket"
+)
+
+// portalProtocol changes when the link's wire format does. A mismatch is
+// reported, not refused.
+const portalProtocol = 1
+
+const (
+	portalHandshakeTimeout = 10 * time.Second
+	portalWriteTimeout     = 60 * time.Second
+	portalMaxMessage       = 4 << 20
+)
+
+// portalPeer is how a box introduces itself.
+type portalPeer struct {
+	BoxID    string `json:"box_id"`
+	Name     string `json:"name"`
+	Version  string `json:"version"`
+	Protocol int    `json:"protocol"`
+}
+
+type portalHello struct {
+	Op string `json:"op"`
+	portalPeer
+}
+
+// portalConn adds liveness to a WebSocket: anything received proves the peer
+// is there, and a write that cannot finish fails instead of blocking for ever.
+type portalConn struct {
+	*websocket.Conn
+	deadAfter time.Duration
+}
+
+func newPortalConn(ws *websocket.Conn, deadAfter time.Duration) *portalConn {
+	c := &portalConn{ws, deadAfter}
+	ws.SetReadLimit(portalMaxMessage)
+	c.alive()
+	ws.SetPongHandler(func(string) error { c.alive(); return nil })
+	ws.SetPingHandler(func(data string) error {
+		c.alive()
+		err := ws.WriteControl(websocket.PongMessage, []byte(data), time.Now().Add(portalHandshakeTimeout))
+		if errors.Is(err, websocket.ErrCloseSent) {
+			return nil
+		}
+		return err
+	})
+	return c
+}
+
+func (c *portalConn) alive() { c.SetReadDeadline(time.Now().Add(c.deadAfter)) }
+
+func (c *portalConn) ReadMessage() (int, []byte, error) {
+	mt, p, err := c.Conn.ReadMessage()
+	if err == nil {
+		c.alive()
+	}
+	return mt, p, err
+}
+
+// WriteMessage is only called under the mux's writeMu.
+func (c *portalConn) WriteMessage(mt int, p []byte) error {
+	c.SetWriteDeadline(time.Now().Add(portalWriteTimeout))
+	return c.Conn.WriteMessage(mt, p)
+}
+
+func (c *portalConn) ping() error {
+	return c.WriteControl(websocket.PingMessage, nil, time.Now().Add(portalHandshakeTimeout))
+}
+
+// handshake swaps introductions. Call it before the mux owns the conn.
+func (c *portalConn) handshake(self portalPeer) (portalPeer, error) {
+	b, err := json.Marshal(portalHello{Op: "hello", portalPeer: self})
+	if err != nil {
+		return portalPeer{}, err
+	}
+	if err := c.WriteMessage(tunnelTextMessage, b); err != nil {
+		return portalPeer{}, err
+	}
+	c.SetReadDeadline(time.Now().Add(portalHandshakeTimeout))
+	mt, data, err := c.ReadMessage()
+	if err != nil {
+		return portalPeer{}, fmt.Errorf("no introduction from the other box: %w", err)
+	}
+	var h portalHello
+	if mt != tunnelTextMessage || json.Unmarshal(data, &h) != nil || h.Op != "hello" || h.BoxID == "" || len(h.BoxID) > 64 {
+		return portalPeer{}, errors.New("the other box did not introduce itself")
+	}
+	h.Name = cleanPortalName(h.Name)
+	h.Version = cleanPortalName(h.Version)
+	return h.portalPeer, nil
+}
+
+// cleanPortalName makes a peer's text safe to log and list.
+func cleanPortalName(s string) string {
+	s = strings.TrimSpace(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, s))
+	if r := []rune(s); len(r) > 80 {
+		s = string(r[:80])
+	}
+	return s
+}
+
+// portalLink is one live connection.
+type portalLink struct {
+	peer  portalPeer
+	since time.Time
+	mux   *tunnelMux
+}

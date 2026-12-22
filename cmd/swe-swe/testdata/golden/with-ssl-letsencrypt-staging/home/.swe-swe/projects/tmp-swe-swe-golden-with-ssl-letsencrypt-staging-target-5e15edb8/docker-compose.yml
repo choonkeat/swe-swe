@@ -378,6 +378,16 @@ services:
       - "traefik.http.routers.${PROJECT_NAME}-swe-auth.tls.certresolver=letsencrypt"
       - "traefik.http.routers.${PROJECT_NAME}-swe-auth.tls.domains[0].main=google.com"
       - "traefik.http.routers.${PROJECT_NAME}-swe-auth.service=${PROJECT_NAME}-swe-swe"
+      # Team portal: exactly the path other boxes connect to. No ForwardAuth,
+      # because swe-swe-server checks the team key there (404 when not hosting).
+      # No rate limit here either: it would count a whole team reconnecting
+      # after a restart; the server limits wrong keys itself.
+      - "traefik.http.routers.${PROJECT_NAME}-swe-portal.rule=Path(`/swe-swe-portal/connect`)"
+      - "traefik.http.routers.${PROJECT_NAME}-swe-portal.priority=200"
+      - "traefik.http.routers.${PROJECT_NAME}-swe-portal.entrypoints=websecure"
+      - "traefik.http.routers.${PROJECT_NAME}-swe-portal.tls.certresolver=letsencrypt"
+      - "traefik.http.routers.${PROJECT_NAME}-swe-portal.tls.domains[0].main=google.com"
+      - "traefik.http.routers.${PROJECT_NAME}-swe-portal.service=${PROJECT_NAME}-swe-swe"
       # Preview proxy routing (per-session)
       - "traefik.http.routers.${PROJECT_NAME}-preview-3000-probe.rule=Path(`/__probe__`)"
       - "traefik.http.routers.${PROJECT_NAME}-preview-3000-probe.entrypoints=preview3000"

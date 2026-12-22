@@ -165,6 +165,10 @@ func scopedPathAllowed(scope, path string) bool {
 		strings.HasPrefix(path, "/api/homepage/"):
 		return false
 	}
+	// The team portal settings, which can include the team key.
+	if isPortalAPIPath(path) {
+		return false
+	}
 	// Starting a side session is spawning one, even from the guest's own
 	// session.
 	if strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/aside") {

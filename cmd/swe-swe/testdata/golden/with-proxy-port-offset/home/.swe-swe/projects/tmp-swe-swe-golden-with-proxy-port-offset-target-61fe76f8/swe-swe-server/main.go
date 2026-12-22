@@ -2926,6 +2926,11 @@ func main() {
 			return
 		}
 
+		// Team portal: the link other boxes dial, and its settings API.
+		if teamPortal.route(w, r) {
+			return
+		}
+
 		// SSL certificate download: /ssl/ca.crt
 		if r.URL.Path == "/ssl/ca.crt" {
 			handleSSLCertDownload(w, r)
@@ -3319,6 +3324,9 @@ func main() {
 	defer serverCancel()
 	shutdownSig := make(chan os.Signal, 1)
 	signal.Notify(shutdownSig, syscall.SIGINT, syscall.SIGTERM)
+
+	// Team portal: a joined box starts dialing its host. Off = does nothing.
+	teamPortal = openPortal(portalStatePath(), defaultPortalOptions())
 
 	// Landing/health server on $PORT, if separate from the swe-swe listener.
 	startLandingServer(serverCtx, landingAddr, listenAddr)

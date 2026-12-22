@@ -750,6 +750,7 @@ func proxyPreviewMCPPath(path string) (uuid string, ok bool) {
 // authMiddleware wraps an http.Handler with cookie-based authentication.
 // Unauthenticated requests are redirected to /swe-swe-auth/login.
 // Exempt paths: /swe-swe-auth/login, /swe-swe-auth/verify, /ssl/*, /mcp,
+// /swe-swe-portal/connect (exactly; it checks the team key instead),
 // /api/session/*, /api/autocomplete/* (these use API key auth instead), and
 // the preview proxy open-URL control endpoint (per-session MCP key auth).
 func authMiddleware(next http.Handler, secret string) http.Handler {
@@ -763,6 +764,7 @@ func authMiddleware(next http.Handler, secret string) http.Handler {
 			path == "/swe-swe-auth/verify" ||
 			strings.HasPrefix(path, "/ssl/") ||
 			path == "/mcp" ||
+			path == portalConnectPath ||
 			(strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/browser/start")) ||
 			(strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/mcp-less/restart")) ||
 			strings.HasPrefix(path, "/api/autocomplete/") ||
