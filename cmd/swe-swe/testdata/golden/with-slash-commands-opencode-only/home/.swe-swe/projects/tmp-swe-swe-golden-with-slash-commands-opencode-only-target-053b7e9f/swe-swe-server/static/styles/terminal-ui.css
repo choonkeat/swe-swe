@@ -1845,6 +1845,39 @@ terminal-ui.embedded-in-iframe .mobile-only {
     flex-shrink: 0;
 }
 
+/* Why a teammate's session is not working, or a version warning. */
+.terminal-ui__team-notice {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-shrink: 0;
+    padding: 6px 16px;
+    font-size: 13px;
+    line-height: 1.4;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-primary);
+    overflow-wrap: anywhere;
+}
+
+.terminal-ui__team-notice--problem {
+    border-left: 4px solid #f59e0b;
+}
+
+.terminal-ui__team-notice-close {
+    margin-left: auto;
+    padding: 4px 8px;
+    border: 0;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+}
+
+.terminal-ui__team-notice[hidden],
+.terminal-ui__team-notice-close[hidden] {
+    display: none;
+}
+
 /* Only on a teammate's session: make room for the box name. */
 .terminal-ui__branch-badge:empty:has(+ .terminal-ui__team-box:not([hidden])) {
     display: none;

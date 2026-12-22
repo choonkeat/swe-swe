@@ -47,6 +47,9 @@ function renderTeam() {
         list.appendChild(el('p', 'team-sessions__empty', emptyListText(status)));
         return;
     }
+    if (status.role === 'member' && status.status !== 'connected') {
+        list.appendChild(el('p', 'team-sessions__empty', portalSummary(status)));
+    }
     for (const s of sessions) {
         const card = el('div', 'session-card team-session');
         card.dataset.teamSessionUuid = s.uuid;

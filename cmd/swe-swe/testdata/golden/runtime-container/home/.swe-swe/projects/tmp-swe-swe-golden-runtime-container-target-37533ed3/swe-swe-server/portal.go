@@ -38,6 +38,7 @@ type portalOptions struct {
 	findSession func(string) *Session
 	// How long after connecting a missing session may still turn up.
 	settleAfter time.Duration
+	version     string
 }
 
 func defaultPortalOptions() portalOptions {
@@ -48,7 +49,7 @@ func defaultPortalOptions() portalOptions {
 		limiter: authLoginLimiter,
 
 		refreshEvery: 2 * time.Second, listOwn: listSharedSessions,
-		findSession: findLocalSession, settleAfter: 45 * time.Second,
+		findSession: findLocalSession, settleAfter: 45 * time.Second, version: Version,
 	}
 }
 
@@ -67,6 +68,7 @@ type portal struct {
 	// See portal_share.go.
 	own       []portalSession // what this box shares
 	ownListed bool            // own has been read since the last change
+	wasShared map[string]bool // ours that left the list; guests may ask why
 	changed   chan struct{}   // closed and replaced when any list changes
 	refreshCh chan struct{}
 	stopWatch context.CancelFunc // nil when off
@@ -81,14 +83,14 @@ type portal struct {
 	transport *http.Transport
 	joinMu    sync.Mutex // one at a time
 	joined    map[string]*joinedSession
-	gone      map[string]bool // were joined, then ended or unshared
+	gone      map[string]portalSession // were joined, then ended or unshared
 }
 
 func newPortal(path string, st portalState, opts portalOptions) *portal {
 	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
 		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1),
 		serving: map[string]map[net.Conn]bool{}, started: time.Now(),
-		joined: map[string]*joinedSession{}, gone: map[string]bool{}}
+		joined: map[string]*joinedSession{}, gone: map[string]portalSession{}, wasShared: map[string]bool{}}
 	p.transport = p.newTransport()
 	return p
 }
@@ -128,7 +130,7 @@ func (p *portal) startLocked() {
 }
 
 func (p *portal) self(st portalState) portalPeer {
-	return portalPeer{BoxID: st.BoxID, Name: st.Name, Version: Version, Protocol: portalProtocol}
+	return portalPeer{BoxID: st.BoxID, Name: st.Name, Version: p.opts.version, Protocol: portalProtocol}
 }
 
 // change saves the new role, then drops the links that belonged to the old one.
@@ -257,7 +259,7 @@ func (p *portal) status() portalStatus {
 	out := portalStatus{
 		Role: p.state.Role, Name: p.state.Name, Address: p.state.Address,
 		Hostname: portalHostname(p.state.Address),
-		Version:  Version, Protocol: portalProtocol,
+		Version:  p.opts.version, Protocol: portalProtocol,
 		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(),
 	}
 	switch p.state.Role {

@@ -91,7 +91,7 @@ var portalStreamWindow = 1 << 20
 
 // portalChunkMax bounds one portal data frame, so a bulk stream lets other
 // streams in between frames.
-const portalChunkMax = 32 << 10
+const portalChunkMax = 16 << 10
 
 // encodeTunnelFrame prefixes payload with the 4-byte big-endian stream id.
 func encodeTunnelFrame(stream uint32, payload []byte) []byte {
@@ -131,6 +131,7 @@ type tunnelMux struct {
 
 	// window > 0 turns on per-stream flow control (portal links only).
 	window int
+	pace   *linkPacer // set with window
 	// onTarget replaces onOpen on portal links.
 	onTarget func(s *tunnelStream, target string)
 
@@ -157,6 +158,7 @@ func newTunnelMux(conn tunnelMessageConn, onOpen func(*tunnelStream, int), onCon
 func newPortalMux(conn tunnelMessageConn, dialer bool, onTarget func(*tunnelStream, string), onControl func(tunnelControl)) *tunnelMux {
 	m := newTunnelMux(conn, nil, onControl)
 	m.window = portalStreamWindow
+	m.pace = newLinkPacer()
 	m.idStep = 2
 	if dialer {
 		m.nextID = ^uint32(0) // first id wraps to 1; the acceptor's is 2
@@ -192,6 +194,9 @@ func (m *tunnelMux) run() error {
 				continue
 			}
 			m.deliver(id, payload)
+			if m.pace != nil {
+				m.arrived(len(payload)) // also for a stream that is gone
+			}
 		}
 	}
 }
@@ -234,6 +239,10 @@ func (m *tunnelMux) handleControl(ctl tunnelControl) {
 		m.mu.Unlock()
 		if s != nil && m.window > 0 {
 			s.addCredit(ctl.Bytes)
+		}
+	case "ack":
+		if m.pace != nil {
+			m.pace.acked(ctl.Bytes, time.Now())
 		}
 	default:
 		if m.onControl != nil {
@@ -309,10 +318,14 @@ func (m *tunnelMux) writeControl(ctl tunnelControl) error {
 	return m.conn.WriteMessage(tunnelTextMessage, b)
 }
 
-func (m *tunnelMux) writeData(id uint32, p []byte) error {
+func (m *tunnelMux) writeData(s *tunnelStream, p []byte) error {
+	ready := time.Now()
 	m.writeMu.Lock()
 	defer m.writeMu.Unlock()
-	return m.conn.WriteMessage(tunnelBinaryMessage, encodeTunnelFrame(id, p))
+	if m.pace != nil {
+		m.pace.sent(s, len(p), ready)
+	}
+	return m.conn.WriteMessage(tunnelBinaryMessage, encodeTunnelFrame(s.id, p))
 }
 
 // closeStream unregisters s and (best effort) tells the peer. Idempotent.
@@ -368,6 +381,7 @@ type tunnelStream struct {
 	// Flow control, unused when mux.window is 0.
 	credit   int // bytes we may still send
 	consumed int // bytes read since the last grant we sent
+	onTheWay int // sent and not acknowledged; guarded by mux.pace.mu
 
 	// Deadlines, for net/http on portal links; Agent View sets none.
 	readBy, writeBy streamDeadline
@@ -382,6 +396,7 @@ type streamDeadline struct {
 func (d *streamDeadline) passed() bool { return !d.at.IsZero() && !time.Now().Before(d.at) }
 
 func (s *tunnelStream) setDeadline(d *streamDeadline, t time.Time) {
+	defer s.wake() // after the unlock: the pacer's lock comes before s.mu
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if d.timer != nil {
@@ -391,14 +406,19 @@ func (s *tunnelStream) setDeadline(d *streamDeadline, t time.Time) {
 	d.at = t
 	if !t.IsZero() {
 		if wait := time.Until(t); wait > 0 {
-			d.timer = time.AfterFunc(wait, func() {
-				s.mu.Lock()
-				defer s.mu.Unlock()
-				s.cond.Broadcast()
-			})
+			d.timer = time.AfterFunc(wait, s.wake)
 		}
 	}
+}
+
+// wake makes everything waiting on s look again.
+func (s *tunnelStream) wake() {
+	s.mu.Lock()
 	s.cond.Broadcast()
+	s.mu.Unlock()
+	if s.mux.pace != nil {
+		s.mux.pace.wake()
+	}
 }
 
 // The deadlines follow net.Conn. A write already handed to the link is not
@@ -502,7 +522,7 @@ func (s *tunnelStream) Write(p []byte) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if err := s.mux.writeData(s.id, p); err != nil {
+	if err := s.mux.writeData(s, p); err != nil {
 		return 0, err
 	}
 	return len(p), nil
@@ -529,7 +549,11 @@ func (s *tunnelStream) writeWithCredit(p []byte) (int, error) {
 		n := min(len(p)-sent, s.credit, portalChunkMax)
 		s.credit -= n
 		s.mu.Unlock()
-		if err := s.mux.writeData(s.id, p[sent:sent+n]); err != nil {
+		if err := s.mux.pace.reserve(s, n); err != nil {
+			s.addCredit(n) // not sent; the stream may outlive a deadline
+			return sent, err
+		}
+		if err := s.mux.writeData(s, p[sent:sent+n]); err != nil {
 			return sent, err
 		}
 		sent += n
@@ -547,8 +571,8 @@ func (s *tunnelStream) Close() error {
 	if s.readErr == nil {
 		s.readErr = errTunnelStreamClosed
 	}
-	s.cond.Broadcast()
 	s.mu.Unlock()
+	s.wake()
 	if !alreadyDead {
 		s.mux.closeStream(s, true)
 	}
@@ -565,8 +589,8 @@ func (s *tunnelStream) peerClosed() {
 	if s.writeErr == nil {
 		s.writeErr = errTunnelStreamClosed
 	}
-	s.cond.Broadcast()
 	s.mu.Unlock()
+	s.wake()
 }
 
 // fail marks the stream dead with err (overflow, mux teardown). Pending and
@@ -579,6 +603,6 @@ func (s *tunnelStream) fail(err error) {
 	if s.writeErr == nil {
 		s.writeErr = err
 	}
-	s.cond.Broadcast()
 	s.mu.Unlock()
+	s.wake()
 }

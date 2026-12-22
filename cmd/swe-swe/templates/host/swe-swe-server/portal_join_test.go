@@ -63,7 +63,7 @@ func joinMux(p *portal) http.Handler {
 		case strings.HasPrefix(r.URL.Path, "/ws/"):
 			id := strings.TrimPrefix(r.URL.Path, "/ws/")
 			if findLocalSession(id) != nil { // the owner's; not in this box's map
-				refuseGone(w, r, id, false)
+				refuseGone(w, r, id, false, "")
 				return
 			}
 			handleWebSocket(w, r, id)
@@ -411,7 +411,7 @@ func TestPortalUnshareAndEndCloseJoinedSession(t *testing.T) {
 		}
 		var m map[string]any
 		until(t, c, "session_gone", message("session_gone", &m))
-		if m["canRejoin"] == true || m["canResume"] == true {
+		if m["canRejoin"] == true || m["canResume"] == true || m["reason"] != what {
 			t.Errorf("%s: %v", what, m)
 		}
 	}

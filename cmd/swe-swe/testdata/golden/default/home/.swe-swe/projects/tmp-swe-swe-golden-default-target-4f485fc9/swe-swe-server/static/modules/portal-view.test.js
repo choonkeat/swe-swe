@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './portal-view.js';
+import { isLocalAddress, addressWarning, portalSummary, emptyListText, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -44,4 +44,39 @@ test('team cards', () => {
     assert.equal(teamSessionState({ busy: true, offline: true }), 'Not connected right now');
     assert.equal(teamSessionState({ busy: false }), 'Waiting for a reply');
     assert.equal(teamSessionState({}), '');
+});
+
+test('a joined page explains what is wrong', () => {
+    const s = { uuid: 'u', box: 'Ann', version: '2.0', protocol: 1 };
+    const st = { role: 'member', hostname: 'h', status: 'connected', version: '2.0', protocol: 1, sessions: [s] };
+    const notice = (over, sess) => teamSessionNotice({ ...st, ...over, ...(sess && { sessions: [{ ...s, ...sess }] }) }, 'u', 'Ann');
+    assert.equal(notice({}), null);
+    assert.equal(teamSessionNotice(null, 'u', 'Ann'), null);
+    assert.match(notice({ status: 'reconnecting', error: 'cannot reach the host' }).text, /Trying to reach h.*cannot reach/);
+    assert.equal(notice({ status: 'reconnecting' }).problem, true);
+    assert.match(notice({ status: 'wrong_key', error: 'refused' }).text, /Not connected to h: refused/);
+    assert.match(notice({}, { offline: true }).text, /^Ann is not connected to h right now/);
+    assert.match(notice({ role: 'host', status: undefined }, { offline: true }).text, /^Ann is not connected/);
+    assert.match(notice({ role: 'off' }).text, /not in a team portal any more/);
+    // Versions: a warning, not a problem, and an offline box comes first.
+    const v = notice({ version: '2.1' });
+    assert.equal(v.problem, false);
+    assert.match(v.text, /Ann runs swe-swe 2\.0, this machine runs 2\.1/);
+    assert.match(notice({ protocol: 2 }).text, /Ann runs/);
+    assert.match(notice({ version: '2.1' }, { offline: true }).text, /not connected/);
+    assert.equal(notice({}, { version: '', protocol: 0 }), null);
+});
+
+test('a session that is over says how', () => {
+    assert.match(goneText('Ann', { canRejoin: true }), /still running on Ann/);
+    assert.match(goneText('Ann', { reason: 'ended' }), /has ended/);
+    assert.match(goneText('Ann', { reason: 'unshared' }), /still running on Ann.*not shared any more/);
+    assert.match(goneText('Ann', {}), /ended or is not shared any more/);
+});
+
+test('settings mention a box that speaks another protocol', () => {
+    const boxes = [{ name: 'Ann', protocol: 1, version: '2.0' }, { name: 'Ben', protocol: 2, version: '3.0' }];
+    assert.match(portalSummary({ role: 'host', hostname: 'h', protocol: 1, version: '2.0', boxes }), /Ben runs swe-swe 3\.0, this machine runs 2\.0/);
+    assert.doesNotMatch(portalSummary({ role: 'host', hostname: 'h', protocol: 1, version: '2.5', boxes: boxes.slice(0, 1) }), /runs swe-swe/);
+    assert.match(portalSummary({ role: 'member', status: 'connected', hostname: 'h', protocol: 1, version: '2.0', boxes: boxes.slice(1) }), /Ben runs/);
 });

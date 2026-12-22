@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Features
+
+- **Team portal**: see the sessions your teammates share and work in them from your own swe-swe; set it up under Settings > Team portal.
+
 ## v2.46.0 - Edit in Place
 
 ### Features

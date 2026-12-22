@@ -38,6 +38,14 @@ type portalSession struct {
 	// list came over, so a box can only speak for itself.
 	BoxID string `json:"box_id"`
 	Box   string `json:"box"`
+	// What that box runs, for a warning on the page. Filled in likewise.
+	Version  string `json:"version,omitempty"`
+	Protocol int    `json:"protocol,omitempty"`
+}
+
+// ownedBy marks s as a session of the box peer.
+func (s *portalSession) ownedBy(peer portalPeer) {
+	s.BoxID, s.Box, s.Version, s.Protocol = peer.BoxID, peer.Name, peer.Version, peer.Protocol
 }
 
 // portalMaxShared bounds what one box may list.
@@ -53,7 +61,7 @@ func cleanPortalSessions(in []portalSession) []portalSession {
 		}
 		seen[s.UUID] = true
 		s.Name, s.Assistant, s.Mode = cleanPortalName(s.Name), cleanPortalName(s.Assistant), cleanPortalName(s.Mode)
-		s.Repo, s.Box, s.BoxID = cleanPortalName(s.Repo), cleanPortalName(s.Box), cleanPortalName(s.BoxID)
+		s.Repo, s.Box, s.BoxID, s.Version = cleanPortalName(s.Repo), cleanPortalName(s.Box), cleanPortalName(s.BoxID), cleanPortalName(s.Version)
 		out = append(out, s)
 	}
 	return out
@@ -105,9 +113,12 @@ func (p *portal) refreshOwn() {
 		own = own[:portalMaxShared]
 	}
 	for i := range own {
-		own[i].BoxID, own[i].Box = p.state.BoxID, p.state.Name
+		own[i].ownedBy(p.self(p.state))
 	}
 	if !p.ownListed || !reflect.DeepEqual(own, p.own) {
+		for _, s := range p.own {
+			p.wasShared[s.UUID] = true
+		}
 		p.own, p.ownListed = own, true
 		p.changedLocked()
 	}
@@ -127,7 +138,7 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 			list = list[:portalMaxShared]
 		}
 		for i := range list {
-			list[i].BoxID, list[i].Box = l.peer.BoxID, l.peer.Name
+			list[i].ownedBy(l.peer)
 		}
 	}
 	l.sessions, l.boxes, l.listed = list, ctl.Boxes, true

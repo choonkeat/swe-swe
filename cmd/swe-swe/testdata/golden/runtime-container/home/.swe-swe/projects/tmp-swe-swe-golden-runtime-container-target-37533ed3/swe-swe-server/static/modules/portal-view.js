@@ -29,6 +29,13 @@ export function addressWarning(address) {
 /** One line on how the portal is doing, for Settings. */
 export function portalSummary(st) {
     if (!st || st.role === 'off') return '';
+    // A newer protocol may break the lists themselves, so it is said here. A
+    // difference in version alone is only said on a teammate's session.
+    const odd = (st.boxes || []).filter((b) => b.protocol !== undefined && st.protocol !== undefined && b.protocol !== st.protocol);
+    return [connectionText(st), ...odd.map((b) => versionWarning(st, b, b.name))].join(' ');
+}
+
+function connectionText(st) {
     const boxes = st.boxes || [];
     if (st.role === 'host') {
         if (!boxes.length) return 'Hosting at ' + st.hostname + '. Nobody has joined yet.';
@@ -64,4 +71,37 @@ export function teamSessionState(s) {
 export function emptyListText(st) {
     if (st.role === 'member' && st.status !== 'connected') return portalSummary(st);
     return 'Nobody on ' + st.hostname + ' is sharing a session right now.';
+}
+
+/** Warning when another box runs a different swe-swe, '' when it does not. */
+export function versionWarning(mine, theirs, name) {
+    if (!theirs || !theirs.version || !mine.version) return '';
+    if (theirs.version === mine.version && theirs.protocol === mine.protocol) return '';
+    return name + ' runs swe-swe ' + theirs.version + ', this machine runs ' + mine.version +
+        '. If something does not work, update the older one.';
+}
+
+/**
+ * What to say above a teammate's session, null for nothing.
+ * problem: true while it cannot work, false for a warning that can be closed.
+ */
+export function teamSessionNotice(st, uuid, box) {
+    if (!st || !st.role) return null;
+    if (st.role === 'off') return { problem: true, text: 'This machine is not in a team portal any more.' };
+    if (st.role === 'member' && st.status !== 'connected') return { problem: true, text: portalSummary(st) };
+    const s = (st.sessions || []).find((x) => x.uuid === uuid);
+    if (!s) return null;
+    if (s.offline) {
+        return { problem: true, text: box + ' is not connected to ' + st.hostname + ' right now. This session comes back when it does.' };
+    }
+    const text = versionWarning(st, s, box);
+    return text ? { problem: false, text } : null;
+}
+
+/** Why a teammate's session is not here any more. */
+export function goneText(box, { canRejoin, reason } = {}) {
+    if (canRejoin) return 'It is still running on ' + box + '.';
+    if (reason === 'ended') return 'It has ended on ' + box + '.';
+    if (reason === 'unshared') return 'It is still running on ' + box + ', but it is not shared any more.';
+    return 'It has ended or is not shared any more.';
 }

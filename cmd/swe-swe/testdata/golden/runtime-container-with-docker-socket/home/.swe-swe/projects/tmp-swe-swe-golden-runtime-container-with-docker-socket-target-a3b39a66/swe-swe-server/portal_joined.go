@@ -147,7 +147,7 @@ func (p *portal) dropGoneLocked() {
 	for id, j := range p.joined {
 		if s, ok := shared[id]; boxes[j.info.BoxID] && (!ok || s.BoxID != j.info.BoxID) {
 			delete(p.joined, id)
-			p.gone[id] = true
+			p.gone[id] = j.info
 			go releaseJoined(j, "it ended or is not shared any more")
 		}
 	}
@@ -248,7 +248,7 @@ func (p *portal) fetchSessionPage(ctx context.Context, s portalSession) (d sessi
 		return d, fmt.Errorf("cannot reach %s: %w", s.Box, err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusNotFound {
+	if resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusGone {
 		return d, errPortalNotShared
 	}
 	if resp.StatusCode != http.StatusOK {
@@ -435,6 +435,7 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 	off := p.state.Role == portalOff
 	_, shared := p.listedLocked()
 	listed, isListed := shared[id]
+	was, isGone := p.gone[id]
 	p.mu.Unlock()
 	if off || p.opts.findSession(id) != nil {
 		return false
@@ -454,8 +455,10 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 		case isListed:
 			// An open tab after Leave or a restart here. Only opening the
 			// page joins, or Leave would undo itself.
-			refuseGone(w, r, id, true)
-		case r.URL.Query().Get("team") != "" && p.maybeLater(id):
+			refuseGone(w, r, id, true, "")
+		case isGone: // its own box said so
+			refuseGone(w, r, id, false, p.whyGone(r.Context(), was))
+		case r.URL.Query().Get("team") != "" && p.maybeLater():
 			http.Error(w, "still connecting to the team portal", http.StatusServiceUnavailable)
 		default:
 			return false
@@ -487,12 +490,9 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 
 // maybeLater is true for a session that is not on the lists but may be soon:
 // just after a restart, here or on the host, boxes are still connecting.
-func (p *portal) maybeLater(id string) bool {
+func (p *portal) maybeLater() bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.gone[id] {
-		return false // its own box said so
-	}
 	since := p.started
 	if p.state.Role == portalMember {
 		_, _, l := p.member.snapshot()
@@ -520,16 +520,39 @@ func (p *portal) serveJoinedPage(w http.ResponseWriter, r *http.Request, j *join
 	renderSessionPage(w, d)
 }
 
+// whyGone asks the owner's box what happened to a session that left the list:
+// "ended", "unshared", or "" when it cannot say.
+func (p *portal) whyGone(ctx context.Context, s portalSession) string {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+s.BoxID+portalSessionPath+s.UUID, nil)
+	if err != nil {
+		return ""
+	}
+	resp, err := p.transport.RoundTrip(req)
+	if err != nil {
+		return "" // away; the page then names both
+	}
+	defer resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusGone:
+		return "unshared"
+	case http.StatusNotFound:
+		return "ended"
+	}
+	return ""
+}
+
 // refuseGone tells an open page its session is not here, the way
 // handleWebSocket does.
-func refuseGone(w http.ResponseWriter, r *http.Request, id string, canRejoin bool) {
+func refuseGone(w http.ResponseWriter, r *http.Request, id string, canRejoin bool, reason string) {
 	c, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
 		log.Printf("team portal: upgrade failed: %v", err)
 		return
 	}
 	defer c.Close()
-	c.WriteJSON(map[string]any{"type": "session_gone", "uuid": id, "canResume": false, "canRejoin": canRejoin})
+	c.WriteJSON(map[string]any{"type": "session_gone", "uuid": id, "canResume": false, "canRejoin": canRejoin, "reason": reason})
 	c.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(4003, "session gone"))
 }
 

@@ -1,6 +1,6 @@
 # Team portal: see and join sessions from other swe-swe machines
 
-Status: DESIGN SETTLED 2026-12-24, build plan approved. Phases 1 to 4 built. Next: Phase 5. Origin: session
+Status: DESIGN SETTLED 2026-12-24, build plan approved. all 5 phases built. Origin: session
 a22eb19c-2a4f-47b6-addd-577b5d617832 (2026-12-23/24).
 
 ## Goal
@@ -336,6 +336,15 @@ Steps:
    while a large file downloads.
 5. Docs: a user page in docs/, an ADR for "a role, not a service", the
    in-container swe-swe docs, and a one-sentence CHANGELOG entry.
+
+As built:
+- The slow-link check is TestPortalTypingDuringDownloadOnSlowLink, in make
+  test. It showed a key taking 6.5 s on a 2 Mbit/s upload with two downloads, so
+  links now limit the bytes on the way (portal_pace.go, a new "ack" message).
+  About 0.2 s now.
+- Ended and unshared are told apart by asking the owner's box. It only answers
+  that for a session that was shared before.
+- The untrusted-certificate message is covered by a Go test, not in e2e.
 
 Verify:
 - make test-e2e-portal: share, join, type, chat, all panels, unshare, restart

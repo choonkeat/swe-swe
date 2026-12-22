@@ -216,10 +216,24 @@ func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 	conn, _ := r.Context().Value(portalConnKey{}).(net.Conn)
 	defer p.trackOwnerConn(top, conn)()
 	if p.sharedSession(top) == nil {
+		if strings.HasPrefix(path, portalSessionPath) && p.unsharedButLive(id) {
+			http.Error(w, "not shared any more", http.StatusGone)
+			return
+		}
 		http.NotFound(w, r)
 		return
 	}
 	serve()
+}
+
+// unsharedButLive tells a guest who was in a session that it did not end. Any
+// session that was never shared stays unknown to other boxes.
+func (p *portal) unsharedButLive(id string) bool {
+	p.mu.Lock()
+	was := p.wasShared[id]
+	p.mu.Unlock()
+	sess := p.opts.findSession(id)
+	return was && sess != nil && !sess.reapable() && !sess.isEnding()
 }
 
 // withBrowserHost gives r the Host the browser used on the guest's box.

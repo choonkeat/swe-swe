@@ -14,6 +14,7 @@ import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
 import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint } from './modules/cred-autosend.js';
 import { DARK_XTERM_THEME, LIGHT_XTERM_THEME } from './theme-mode.js';
+import { teamSessionNotice, goneText } from './modules/portal-view.js';
 import { isApplePlatform, copyHint, isCopyShortcut } from './modules/copy-keys.js';
 
 // --- Tab title ---
@@ -1166,6 +1167,10 @@ class TerminalUI extends HTMLElement {
                         <settings-gear></settings-gear>
                     </div>
                 </header>
+                <div class="terminal-ui__team-notice" role="status" hidden>
+                    <span class="terminal-ui__team-notice-text"></span>
+                    <button class="terminal-ui__team-notice-close" type="button" aria-label="Close">&#10005;</button>
+                </div>
 
                 <!-- Mobile Terminal Bar (mobile only) -->
                 <div class="terminal-ui__terminal-bar mobile-only">
@@ -1761,6 +1766,7 @@ class TerminalUI extends HTMLElement {
             console.log('[WS] Connected to', url);
             this.reconnectState = resetAttempts(this.reconnectState);
             this.updateStatus('connected', 'Connected');
+            this._refreshTeamNotice();
             this.startUptimeTimer();
             this.sendResize();
             this.startHeartbeat();
@@ -1833,6 +1839,7 @@ class TerminalUI extends HTMLElement {
                 return;
             }
 
+            this._refreshTeamNotice();
             // Show close reason in status bar for debugging
             this.updateStatus('error', `Disconnected: ${reason}`);
             // Brief delay to show the error before scheduling reconnect
@@ -2056,6 +2063,7 @@ class TerminalUI extends HTMLElement {
                 this._sessionGone = true;
                 this._sessionGoneCanResume = msg.canResume === true;
                 this._sessionGoneCanRejoin = msg.canRejoin === true;
+                this._sessionGoneReason = msg.reason;
                 // Whether a recorded chat / terminal playback exists on disk for
                 // this ended session, so the ended screen can offer to view them.
                 this._sessionGoneHasChat = msg.hasChat === true;
@@ -2553,6 +2561,34 @@ class TerminalUI extends HTMLElement {
         }
     }
 
+    // On a teammate's session: say why it is not working (the host or the
+    // owner's machine is away), or that the two machines run different
+    // versions. Asked whenever the connection opens or drops; while it is down,
+    // every retry asks again.
+    async _refreshTeamNotice() {
+        if (!this.teamBox || window.self !== window.top) return;
+        const asked = this._teamNoticeAsked = (this._teamNoticeAsked || 0) + 1;
+        let st = null;
+        try {
+            const r = await fetch('/api/portal', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (r.ok) st = await r.json();
+        } catch (e) { /* this machine is not reachable; the status line says so */ }
+        const el = this.querySelector('.terminal-ui__team-notice');
+        if (!el || asked !== this._teamNoticeAsked) return;
+        const notice = teamSessionNotice(st, this.uuid, this.teamBox);
+        const text = notice ? notice.text : '';
+        const closed = 'swe-swe:team-notice-closed';
+        const close = el.querySelector('button');
+        close.hidden = !notice || notice.problem;
+        close.onclick = () => {
+            sessionStorage.setItem(closed, text);
+            el.hidden = true;
+        };
+        el.classList.toggle('terminal-ui__team-notice--problem', !!notice && notice.problem);
+        el.querySelector('span').textContent = text;
+        el.hidden = !text || (!notice.problem && sessionStorage.getItem(closed) === text);
+    }
+
     // renderSessionGone replaces the terminal UI with an "ended" screen shown
     // when the server reports session_gone (no live session, no creation intent
     // -- a stale tab, ended session, or bogus/bookmarked URL). It deliberately
@@ -2602,10 +2638,8 @@ class TerminalUI extends HTMLElement {
                 <div style="width:520px;max-width:calc(100vw - 32px);background:var(--bg-secondary,#252526);border:1px solid var(--border-color,#3a3a3a);border-radius:10px;box-shadow:0 12px 40px rgba(0,0,0,0.5);padding:24px;">
                     <h1 style="font-size:18px;font-weight:600;margin:0 0 10px;">${this._sessionGoneCanRejoin ? 'You are no longer in this session' : this.teamBox ? 'This session is not available any more' : 'This session has ended'}</h1>
                     <p style="font-size:14px;line-height:1.5;color:var(--text-secondary,#b0b0b0);margin:0 0 18px;">
-                        ${this._sessionGoneCanRejoin
-                            ? 'It is still running on your teammate\'s machine.'
-                            : this.teamBox
-                            ? 'It has ended or is not shared any more.'
+                        ${this.teamBox
+                            ? escapeHtml(goneText(this.teamBox, { canRejoin: this._sessionGoneCanRejoin, reason: this._sessionGoneReason }))
                             : canResume
                             ? 'The session is no longer running. You can resume it (fork: restores the chat history and reattaches the agent) or start a new one.'
                             : 'The session is no longer running. Start a new session to continue.'}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 )
@@ -228,5 +230,44 @@ func TestPortalShareAPIAndListing(t *testing.T) {
 	}
 	if scopedPathAllowed(one, "/api/portal/share") {
 		t.Error("a shared-session guest can reach the sharing API")
+	}
+}
+
+// The page compares versions to warn about a difference.
+func TestPortalListsCarryVersions(t *testing.T) {
+	runs := func(v string) func(*portalOptions) {
+		return func(o *portalOptions) {
+			o.version = v
+			o.listOwn = func(*portal) []portalSession {
+				// What a box claims about itself in the list does not count.
+				return []portalSession{{UUID: uuid.New().String(), Name: "on " + v, Version: "claimed"}}
+			}
+			o.refreshEvery = time.Hour
+		}
+	}
+	host, _ := hostTestPortal(t, "Hub", runs("3.0.0"))
+	ann, ben := newTestPortal(t, runs("1.0.0")), newTestPortal(t, runs("2.0.0"))
+	joinTestPortal(t, ann, host.status().JoinLink, "Ann")
+	joinTestPortal(t, ben, host.status().JoinLink, "Ben")
+	versions := func(p *portal) string {
+		var out []string
+		for _, s := range p.status().Sessions {
+			out = append(out, fmt.Sprintf("%s=%s/%d", s.Box, s.Version, s.Protocol))
+		}
+		return strings.Join(out, " ")
+	}
+	for name, tc := range map[string]struct {
+		p    *portal
+		own  string
+		want string
+	}{
+		"host": {host, "3.0.0", "Ann=1.0.0/1 Ben=2.0.0/1"},
+		"Ann":  {ann, "1.0.0", "Ben=2.0.0/1 Hub=3.0.0/1"},
+		"Ben":  {ben, "2.0.0", "Ann=1.0.0/1 Hub=3.0.0/1"},
+	} {
+		eventually(t, name+" sees "+tc.want, func() bool { return versions(tc.p) == tc.want })
+		if got := tc.p.status().Version; got != tc.own {
+			t.Errorf("%s says it runs %q", name, got)
+		}
 	}
 }

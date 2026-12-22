@@ -15,8 +15,9 @@ fast `make test` gate.
 1. `make test` -- fast unit gate (ascii/sync checks + all Go unit tests)
 2. `make test-e2e` -- containerized e2e: brings up **simple** (dockerfile-only)
    and **compose** (Traefik) modes, runs Playwright against each, tears down
-3. `make test-e2e-dockerless` -- host-native (no Docker) full flow
-4. `make test-e2e-agent-view-remote` -- Agent View over a remote browser-backend
+3. `make test-e2e-portal` -- team portal across three containers
+4. `make test-e2e-dockerless` -- host-native (no Docker) full flow
+5. `make test-e2e-agent-view-remote` -- Agent View over a remote browser-backend
    (binary tier; needs a display stack)
 
 Because make prerequisites stop at the first failure, a late failure still
