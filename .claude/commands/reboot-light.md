@@ -21,6 +21,12 @@ Steps:
    the stack), then from /home/app/workspace/swe-swe re-run
    `bash .swe-swe/restart-loop2.sh` with the usual exports.
 
+0a. Run `make build` in /workspace. The restart loop deploys
+    dist/swe-swe.linux-amd64 as it is and never compiles it, so without
+    this the reboot brings back old code. First check that /workspace is on
+    main, and tell the user about uncommitted changes under cmd/, because
+    they would be deployed too. Stop and report if the build fails.
+
 0. If `.swe-swe/refresh-browser-backend.sh` exists, run it first
    (`bash .swe-swe/refresh-browser-backend.sh`). The browser backend lives
    outside the compose project, so the loop's rebuild never touches it;
