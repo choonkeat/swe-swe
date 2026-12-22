@@ -26,4 +26,5 @@ Agents without slash-command support (Goose, Aider) do not see these commands.
 - `PUBLIC_PORT` - a webpage served on this port is accessible to anyone (not protected behind auth).
 - Chrome CDP is lazy-loaded on demand: it starts the first time an MCP playwright tool is invoked. No browser process is running before that.
 - Tests/e2e that connect to `$BROWSER_CDP_PORT` directly must run after a Playwright MCP call (e.g. `browser_navigate`) to warm CDP. The suite won't trigger the lazy launch itself, so it will fail until then.
+- If the user's swe-swe is on a team portal, this session may be shared (Session Settings > Shared on ...). Teammates then type in the same terminal and chat, from their own machines.
 - Chat sessions auto-archive their conversation into `agent-chats/` (markdown + assets, updated as the chat progresses). Once the task at hand is clear, name the log via `set_chat_title` so it is not left `-untitled`. Never delete or rewrite other sessions' entries in `agent-chats/`.

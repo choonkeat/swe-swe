@@ -91,6 +91,7 @@ In a project initialized with `--runtime=host` there is no compose file: `swe-sw
 - [CLI Commands and Build Architecture](docs/cli-commands-and-binary-management.md) - full command reference, troubleshooting, build system
 - [Dockerless](docs/dockerless.md) - run host-native with no Docker, plus the [Mac + Linux VM runbook](docs/dockerless-mac-vm.md)
 - [Multi-service apps](docs/multi-service.md) - Procfile + `swe-run` + App Preview
+- [Team portal](docs/team-portal.md) - open sessions from your teammates' machines
 - [Browser Automation](docs/browser-automation.md) - Chrome CDP and MCP Playwright
 - [WebSocket Protocol](docs/websocket-protocol.md) - terminal communication protocol
 - **Tunnel mode** - reach a container from the public internet: [explained](docs/tunnel-explained.md), [laptop](docs/tunnel-laptop.md), [Fly.io](docs/tunnel-fly.md), [PaaS](docs/tunnel-paas.md)

@@ -946,6 +946,22 @@
         /* The panes toggle parts with the hidden attribute; the display rules
            above must not resurrect them. */
         .settings-env [hidden] { display: none !important; }
+        /* Team portal: Settings section and homepage list */
+        #portal-pane [hidden], #team-sessions[hidden] { display: none !important; }
+        .portal__label {
+            display: block;
+            font-size: 12px;
+            color: var(--text-secondary);
+            margin: 10px 0 4px;
+        }
+        .portal__row { display: flex; gap: 8px; }
+        .portal__row .dialog__input { flex: 1; min-width: 0; }
+        .portal__summary { font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; word-break: break-word; }
+        .portal__warning { font-size: 12px; color: #ef4444; margin: 6px 0 0; }
+        #portal-host-tools { margin-bottom: 8px; }
+        #portal-regenerate { margin-top: 8px; }
+        .team-session .session-card__actions { margin-top: 14px; }
+        .team-sessions__empty { font-size: 13px; color: var(--text-muted); margin: 0; word-break: break-word; }
         /* Public address row inside the Settings tunnel pane */
         .tunnel-url {
             display: flex;
@@ -2395,6 +2411,13 @@
                             {{end}}
                         </div>
                     </div>
+                    <!-- Shown only when a team portal is set up (syncPortalShare). -->
+                    <div class="dialog__field dialog__field--hidden" id="new-session-portal-field">
+                        <label class="dialog__label" style="display:flex; align-items:center; gap:8px; cursor:pointer; margin:0;">
+                            <input type="checkbox" id="new-session-portal-share">
+                            <span>Shared on <span id="new-session-portal-host"></span></span>
+                        </label>
+                    </div>
                     <!-- Everything optional lives behind one disclosure. Agent is
                          the only required choice, so it and Branch come first;
                          burying the cosmetics takes ~200px off the default phone
@@ -2618,6 +2641,38 @@
                     <div class="settings-env__status" aria-live="polite"></div>
                 </div>
             </div>
+            <div class="dialog__field" id="portal-pane">
+                <label class="dialog__label">Team portal</label>
+                <p class="settings-env__hint">See sessions your teammates share from their own swe-swe. One machine hosts; the others join with its link. Everyone who joins has full control of the shared sessions.</p>
+                <div id="portal-off">
+                    <label class="portal__label" for="portal-name">This machine's name, as your team sees it</label>
+                    <input type="text" class="dialog__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's laptop">
+                    <label class="portal__label" for="portal-join-link">Join a portal: paste the link you were sent</label>
+                    <div class="portal__row">
+                        <input type="text" class="dialog__input" id="portal-join-link" autocomplete="off" spellcheck="false" placeholder="https://.../swe-swe-portal/connect#...">
+                        <button type="button" class="settings-env__btn" id="portal-join">Join</button>
+                    </div>
+                    <label class="portal__label" for="portal-address">Or host one: the address your team uses to open this machine</label>
+                    <div class="portal__row">
+                        <input type="text" class="dialog__input" id="portal-address" autocomplete="off" spellcheck="false">
+                        <button type="button" class="settings-env__btn" id="portal-host">Host</button>
+                    </div>
+                    <p class="portal__warning" id="portal-address-warning" hidden></p>
+                </div>
+                <div id="portal-on" hidden>
+                    <p class="portal__summary" id="portal-summary" aria-live="polite"></p>
+                    <div id="portal-host-tools" hidden>
+                        <label class="portal__label" for="portal-link">Join link. Anyone who has it can join.</label>
+                        <div class="portal__row">
+                            <input type="text" class="dialog__input" id="portal-link" readonly>
+                            <button type="button" class="settings-env__btn" id="portal-copy">Copy link</button>
+                        </div>
+                        <button type="button" class="settings-env__btn" id="portal-regenerate">Regenerate link</button>
+                    </div>
+                    <button type="button" class="settings-env__btn" id="portal-leave">Leave portal</button>
+                </div>
+                <div class="settings-env__status" id="portal-status" aria-live="polite"></div>
+            </div>
             <div class="dialog__field">
                 <label class="dialog__label">Session environment</label>
                 <p class="settings-env__hint"><strong>Every new session inherits these.</strong> One KEY=VALUE per line, # comments and $VAR expansion. SWE_TUNNEL_* and swe-swe's own keys are refused here. Running sessions are unaffected.</p>
@@ -2777,6 +2832,18 @@
                 </div>
             </section>
 
+            <!-- Sessions other machines share on the team portal; filled and
+                 shown by portal.js only when a portal is set up. -->
+            <section class="sessions-section" id="team-sessions" hidden>
+                <div class="section-header">
+                    <div class="section-header__left">
+                        <h2 class="section-header__title">Shared by your team</h2>
+                    </div>
+                    <span class="session-card__meta-item" id="team-sessions-host"></span>
+                </div>
+                <div class="sessions-list" id="team-sessions-list"></div>
+            </section>
+
             <!-- Session Recordings Section -->
             {{if gt (len .Recordings) 0}}
             <section class="recordings-section">
@@ -2907,6 +2974,7 @@
     <script src="/new-session-dialog.js"></script>
     <script type="module" src="/homepage-preview-link.js"></script>
     <script type="module" src="/settings-gear.js"></script>
+    <script type="module" src="/portal.js"></script>
     <script type="module" src="/theme-mode.js"></script>
     <script type="module" src="/homepage-theme.js"></script>
     <script type="module" src="/update-check.js"></script>

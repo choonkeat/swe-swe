@@ -297,3 +297,14 @@ test('pickCloneSigningFingerprint never binds a key the user never trusted', () 
     assert.strictEqual(pickCloneSigningFingerprint([], keys, NOW, TTL), '');
     assert.strictEqual(pickCloneSigningFingerprint([{ fingerprint: '', savedAt: NOW }], keys, NOW, TTL), '');
 });
+
+test('a joined session is sent nothing, however trusted the repo', () => {
+    const full = base({
+        creds: { 'github.com': { token: 't', name: 'Ben' } },
+        trust: { fingerprint: 'fp', savedAt: NOW - DAY },
+        keyByFingerprint: { fp: { pem: 'PEM' } },
+        envRaw: 'A=1',
+    });
+    assert.ok(planAutoSend(full).messages.length > 0, 'the same input is sent to a session of our own');
+    assert.deepStrictEqual(planAutoSend({ ...full, joined: true }), { reason: REASON.JOINED, clearTrust: false, messages: [] });
+});

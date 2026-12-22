@@ -35,7 +35,7 @@ func agentChatUploadRedirect(r *http.Request) (string, bool) {
 	sessionsMu.RLock()
 	_, exists := sessions[uuid]
 	sessionsMu.RUnlock()
-	if !exists {
+	if !exists && !teamPortal.hasJoined(uuid) {
 		return "", false
 	}
 	target := "/proxy/" + uuid + "/agentchat" + r.URL.EscapedPath()

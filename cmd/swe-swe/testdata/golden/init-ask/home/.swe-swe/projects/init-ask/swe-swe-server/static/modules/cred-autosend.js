@@ -37,6 +37,8 @@ export const REASON = {
     EXPIRED: 'expired',
     /** Trusted, but this browser holds no secrets for this repo. */
     NOTHING: 'nothing',
+    /** A teammate's session: it uses its owner's git login, never ours. */
+    JOINED: 'joined',
 };
 
 /** Hostnames treated as a secure context even over plain http. */
@@ -105,6 +107,7 @@ export function pickPaneHost(resolvedHost, storedHosts) {
  * Decide what a freshly-opened session should be handed.
  *
  * @param {Object} input
+ * @param {boolean} [input.joined] - The session runs on a teammate's machine.
  * @param {string} input.initSha - Init-commit SHA identifying the repo, or "".
  * @param {string} input.protocol - window.location.protocol.
  * @param {string} input.hostname - window.location.hostname.
@@ -124,6 +127,7 @@ export function planAutoSend(input) {
         messages: [],
     });
 
+    if (input && input.joined) return nothing(REASON.JOINED);
     if (!input || !input.initSha) return nothing(REASON.NO_REPO);
     if (!isAutoSendSafe(input.protocol, input.hostname)) return nothing(REASON.INSECURE);
 

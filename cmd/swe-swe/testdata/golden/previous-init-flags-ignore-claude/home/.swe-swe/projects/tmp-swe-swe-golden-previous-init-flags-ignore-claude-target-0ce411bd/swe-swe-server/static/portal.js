@@ -1,0 +1,199 @@
+// Team portal on the homepage: the Settings section (host, join, leave) and
+// the "Shared by your team" list. With no portal set up this asks the server
+// once and does nothing more. The New Session checkbox lives in
+// new-session-dialog.js, the one in a session's settings in terminal-ui.js.
+
+import { addressWarning, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+
+const POLL_MS = 3000;
+const $ = (id) => document.getElementById(id);
+
+let status = null;
+let timer = null;
+
+function show(el, on) {
+    if (el) el.hidden = !on;
+}
+
+function el(tag, className, text) {
+    const e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text) e.textContent = text;
+    return e;
+}
+
+function renderSettings() {
+    const pane = $('portal-pane');
+    if (!pane) return;
+    const role = status.role;
+    show($('portal-off'), role === 'off');
+    show($('portal-on'), role !== 'off');
+    show($('portal-host-tools'), role === 'host');
+    $('portal-summary').textContent = portalSummary(status);
+    if (role === 'host' && $('portal-link').value !== status.join_link) $('portal-link').value = status.join_link;
+    $('portal-leave').textContent = role === 'host' ? 'Stop hosting' : 'Leave portal';
+}
+
+function renderTeam() {
+    const section = $('team-sessions');
+    if (!section) return;
+    show(section, status.role !== 'off');
+    if (status.role === 'off') return;
+    $('team-sessions-host').textContent = status.hostname;
+    const list = $('team-sessions-list');
+    list.textContent = '';
+    const sessions = status.sessions || [];
+    if (!sessions.length) {
+        list.appendChild(el('p', 'team-sessions__empty', emptyListText(status)));
+        return;
+    }
+    if (status.role === 'member' && status.status !== 'connected') {
+        list.appendChild(el('p', 'team-sessions__empty', portalSummary(status)));
+    }
+    for (const s of sessions) {
+        const card = el('div', 'session-card team-session');
+        card.dataset.teamSessionUuid = s.uuid;
+        const top = el('div', 'session-card__top');
+        const info = el('div', 'session-card__info');
+        const title = s.name || 'session-' + s.uuid.slice(0, 5);
+        info.appendChild(el('span', 'session-card__repo-text', title));
+        top.appendChild(info);
+        if (s.assistant) top.appendChild(el('span', 'agent-badge agent-badge--' + s.assistant.replace(/[^\w-]/g, ''), s.assistant));
+        card.appendChild(top);
+        const meta = el('div', 'session-card__meta');
+        meta.appendChild(el('span', 'session-card__meta-item', 'On ' + s.box));
+        if (s.repo && s.repo !== title) meta.appendChild(el('span', 'session-card__meta-item', s.repo));
+        if (teamSessionState(s)) meta.appendChild(el('span', 'session-card__meta-item', teamSessionState(s)));
+        card.appendChild(meta);
+        const actions = el('div', 'session-card__actions');
+        const open = el('a', 'btn-join', s.joined ? 'Back to session' : 'Open');
+        open.href = teamSessionUrl(s);
+        actions.appendChild(open);
+        if (s.joined) {
+            const leave = el('button', 'settings-env__btn', 'Leave');
+            leave.type = 'button';
+            leave.title = 'Close it on this machine only. It keeps running on ' + s.box + '.';
+            leave.addEventListener('click', () => leaveSession(leave, s));
+            actions.appendChild(leave);
+        }
+        card.appendChild(actions);
+        list.appendChild(card);
+    }
+}
+
+function leaveSession(button, s) {
+    button.disabled = true;
+    fetch('/api/session/' + encodeURIComponent(s.uuid) + '/leave', { method: 'POST' })
+        // 404 = already gone, which the refresh shows.
+        .then((r) => { if (!r.ok && r.status !== 404) throw new Error('the server answered ' + r.status); })
+        .then(refresh)
+        .catch((err) => { button.disabled = false; alert('Could not leave: ' + err.message); });
+}
+
+let lastDrawn = '';
+function apply(st) {
+    status = st;
+    const drawn = JSON.stringify(st);
+    if (drawn !== lastDrawn) {
+        lastDrawn = drawn;
+        renderSettings();
+        renderTeam();
+    }
+    if (st.role === 'off') {
+        clearInterval(timer);
+        timer = null;
+    } else if (!timer) {
+        timer = setInterval(() => { if (!document.hidden) refresh(); }, POLL_MS);
+    }
+}
+
+// A slow answer from before a change must not undo what the change drew.
+let generation = 0;
+function refresh() {
+    const mine = generation;
+    return fetch('/api/portal', { headers: { Accept: 'application/json' }, cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((st) => { if (st && st.role && mine === generation) apply(st); })
+        .catch(() => {});
+}
+
+function say(text, isError) {
+    const out = $('portal-status');
+    out.textContent = text || '';
+    out.classList.toggle('settings-env__status--error', !!isError);
+}
+
+function act(button, action, body, done) {
+    button.disabled = true;
+    say('');
+    generation++;
+    return fetch('/api/portal/' + action, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body || {}),
+    })
+        .then((r) => r.json().catch(() => ({})).then((data) => {
+            if (!r.ok) throw new Error(data.error || 'the server answered ' + r.status);
+            generation++;
+            apply(data);
+            say(done);
+        }))
+        .catch((err) => say('Not done: ' + err.message + '.', true))
+        .then(() => { button.disabled = false; });
+}
+
+function wireSettings() {
+    if (!$('portal-pane')) return;
+    const address = $('portal-address');
+    address.value = window.location.origin;
+    const warn = () => {
+        const text = addressWarning(address.value);
+        $('portal-address-warning').textContent = text;
+        show($('portal-address-warning'), !!text);
+    };
+    address.addEventListener('input', warn);
+    warn();
+
+    $('portal-host').addEventListener('click', (e) => {
+        act(e.currentTarget, 'host', { address: address.value, name: $('portal-name').value }, 'Hosting. Send the link to your team.');
+    });
+    $('portal-join').addEventListener('click', (e) => {
+        const link = $('portal-join-link');
+        act(e.currentTarget, 'join', { link: link.value, name: $('portal-name').value }, '').then(() => {
+            if (status && status.role === 'member') link.value = ''; // it contains the key
+        });
+    });
+    $('portal-leave').addEventListener('click', (e) => {
+        const hosting = status.role === 'host';
+        const question = hosting
+            ? 'Stop hosting? Everyone is disconnected. The link stays the same if you host again.'
+            : 'Leave the portal? Your team stops seeing sessions from this machine.';
+        if (confirm(question)) act(e.currentTarget, 'leave', null, '');
+    });
+    $('portal-regenerate').addEventListener('click', (e) => {
+        if (confirm('Make a new link? The old one stops working now, and everyone has to join again.')) {
+            act(e.currentTarget, 'regenerate', null, 'New link ready. Send it to your team.');
+        }
+    });
+    $('portal-copy').addEventListener('click', (e) => {
+        const button = e.currentTarget;
+        const link = $('portal-link');
+        link.select();
+        const flash = (word) => {
+            button.textContent = word;
+            setTimeout(() => { button.textContent = 'Copy link'; }, 1500);
+        };
+        // The clipboard API is missing on plain http; the selection is not.
+        if (window.isSecureContext && navigator.clipboard) {
+            navigator.clipboard.writeText(link.value).then(() => flash('Copied'), () => flash('Press Ctrl+C'));
+        } else {
+            let ok = false;
+            try { ok = document.execCommand('copy'); } catch (err) { ok = false; }
+            flash(ok ? 'Copied' : 'Press Ctrl+C');
+        }
+    });
+}
+
+wireSettings();
+refresh();
+document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) refresh(); });

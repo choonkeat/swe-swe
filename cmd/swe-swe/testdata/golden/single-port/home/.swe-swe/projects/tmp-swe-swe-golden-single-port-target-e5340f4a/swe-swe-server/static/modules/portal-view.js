@@ -1,0 +1,107 @@
+/**
+ * Wording and small rules for the team portal's screens. Side-effect free;
+ * shared by portal.js and its unit tests.
+ * @module portal-view
+ */
+
+/** Whether an address only works on this machine. */
+export function isLocalAddress(address) {
+    const text = String(address || '').trim();
+    let host;
+    try {
+        host = new URL(text.includes('://') ? text : 'https://' + text).hostname;
+    } catch (e) {
+        return false;
+    }
+    host = host.replace(/^\[|\]$/g, '').toLowerCase();
+    return host === 'localhost' || host.endsWith('.localhost') || host === '::1' ||
+        host === '0.0.0.0' || /^127\./.test(host);
+}
+
+/** Warning under the host address field, '' when it looks fine. */
+export function addressWarning(address) {
+    if (isLocalAddress(address)) {
+        return 'Other machines cannot reach this address. Change it to one they can open, such as this machine\'s name or network address.';
+    }
+    return '';
+}
+
+/** One line on how the portal is doing, for Settings. */
+export function portalSummary(st) {
+    if (!st || st.role === 'off') return '';
+    // A newer protocol may break the lists themselves, so it is said here. A
+    // difference in version alone is only said on a teammate's session.
+    const odd = (st.boxes || []).filter((b) => b.protocol !== undefined && st.protocol !== undefined && b.protocol !== st.protocol);
+    return [connectionText(st), ...odd.map((b) => versionWarning(st, b, b.name))].join(' ');
+}
+
+function connectionText(st) {
+    const boxes = st.boxes || [];
+    if (st.role === 'host') {
+        if (!boxes.length) return 'Hosting at ' + st.hostname + '. Nobody has joined yet.';
+        return 'Hosting at ' + st.hostname + '. Connected: ' + boxes.map((b) => b.name).join(', ') + '.';
+    }
+    switch (st.status) {
+        case 'connected':
+            return 'Connected to ' + st.hostname + '.';
+        case 'wrong_key':
+            return 'Not connected to ' + st.hostname + ': ' + st.error + '.';
+        case 'reconnecting':
+            return 'Trying to reach ' + st.hostname + '...' + (st.error ? ' (' + st.error + ')' : '');
+        default:
+            return 'Connecting to ' + st.hostname + '...';
+    }
+}
+
+/** The page of a teammate's session. */
+export function teamSessionUrl(s) {
+    const q = new URLSearchParams({ assistant: s.assistant || '' });
+    if (s.mode) q.set('session', s.mode);
+    return '/session/' + encodeURIComponent(s.uuid) + '?' + q;
+}
+
+/** What a team card says about its session, beyond name and machine. */
+export function teamSessionState(s) {
+    if (s.offline) return 'Not connected right now';
+    if (typeof s.busy === 'boolean') return s.busy ? 'Agent is working' : 'Waiting for a reply';
+    return '';
+}
+
+/** Text for the team list when it has no cards. */
+export function emptyListText(st) {
+    if (st.role === 'member' && st.status !== 'connected') return portalSummary(st);
+    return 'Nobody on ' + st.hostname + ' is sharing a session right now.';
+}
+
+/** Warning when another box runs a different swe-swe, '' when it does not. */
+export function versionWarning(mine, theirs, name) {
+    if (!theirs || !theirs.version || !mine.version) return '';
+    if (theirs.version === mine.version && theirs.protocol === mine.protocol) return '';
+    return name + ' runs swe-swe ' + theirs.version + ', this machine runs ' + mine.version +
+        '. If something does not work, update the older one.';
+}
+
+/**
+ * What to say above a teammate's session, null for nothing.
+ * problem: true while it cannot work, false for a warning that can be closed.
+ */
+export function teamSessionNotice(st, uuid, box) {
+    if (!st || !st.role) return null;
+    if (st.role === 'off') return { problem: true, text: 'This machine is not in a team portal any more.' };
+    if (st.role === 'member' && st.status !== 'connected') return { problem: true, text: portalSummary(st) };
+    const s = (st.sessions || []).find((x) => x.uuid === uuid);
+    if (!s) return null;
+    if (s.offline) {
+        return { problem: true, text: box + ' is not connected to ' + st.hostname + ' right now. This session comes back when it does.' };
+    }
+    const text = versionWarning(st, s, box);
+    return text ? { problem: false, text } : null;
+}
+
+/** Why a teammate's session is not here any more. */
+export function goneText(box, { canRejoin, reason } = {}) {
+    if (canRejoin) return 'It is still running on ' + box + '.';
+    if (reason === 'ended') return 'It has ended on ' + box + '.';
+    if (reason === 'unshared') return 'It is still running on ' + box + ', but it is not shared any more.';
+    return 'It has ended or is not shared any more.';
+}

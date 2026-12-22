@@ -621,6 +621,9 @@ type Session struct {
 	// only in memory, so it dies when the session ends -- that is the whole
 	// revocation model. Guarded by mu.
 	SharePassword string
+	// SharedOn is the team portal this session is shared on, "" = not shared.
+	// Guarded by mu. See portal_share.go.
+	SharedOn string
 	// Agent Chat sidecar (nil for terminal-only sessions)
 	AgentChatCmd    *exec.Cmd
 	agentChatCancel context.CancelFunc // cancels sessionCtx (stops sidecar watcher)
@@ -649,6 +652,9 @@ type Session struct {
 	AgentChatProxyServer *http.Server      // Per-port listener for agent chat proxy (port-based mode)
 	VNCProxyServer       *http.Server      // Per-port listener for vnc proxy (auth-checked websockify reverse proxy)
 	FilesProxyServer     *http.Server      // Per-port listener for files proxy (auth-checked md-serve reverse proxy)
+	// paneHandlers serve each pane at the root of its own address, by name.
+	// See buildPaneHandlers. Guarded by mu.
+	paneHandlers map[string]http.Handler
 	// closed is set true by Close() (under mu). trackProxyServer consults it so a
 	// per-port listener started while/after the session is torn down is shut down
 	// immediately instead of being stored to outlive the session and squat its
@@ -2907,6 +2913,11 @@ func main() {
 			return
 		}
 
+		// A teammate's session opened here through the team portal.
+		if teamPortal.routeJoined(w, r) {
+			return
+		}
+
 		// Session proxy: /proxy/{uuid}/{preview|agentchat}/...
 		if strings.HasPrefix(r.URL.Path, "/proxy/") {
 			handleProxyRoute(w, r)
@@ -2923,6 +2934,11 @@ func main() {
 		if strings.HasPrefix(r.URL.Path, "/ws/") {
 			sessionUUID := strings.TrimPrefix(r.URL.Path, "/ws/")
 			handleWebSocket(w, r, sessionUUID)
+			return
+		}
+
+		// Team portal: the link other boxes dial, and its settings API.
+		if teamPortal.route(w, r) {
 			return
 		}
 
@@ -3213,75 +3229,13 @@ func main() {
 				return
 			}
 
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			// The Terminal pane shows a session page inside a frame.
-			stampSameOriginFraming(w.Header())
-			uuidShort := sessionUUID
-			if len(sessionUUID) >= 5 {
-				uuidShort = sessionUUID[:5]
-			}
-			var localUserName, localUserEmail, sessionWorkDir string
+			// Session not yet created (e.g. "+ New" from a recording link):
+			// the pwd query param carries the workdir if non-default.
+			sessionWorkDir := r.URL.Query().Get("pwd")
 			if exists {
-				localUserName, localUserEmail = readLocalGitUser(existingSession.WorkDir)
 				sessionWorkDir = existingSession.WorkDir
-			} else {
-				// Session not yet created (e.g. "+ New" from a recording link).
-				// The pwd query param carries the workdir if non-default.
-				sessionWorkDir = r.URL.Query().Get("pwd")
 			}
-			// Empty WorkDir means server cwd (see Session.WorkDir comment).
-			// Resolve so it matches the dialog's canonical whereKey (data.path).
-			if sessionWorkDir == "" {
-				if cwd, err := os.Getwd(); err == nil {
-					sessionWorkDir = cwd
-				}
-			}
-			// Init-commit SHA gives the browser a repo-identity it can bind
-			// stored signing keys to (auto-restore only fires when the
-			// browser's (origin, init_sha) trust entry matches the current
-			// session). Empty for non-git workdirs or empty repos.
-			initSHA := repoInitSHA(sessionWorkDir)
-			// Local-repo signing overrides: any key set in <workdir>/.git/config
-			// will silently win over the per-session GIT_CONFIG_GLOBAL we
-			// write. Surfaced in the SSH Signing tab so users can fix the
-			// trap (typically a host-leftover `gpg.format = openpgp`) before
-			// they hit "gpg failed to sign" on commit.
-			localGPGOverrides := readLocalSigningOverrides(sessionWorkDir)
-			// Host of the workdir's origin remote, used to autofill the
-			// Git HTTPS Host field so a non-github forge's stored creds
-			// apply without the user switching Host first.
-			localRemoteHost := readLocalRemoteHost(sessionWorkDir)
-			data := struct {
-				UUID              string
-				UUIDShort         string
-				Assistant         string
-				AssistantName     string
-				Version           string
-				LocalUserName     string
-				LocalUserEmail    string
-				WhereKey          string
-				InitSHA           string
-				LocalGPGOverrides string
-				LocalRemoteHost   string
-				SessionMode       string
-			}{
-				UUID:              sessionUUID,
-				UUIDShort:         uuidShort,
-				Assistant:         assistant,
-				AssistantName:     assistantName,
-				Version:           Version + "-" + GitCommit,
-				LocalUserName:     localUserName,
-				LocalUserEmail:    localUserEmail,
-				WhereKey:          sessionWorkDir,
-				InitSHA:           initSHA,
-				LocalGPGOverrides: localGPGOverrides,
-				LocalRemoteHost:   localRemoteHost,
-				SessionMode:       sessionMode,
-			}
-			if err := indexTemplate.Execute(w, data); err != nil {
-				log.Printf("Template error: %v", err)
-				http.Error(w, "Internal Server Error", http.StatusInternalServerError)
-			}
+			renderSessionPage(w, newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists))
 			return
 		}
 
@@ -3319,6 +3273,9 @@ func main() {
 	defer serverCancel()
 	shutdownSig := make(chan os.Signal, 1)
 	signal.Notify(shutdownSig, syscall.SIGINT, syscall.SIGTERM)
+
+	// Team portal: a joined box starts dialing its host. Off = does nothing.
+	teamPortal = openPortal(portalStatePath(), defaultPortalOptions())
 
 	// Landing/health server on $PORT, if separate from the swe-swe listener.
 	startLandingServer(serverCtx, landingAddr, listenAddr)
@@ -5476,6 +5433,9 @@ func findAvailablePortQuintuple() (int, int, int, int, int, error) {
 			usedPorts[sess.PreviewPort] = true
 		}
 	}
+	for port := range joinedSlots { // teammates' sessions open here
+		usedPorts[port] = true
+	}
 
 	for port := previewPortStart; port <= previewPortEnd; port++ {
 		if usedPorts[port] {
@@ -5539,6 +5499,9 @@ type SessionParams struct {
 	EnvOnce bool
 	// HomepageAssistant: see Session.HomepageAssistant.
 	HomepageAssistant bool
+	// ShareAnswer is the dialog's "Shared on {hostname}" checkbox: "1", "0", or
+	// "" when nobody was asked. See portal.shareNewSession.
+	ShareAnswer string
 }
 
 // stagedSession is a creation intent parked in pendingSessions until the first
@@ -5987,8 +5950,14 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		checkoutBranch = ""
 	}
 
+	sharedOn := ""
+	if p.ParentUUID == "" {
+		sharedOn = teamPortal.shareNewSession(p.ShareAnswer, workDir)
+	}
+
 	now := time.Now()
 	sess := &Session{
+		SharedOn:        sharedOn,
 		UUID:            p.UUID,
 		Name:            name,
 		BranchName:      p.Branch,
@@ -6215,11 +6184,57 @@ type perSessionProxyDeps struct {
 	Hub *agentproxy.DebugHub
 }
 
-// startPerSessionProxyListeners binds this session's four cross-origin proxy
-// ports (preview, agent chat, VNC, files) and records each server on the
-// session so Close() can shut it down. Called only when singlePortMode is off.
+// buildPaneHandlers makes the handlers behind the per-port listeners, by pane:
+// each serves its app at the root of an address of its own, without URL
+// rewriting. They carry no login check; whoever serves them adds it. Besides
+// the listeners, the team portal serves them to teammates' boxes, also in
+// single-port mode (portal_owner.go).
+func buildPaneHandlers(d perSessionProxyDeps) map[string]http.Handler {
+	sess := d.Session
+	// Same upstream the path-based agent-chat route targets; the port form
+	// just skips the StripPrefix.
+	acTarget, _ := url.Parse(fmt.Sprintf("http://localhost:%d", d.AgentChatPort))
+	// Port-based proxy uses empty BasePath (no URL rewriting) and shares
+	// the same DebugHub so MCP tools and debug WebSockets work in both modes.
+	// Preview host-demux: the port-based listener is what browsers hit at
+	// <reach>:proxyPort, so it carries the vhost ResolveTarget +
+	// CookieDomainRewrite hooks (see preview_vhost.go / ADR-0045). The
+	// path-based previewProxy stays same-origin and unhooked.
+	portPreviewProxy, _ := agentproxy.New(agentproxy.Config{
+		Target:      d.PreviewTarget,
+		ToolPrefix:  "preview",
+		ThemeCookie: "swe-swe-theme",
+		Hub:         d.Hub,
+		ResolveTarget: func(inboundHost string) (*url.URL, string, bool) {
+			return previewResolveTarget(inboundHost, sess)
+		},
+		CookieDomainRewrite: previewCookieDomainRewrite,
+	})
+	// Plain reverse-proxy to the per-session md-serve on localhost:FilesPort
+	// (9000-9019); md-serve renders full pages, so no DebugHub/inject.js
+	// machinery is needed.
+	filesTarget, _ := url.Parse(fmt.Sprintf("http://localhost:%d", sess.FilesPort))
+	return map[string]http.Handler{
+		"preview":   previewVhostPinHandler(sess, portPreviewProxy),
+		"agentchat": agentChatProxyHandler(acTarget),
+		"vnc":       remoteBrowserVNCKeepalive(sess, d.VNCProxy),
+		"files":     httputil.NewSingleHostReverseProxy(filesTarget),
+	}
+}
+
+// startPerSessionProxyListeners builds this session's pane handlers and binds
+// its four cross-origin proxy ports (preview, agent chat, VNC, files) to them,
+// recording each server on the session so Close() can shut it down. In
+// single-port mode it binds nothing.
 func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	sess := d.Session
+	if d.VNCProxy == nil {
+		d.VNCProxy = newVNCReverseProxy(sess, d.VNCPort)
+	}
+	panes := buildPaneHandlers(d)
+	sess.mu.Lock()
+	sess.paneHandlers = panes
+	sess.mu.Unlock()
 	// Single-port mode: the operator has stated these ports cannot be reached
 	// from anywhere, so binding them would leave 80 listeners per box that
 	// nothing can ever reach. Every pane rides the same-origin path routes on
@@ -6229,33 +6244,6 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 		log.Printf("Single-port mode: session %s serves every pane from the main listener; no per-port proxy listeners bound", sess.UUID)
 		return
 	}
-	previewPort, acPort, vncPort := d.PreviewPort, d.AgentChatPort, d.VNCPort
-	previewTarget := d.PreviewTarget
-	sharedHub := d.Hub
-	vncReverseProxy := d.VNCProxy
-	if vncReverseProxy == nil {
-		vncReverseProxy = newVNCReverseProxy(sess, vncPort)
-	}
-	// Same upstream the path-based agent-chat route targets; the port form
-	// just skips the StripPrefix.
-	acTarget, _ := url.Parse(fmt.Sprintf("http://localhost:%d", acPort))
-	// Start per-port listeners for port-based proxy mode.
-	// Port-based proxy uses empty BasePath (no URL rewriting) and shares
-	// the same DebugHub so MCP tools and debug WebSockets work in both modes.
-	// Preview host-demux: the port-based listener is what browsers hit at
-	// <reach>:proxyPort, so it carries the vhost ResolveTarget +
-	// CookieDomainRewrite hooks (see preview_vhost.go / ADR-0045). The
-	// path-based previewProxy above stays same-origin and unhooked.
-	portPreviewProxy, _ := agentproxy.New(agentproxy.Config{
-		Target:      previewTarget,
-		ToolPrefix:  "preview",
-		ThemeCookie: "swe-swe-theme",
-		Hub:         sharedHub,
-		ResolveTarget: func(inboundHost string) (*url.URL, string, bool) {
-			return previewResolveTarget(inboundHost, sess)
-		},
-		CookieDomainRewrite: previewCookieDomainRewrite,
-	})
 	// Tunnel mode safety: tunneld dials the per-port listeners directly
 	// without Traefik's ForwardAuth in front. Wrap each per-port handler
 	// in requireAuthCookie so the apex login cookie is validated before
@@ -6263,18 +6251,18 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	// empty (legacy compose mode where Traefik handles auth externally).
 	authPassword := os.Getenv("SWE_SWE_PASSWORD")
 
-	previewPP := previewProxyPort(previewPort)
+	previewPP := previewProxyPort(d.PreviewPort)
 	previewHandler := corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
 		return scopeOwnsProxyPort(scope, previewPP, func(s *Session) int { return previewProxyPort(s.PreviewPort) })
-	}, previewVhostPinHandler(sess, portPreviewProxy)))
+	}, panes["preview"]))
 	sess.trackProxyServer(
 		startProxyListener("preview", sess.UUID, fmt.Sprintf(":%d", previewPP), previewHandler),
 		func(s *Session, srv *http.Server) { s.PreviewProxyServer = srv })
 
-	acPP := agentChatProxyPort(acPort)
+	acPP := agentChatProxyPort(d.AgentChatPort)
 	acHandler := corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
 		return scopeOwnsProxyPort(scope, acPP, func(s *Session) int { return agentChatProxyPort(s.AgentChatPort) })
-	}, agentChatProxyHandler(acTarget)))
+	}, panes["agentchat"]))
 	sess.trackProxyServer(
 		startProxyListener("agent chat", sess.UUID, fmt.Sprintf(":%d", acPP), acHandler),
 		func(s *Session, srv *http.Server) { s.AgentChatProxyServer = srv })
@@ -6283,28 +6271,18 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	// HTTP + WebSocket upgrade to localhost:vncPort (websockify on
 	// 7000-7019). httputil.ReverseProxy supports WS upgrade since Go
 	// 1.12, so /websockify, /vnc_lite.html, and the noVNC static assets
-	// all flow through the same handler. The proxy instance is the one
-	// built above and shared with the same-origin path route. Auth-wrapped
-	// exactly like preview/agent-chat above; in legacy/Traefik mode that
-	// wrap is a no-op since SWE_SWE_PASSWORD is empty.
-	vncPP := vncProxyPort(vncPort)
-	vncHandler := newVNCPortHandler(sess, vncPP, vncReverseProxy, authPassword)
+	// all flow through the same handler. The proxy instance is shared with
+	// the same-origin path route.
+	vncPP := vncProxyPort(d.VNCPort)
 	sess.trackProxyServer(
-		startProxyListener("vnc", sess.UUID, fmt.Sprintf(":%d", vncPP), vncHandler),
+		startProxyListener("vnc", sess.UUID, fmt.Sprintf(":%d", vncPP), newVNCPortHandler(sess, vncPP, d.VNCProxy, authPassword)),
 		func(s *Session, srv *http.Server) { s.VNCProxyServer = srv })
 
-	// Files proxy at filesProxyPort (default 29000-29019). Plain
-	// reverse-proxy to the per-session md-serve on localhost:FilesPort
-	// (9000-9019); md-serve renders full pages, so no DebugHub/inject.js
-	// machinery is needed. Auth-wrapped exactly like preview/agent-chat
-	// above; in legacy/Traefik mode that wrap is a no-op since
-	// SWE_SWE_PASSWORD is empty.
-	filesTarget, _ := url.Parse(fmt.Sprintf("http://localhost:%d", sess.FilesPort))
-	filesReverseProxy := httputil.NewSingleHostReverseProxy(filesTarget)
+	// Files proxy at filesProxyPort (default 29000-29019).
 	filesPP := filesProxyPort(sess.FilesPort)
 	filesHandler := corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
 		return scopeOwnsProxyPort(scope, filesPP, func(s *Session) int { return filesProxyPort(s.FilesPort) })
-	}, filesReverseProxy))
+	}, panes["files"]))
 	sess.trackProxyServer(
 		startProxyListener("files", sess.UUID, fmt.Sprintf(":%d", filesPP), filesHandler),
 		func(s *Session, srv *http.Server) { s.FilesProxyServer = srv })
@@ -6403,6 +6381,15 @@ func openControlParent(path string, sess *Session) (*Session, bool) {
 }
 
 func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
+	// Everything under /proxy/{uuid}/ is shown in a pane iframe on this same
+	// origin, so every response says so -- see sameOriginFrameWriter for why
+	// that happens as the headers go out rather than here.
+	serveProxyRoute(&sameOriginFrameWriter{ResponseWriter: w}, r)
+}
+
+// serveProxyRoute is handleProxyRoute without the framing headers, which only
+// the box the browser talks to can decide on.
+func serveProxyRoute(w http.ResponseWriter, r *http.Request) {
 	// Extract session UUID from /proxy/{uuid}/{preview|agentchat}/...
 	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/proxy/"), "/", 2)
 	if len(parts) < 2 {
@@ -6430,10 +6417,7 @@ func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	// Everything under /proxy/{uuid}/ is shown in a pane iframe on this same
-	// origin, so every response says so -- see sameOriginFrameWriter for why
-	// that happens as the headers go out rather than here.
-	sess.SessionMux.ServeHTTP(&sameOriginFrameWriter{ResponseWriter: w}, r)
+	sess.SessionMux.ServeHTTP(w, r)
 }
 
 func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string) {
@@ -9045,6 +9029,8 @@ func handleNewSessionAPI(w http.ResponseWriter, r *http.Request) {
 		// arrive after spawn -- too late). Memory-only, never persisted.
 		EnvRaw:  r.FormValue("env"),
 		EnvOnce: r.FormValue("env_once") == "1",
+
+		ShareAnswer: r.FormValue("portal_share"),
 	}, "new", "")
 
 	// Echo the dialog's params onto the redirect so the WS handler resolves the
