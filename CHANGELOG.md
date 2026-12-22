@@ -1,10 +1,16 @@
 # CHANGELOG
 
-## Unreleased
+## v2.46.0 - Edit in Place
 
 ### Features
 
 - **Edit files in the Files tab**: markdown opens in a formatted editor, and other text files open as plain text.
+
+### Fixes
+
+- **Without Docker, the built-in `/swe-swe:` commands are available again** and show up in the `/` menu alongside your own commands.
+- **Cloning a repo with saved login details now brings back your trusted signing key too**, not just the login token.
+- **`/swe-swe:commit-session-chat-log` and `/swe-swe:discard-session-chat-log` work when chat logs are kept in their own separate repo.**
 
 ## v2.45.1 - Front Door
 
