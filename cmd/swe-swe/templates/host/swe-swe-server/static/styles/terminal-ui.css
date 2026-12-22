@@ -2595,8 +2595,19 @@ terminal-ui.embedded-in-iframe .mobile-only {
     line-height: 1;
     border-radius: 3px;
     opacity: 0.45;
-    cursor: alias;
+    cursor: pointer;
     transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+
+.terminal-ui__slot-tab-popout svg {
+    width: 14px;
+    height: 14px;
+}
+
+.terminal-ui__mobile-nav-popout svg {
+    display: block;
+    width: 14px;
+    height: 14px;
 }
 
 .terminal-ui__slot-tab:hover .terminal-ui__slot-tab-popout,
