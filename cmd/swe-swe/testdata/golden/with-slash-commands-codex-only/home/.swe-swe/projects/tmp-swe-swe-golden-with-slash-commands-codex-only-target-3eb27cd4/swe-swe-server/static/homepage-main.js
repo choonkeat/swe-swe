@@ -261,8 +261,11 @@ function pollLiveSessions() {
 }
 
 (function() {
-    if (!document.querySelector('.session-card[data-session-uuid]')) { return; }
-    liveSessionsPollTimer = setInterval(pollLiveSessions, 3000);
+    // Checked on every tick, not once: homepage-assistant.js adds cards to a
+    // page that loaded without any.
+    liveSessionsPollTimer = setInterval(function() {
+        if (document.querySelector('.session-card[data-session-uuid]')) { pollLiveSessions(); }
+    }, 3000);
     // Catch up immediately on return to the tab rather than waiting a tick.
     document.addEventListener('visibilitychange', function() {
         if (!document.hidden) { pollLiveSessions(); }

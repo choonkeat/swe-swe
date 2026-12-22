@@ -161,7 +161,8 @@ func scopedPathAllowed(scope, path string) bool {
 		path == "/api/server/shutdown",
 		path == "/api/server/reboot",
 		path == "/api/server/tunnel",
-		path == "/api/server/env":
+		path == "/api/server/env",
+		strings.HasPrefix(path, "/api/homepage/"):
 		return false
 	}
 	// Starting a side session is spawning one, even from the guest's own

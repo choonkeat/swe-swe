@@ -1,0 +1,164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lo-fi - Homepage chat box, backed by the assistant session</title>
+<!-- Source: /swe-swe:mockup-lo-fi -- lo-fi wireframe. Deliberately rough; do not polish. -->
+<style>
+  :root{
+    --ink:#141414;        /* text */
+    --paper:#f7f6f2;      /* off-white */
+    --grey:#8b8b86;       /* label grey */
+    --line:#9a9a94;       /* box lines */
+    --grey-lite:#e2e1db;  /* placeholder fill */
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    padding:28px 24px 80px;
+    line-height:1.35;
+  }
+  .sheet{max-width:1000px;margin:0 auto;}
+  .sheet > h1{font-size:21px;margin:0 0 4px;}
+  .sheet > .caption{font-size:13px;color:#555;margin:0 0 22px;}
+
+  /* --- plain box: the wireframe building block --- */
+  .box{
+    border:1px solid var(--line);
+    border-radius:3px;
+    background:#fff;
+    padding:14px 16px;
+  }
+  .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--grey);}
+  .title{font-weight:600;font-size:14px;margin:2px 0 10px;}
+
+  /* --- scribble = "text we are NOT specifying yet" --- */
+  .scribble{height:9px;background:var(--grey-lite);border:1px dashed #cfcec8;border-radius:2px;margin:7px 0;}
+  .scribble.short{width:45%;}
+  .scribble.mid{width:70%;}
+  .scribble.long{width:92%;}
+
+  /* --- button: a thin box with a verb, no colour --- */
+  .btn{
+    display:inline-block;border:1px solid var(--line);border-radius:3px;
+    padding:9px 18px;font-weight:600;font-size:14px;background:#fff;text-align:center;
+  }
+  .btn.filled{background:var(--ink);color:var(--paper);border-color:var(--ink);}  /* the single primary action */
+
+  /* --- input: an underline / dashed block with a hint, never a real field --- */
+  .input{border:0;border-bottom:1px solid var(--line);min-width:160px;
+         padding:2px 2px 6px;color:var(--grey);font-size:13px;}
+
+  /* --- margin note (plain, greyscale) --- */
+  .note{font-size:12px;color:#555;}
+
+  /* --- flow primitives (for workflow / journey sketches) --- */
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .node{min-width:118px;max-width:118px;}
+  .arrow{font-size:16px;color:var(--grey);flex:0 0 auto;}
+  .diamond{
+    min-width:96px;max-width:96px;height:96px;
+    display:flex;align-items:center;justify-content:center;text-align:center;
+    font-weight:600;font-size:12px;background:#fff;
+    border:1px solid var(--line);transform:rotate(45deg);border-radius:3px;
+  }
+  .diamond > span{transform:rotate(-45deg);display:block;}
+  .branches{display:flex;flex-wrap:wrap;gap:14px;margin-top:14px;font-size:12px;color:#333;}
+
+  /* --- this sketch only --- */
+  .state{margin:0 0 34px;}
+  .state > h2{font-size:15px;margin:0 0 8px;}
+  .state > .note{margin:8px 0 0;}
+  .page{padding:0;}
+  .bar,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;}
+  .bar{padding:10px 16px;border-bottom:1px solid var(--line);}
+  .inner{padding:14px 16px;}
+  .chat{border:1px solid var(--line);border-radius:3px;margin-bottom:18px;}
+  .msgs{padding:10px 14px;}
+  .bubble{border:1px solid var(--line);border-radius:3px;padding:6px 12px;width:60%;margin:8px 0;font-size:13px;}
+  .bubble.me{margin-left:auto;width:45%;background:var(--grey-lite);}
+  .composer{display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-top:1px solid var(--line);padding:10px 14px;}
+  .composer .input{flex:1;}
+  .btn.sm{padding:5px 10px;font-size:12px;}
+  .row{border:1px solid var(--line);border-radius:3px;padding:8px 12px;margin-top:8px;}
+  .row .scribble{width:38%;}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Homepage chat box, backed by the assistant session</h1>
+  <p class="caption">Lo-fi wireframe -- rough on purpose. Structure &amp; flow only.</p>
+
+  <div class="state">
+    <h2>A. No assistant yet</h2>
+    <div class="box page">
+      <div class="bar"><span class="title" style="margin:0">swe-swe</span><span class="note">Settings</span></div>
+      <div class="inner">
+      <div class="chat"><div class="bar"><span class="label">Assistant</span><span></span></div><div class="composer"><span class="btn sm">Attach</span><span class="btn sm">Mic</span><span class="input">What do you want to work on?</span><span class="btn sm filled">Send</span></div></div>
+      <div class="bar" style="padding:0;border:0"><span class="title" style="margin:0">Active Sessions</span><span class="btn sm">New Session</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="title" style="margin:16px 0 0">Session Recordings</div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Resume</span></div>
+      </div>
+    </div>
+    <p class="note">The real agent-chat text box, in a starter mode like Ask aside. An agent-chat with no agent runs behind it, so attach, paste, drop and mic work. Mic words wait in the box until Send. No session starts before Send.</p>
+  </div>
+  <div class="state">
+    <h2>B. Starting (after the first Send)</h2>
+    <div class="box page">
+      <div class="bar"><span class="title" style="margin:0">swe-swe</span><span class="note">Settings</span></div>
+      <div class="inner">
+      <div class="chat"><div class="bar"><span class="label">Assistant</span><span><span class="note">Starting...</span></span></div><div class="msgs"><div class="bubble me">Your request<div class="scribble"></div>[file] [file]</div></div></div>
+      <div class="bar" style="padding:0;border:0"><span class="title" style="margin:0">Active Sessions</span><span class="btn sm">New Session</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="title" style="margin:16px 0 0">Session Recordings</div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Resume</span></div>
+      </div>
+    </div>
+    <p class="note">The session starts with your text and files as its first message. Both stay visible until C replaces this box in place. If the start fails, text and files go back in the box.</p>
+  </div>
+  <div class="state">
+    <h2>C. Assistant running</h2>
+    <div class="box page">
+      <div class="bar"><span class="title" style="margin:0">swe-swe</span><span class="note">Settings</span></div>
+      <div class="inner">
+      <div class="chat"><div class="bar"><span class="label">Assistant</span><span><span class="btn sm">Collapse</span> <span class="btn sm">Open session</span></span></div><div class="msgs">
+        <div class="bubble me"><div class="scribble mid"></div></div>
+        <div class="bubble"><div class="scribble long"></div>Join &lt;session&gt; &rarr;</div>
+        <span class="btn sm">quick reply</span> <span class="btn sm">quick reply</span></div>
+        <div class="composer"><span class="btn sm">Attach</span><span class="btn sm">Mic</span><span class="input">Type a message</span><span class="btn sm filled">Send</span></div></div>
+      <div class="bar" style="padding:0;border:0"><span class="title" style="margin:0">Active Sessions</span><span class="btn sm">New Session</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="title" style="margin:16px 0 0">Session Recordings</div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Resume</span></div>
+      </div>
+    </div>
+    <p class="note">Everything inside the frame is the assistant session's real agent-chat. Fixed height, messages scroll inside it, so the session list stays in reach. Join / Resume / New links are the assistant's answers.</p>
+  </div>
+  <div class="state">
+    <h2>D. Assistant not reachable</h2>
+    <div class="box page">
+      <div class="bar"><span class="title" style="margin:0">swe-swe</span><span class="note">Settings</span></div>
+      <div class="inner">
+      <div class="chat"><div class="bar"><span class="label">Assistant</span><span><span class="btn sm">Retry</span> <span class="btn sm">Open session</span></span></div><div class="msgs note">Assistant is not responding.</div></div>
+      <div class="bar" style="padding:0;border:0"><span class="title" style="margin:0">Active Sessions</span><span class="btn sm">New Session</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Join</span></div>
+      <div class="title" style="margin:16px 0 0">Session Recordings</div>
+      <div class="row"><div class="scribble"></div><span class="btn sm">Resume</span></div>
+      </div>
+    </div>
+    <p class="note">Only the chat box is affected. The session list loads and works on its own.</p>
+  </div>
+
+
+</div>
+</body>
+</html>
