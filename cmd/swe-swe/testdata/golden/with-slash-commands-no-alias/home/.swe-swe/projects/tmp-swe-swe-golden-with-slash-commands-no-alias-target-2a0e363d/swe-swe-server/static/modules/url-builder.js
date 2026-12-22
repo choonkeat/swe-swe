@@ -403,14 +403,16 @@ export function parseLogicalInput(raw, suffix) {
  *
  * @param {string} filesBase - Files pane base URL, no trailing slash
  * @param {string} path - Workspace-relative path, leading slashes optional
+ * @param {string} [accent] - Session color, see filesAccent
  * @returns {string} URL that matches what the Files tab shows for that path
  */
-export function buildFilesPathUrl(filesBase, path) {
+export function buildFilesPathUrl(filesBase, path, accent) {
     const rel = String(path == null ? '' : path).replace(/^\/+/, '');
     const [pathname, ...queryParts] = rel.split('?');
     const params = new URLSearchParams(queryParts.join('?'));
     params.set('pretty', '1');
     if (pathname === '' || pathname.endsWith('/')) params.set('listing', '1');
+    if (filesAccent(accent)) params.set('accent', filesAccent(accent));
     return `${filesBase}/${pathname}?${params.toString()}`;
 }
 
@@ -422,10 +424,25 @@ export function buildFilesPathUrl(filesBase, path) {
  * md-serve decides (page if they hold an index.html).
  *
  * @param {string} filesBase - Files pane base URL, no trailing slash
+ * @param {string} [accent] - Session color, see filesAccent
  * @returns {string} Files pane start URL
  */
-export function buildFilesHomeUrl(filesBase) {
-    return `${filesBase}/?listing=1`;
+export function buildFilesHomeUrl(filesBase, accent) {
+    const hex = filesAccent(accent);
+    return `${filesBase}/?listing=1${hex ? `&accent=${hex}` : ''}`;
+}
+
+/**
+ * The session color as md-serve's `accent` parameter wants it (rrggbb), or ''
+ * for anything else. md-serve draws its Edit button in it and remembers it for
+ * the rest of the pane's life, so only the URL the pane is given needs it.
+ *
+ * @param {string} [color] - e.g. "#7c3aed"
+ * @returns {string}
+ */
+function filesAccent(color) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(color || '');
+    return m ? m[1] : '';
 }
 
 /**

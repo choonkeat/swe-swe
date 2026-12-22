@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Features
+
+- **Edit files in the Files tab**: markdown opens in a formatted editor, and other text files open as plain text.
+
 ## v2.45.1 - Front Door
 
 ### Fixes

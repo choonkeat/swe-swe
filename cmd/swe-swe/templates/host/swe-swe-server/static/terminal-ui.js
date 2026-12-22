@@ -5728,7 +5728,7 @@ class TerminalUI extends HTMLElement {
                         delete this._iframeSupervisors['files'];
                     }
                     this._paneLoaded.add('files');
-                    this.setIframeUrl(buildFilesPathUrl(filesBase, e.data.path), 'files');
+                    this.setIframeUrl(buildFilesPathUrl(filesBase, e.data.path, window.sweSweTheme?.getCurrentColor?.()), 'files');
                 }
             }
         });
@@ -6387,7 +6387,7 @@ class TerminalUI extends HTMLElement {
             existing.stop();
             delete this._iframeSupervisors['files'];
         }
-        this.setIframeUrl(buildFilesHomeUrl(filesUrl), 'files');
+        this.setIframeUrl(buildFilesHomeUrl(filesUrl, window.sweSweTheme?.getCurrentColor?.()), 'files');
     }
 
     // Add a pane as a new tab in a slot. If the pane already lives in another
@@ -6536,7 +6536,7 @@ class TerminalUI extends HTMLElement {
                 if (!filesUrl) return;
                 if (this._filesReady) {
                     this._paneLoaded.add('files');
-                    this.setIframeUrl(buildFilesHomeUrl(filesUrl), 'files');
+                    this.setIframeUrl(buildFilesHomeUrl(filesUrl, window.sweSweTheme?.getCurrentColor?.()), 'files');
                     break;
                 }
                 // md-serve readiness probe: the per-session md-serve is
@@ -6567,7 +6567,7 @@ class TerminalUI extends HTMLElement {
                             // md-serve's cold start outlasts the reachability
                             // probe, so by now the port form may have won and
                             // the captured path form would be stale.
-                            this.setIframeUrl(buildFilesHomeUrl(this._filesBaseUrl()), 'files');
+                            this.setIframeUrl(buildFilesHomeUrl(this._filesBaseUrl(), window.sweSweTheme?.getCurrentColor?.()), 'files');
                         }
                     }).catch(() => {
                         this._filesProbing = false;
@@ -7459,7 +7459,7 @@ class TerminalUI extends HTMLElement {
                 return this._agentViewUnavailableUrl() || this.getBrowserViewUrl();
             case 'files': {
                 const filesUrl = this._filesBaseUrl();
-                return filesUrl ? buildFilesHomeUrl(filesUrl) : null;
+                return filesUrl ? buildFilesHomeUrl(filesUrl, window.sweSweTheme?.getCurrentColor?.()) : null;
             }
             case 'agent-chat': {
                 const chatIframe = this.querySelector('.terminal-ui__agent-chat-iframe');
