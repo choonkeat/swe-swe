@@ -5950,8 +5950,9 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		checkoutBranch = ""
 	}
 
+	// The homepage's assistant chat is personal: shared only by hand.
 	sharedOn := ""
-	if p.ParentUUID == "" {
+	if p.ParentUUID == "" && !p.HomepageAssistant {
 		sharedOn = teamPortal.shareNewSession(p.ShareAnswer, workDir)
 	}
 
