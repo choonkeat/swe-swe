@@ -1,0 +1,133 @@
+// Homepage assistant chat: the real page, server and frame behind
+// modules/homepage-assistant.js, which decides what to show.
+import { chatFrameUrl, createHomepageAssistant } from '/modules/homepage-assistant.js';
+import { probeUntilReady } from '/modules/reconnect.js';
+
+const API = '/api/homepage/assistant';
+const COLLAPSED_KEY = 'swe-swe-homepage-assistant-collapsed';
+const POLL_MS = 5000;
+const STATUS = { starting: 'Starting...', down: 'The assistant is not responding.' };
+
+const root = document.getElementById('homepage-assistant');
+if (root) init(root);
+
+async function call(method, path, body) {
+    const opts = { method, credentials: 'same-origin' };
+    if (body) {
+        opts.headers = { 'Content-Type': 'application/json' };
+        opts.body = JSON.stringify(body);
+    }
+    const res = await fetch(API + path, opts);
+    if (!res.ok) throw new Error((await res.text().catch(() => '')).trim() || 'HTTP ' + res.status);
+    return res.status === 204 ? null : res.json();
+}
+
+// The assistant's own card, without a page reload that would drop the chat.
+// Best effort: a stale list is still a working one.
+async function refreshSessionList() {
+    try {
+        const res = await fetch(location.href, { credentials: 'same-origin' });
+        if (!res.ok) return;
+        const page = new DOMParser().parseFromString(await res.text(), 'text/html');
+        const fresh = page.querySelector('.sessions-list');
+        const old = document.querySelector('.sessions-list');
+        if (fresh && old) old.replaceWith(document.importNode(fresh, true));
+    } catch (e) { /* the next page load shows it */ }
+}
+
+function init(root) {
+    const el = (name) => root.querySelector('[data-assistant="' + name + '"]');
+    const body = el('body');
+    let frame = null;
+
+    function newFrame(url) {
+        const f = document.createElement('iframe');
+        f.className = 'assistant-chat__frame';
+        f.title = 'Assistant chat';
+        f.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-downloads');
+        f.setAttribute('allow', 'microphone; autoplay; speech-synthesis; clipboard-write');
+        f.src = url;
+        return f;
+    }
+
+    const view = {
+        setState(state, info) {
+            root.hidden = state === 'hidden';
+            root.dataset.state = state;
+            el('status').textContent = STATUS[state] || '';
+            el('retry').hidden = state !== 'down';
+            const open = el('open');
+            open.hidden = !(info && info.url);
+            if (info && info.url) open.href = info.url;
+        },
+        // The old frame stays until the new one has loaded, so the message
+        // just sent is visible the whole time.
+        async loadFrame(info) {
+            const url = chatFrameUrl(info, location.href);
+            await probeUntilReady(info.chatPath, { method: 'GET', maxAttempts: 8, baseDelay: 1000, maxDelay: 8000 });
+            const next = newFrame(url);
+            next.classList.add('assistant-chat__frame--loading');
+            const old = frame;
+            if (!info.uuid) frame = next; // its first messages come before load
+            const loaded = new Promise((resolve) => next.addEventListener('load', resolve, { once: true }));
+            body.appendChild(next);
+            await loaded;
+            next.classList.remove('assistant-chat__frame--loading');
+            frame = next;
+            if (info.uuid) body.style.height = ''; // the starter sets its own
+            if (old) old.remove();
+        },
+        post(msg) {
+            if (frame && frame.contentWindow) frame.contentWindow.postMessage(msg, location.origin);
+        },
+        setHeight(px) {
+            if (px > 0) body.style.height = Math.min(px, 320) + 'px';
+        },
+        offer(info) {
+            const btn = el('offer');
+            btn.hidden = !info;
+            btn.onclick = info ? () => assistant.show(info) : null;
+        },
+    };
+
+    const assistant = createHomepageAssistant({
+        pageUrl: location.href,
+        api: {
+            get: () => call('GET', ''),
+            starter: () => call('POST', '/starter', {}),
+            send: async (msg) => {
+                const info = await call('POST', '', msg);
+                refreshSessionList();
+                return info;
+            },
+            input: (msg) => call('POST', '/input', msg),
+        },
+        view,
+        navigate: (url) => location.assign(url),
+        openTab: (url) => window.open(url, '_blank', 'noopener'),
+    });
+
+    window.addEventListener('message', (e) => {
+        if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
+        assistant.onMessage(e.data);
+    });
+
+    const toggle = el('collapse');
+    function setCollapsed(on) {
+        root.classList.toggle('assistant-chat--collapsed', on);
+        toggle.setAttribute('aria-expanded', String(!on));
+        toggle.textContent = on ? 'Expand' : 'Collapse';
+    }
+    let collapsed = false;
+    try { collapsed = localStorage.getItem(COLLAPSED_KEY) === '1'; } catch (e) { /* storage off */ }
+    setCollapsed(collapsed);
+    toggle.addEventListener('click', () => {
+        collapsed = !collapsed;
+        setCollapsed(collapsed);
+        try { localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* storage off */ }
+    });
+    el('retry').addEventListener('click', () => assistant.retry());
+
+    assistant.start();
+    setInterval(() => { if (!document.hidden) assistant.poll(); }, POLL_MS);
+}

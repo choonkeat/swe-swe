@@ -629,6 +629,9 @@ type Session struct {
 	// restarted on its own (see mcpLessFleet.restart).
 	McpLessFleet *mcpLessFleet
 	SessionMode     string             // "terminal" or "chat"
+	// HomepageAssistant: started by the homepage chat box, which keeps showing
+	// it even if the agent renames the session. Set once, at creation.
+	HomepageAssistant bool
 	ChatLogPath     string             // AGENT_CHAT_EVENT_LOG path for this session (chat mode only)
 	AgentSessionID  string             // agent-side conversation id (e.g. Claude .jsonl stem); captured at spawn for /api/fork
 	// Preview vhost host-demux state (see preview_vhost.go / ADR-0045).
@@ -3031,6 +3034,12 @@ func main() {
 			return
 		}
 
+		// Homepage chat box: the assistant session, or the starter.
+		if r.URL.Path == "/api/homepage/assistant" || strings.HasPrefix(r.URL.Path, "/api/homepage/assistant/") {
+			handleHomepageAssistantAPI(w, r)
+			return
+		}
+
 		// Live-session poll for the homepage: lets an ending card show a
 		// terminating state and then remove itself once teardown finishes.
 		if r.URL.Path == "/api/sessions/live" {
@@ -3349,6 +3358,7 @@ func main() {
 		// session child contexts derived from serverCtx.
 		serverCancel()
 		log.Printf("Shutting down server (%s)", reason)
+		homepageStarter.stop()
 		// Close all sessions in parallel.  Each Session.Close routes through
 		// killSessionProcessGroup which has a SIGTERM grace period of up to
 		// 3 seconds; closing serially under sessionsMu would gate every
@@ -5527,6 +5537,8 @@ type SessionParams struct {
 	// session only: it replaces whatever the store holds (even when blank)
 	// and is pinned against the browser's automatic re-send of its saved blob.
 	EnvOnce bool
+	// HomepageAssistant: see Session.HomepageAssistant.
+	HomepageAssistant bool
 }
 
 // stagedSession is a creation intent parked in pendingSessions until the first
@@ -5997,6 +6009,9 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		RecordingPrefix: recPrefix,
 		ParentUUID:      p.ParentUUID,
 		OriginUUID:      p.OriginUUID,
+
+		HomepageAssistant: p.HomepageAssistant,
+
 		PreviewPort:     previewPort,
 		AgentChatPort:   acPort,
 		PublicPort:      pubPort,
@@ -6392,6 +6407,10 @@ func handleProxyRoute(w http.ResponseWriter, r *http.Request) {
 	parts := strings.SplitN(strings.TrimPrefix(r.URL.Path, "/proxy/"), "/", 2)
 	if len(parts) < 2 {
 		http.NotFound(w, r)
+		return
+	}
+	if parts[0] == starterProxyID {
+		handleStarterProxy(w, r)
 		return
 	}
 	sessionUUID := parts[0]

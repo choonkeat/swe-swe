@@ -16,7 +16,8 @@ import (
 //
 // P1 "start with a first message": create a live chat session and deliver its
 // first chat message, waking the agent. Callers: POST /api/session/{uuid}/aside
-// (Ask aside) and MCP create_session's first_message (assistant-mode).
+// (Ask aside), MCP create_session's first_message (assistant-mode), and the
+// homepage chat box (homepage_assistant.go).
 // P2 "origin link": the new session records OriginUUID = the chat it came from.
 
 // spawnSession eagerly creates a live session and starts its PTY reader.
@@ -59,7 +60,7 @@ func sessionChatURL(sess *Session) string {
 // stamp would invite the new agent to reply to that session instead of the
 // user. A spawn failure is an error; a delivery failure is not -- the session
 // is up and the caller gets the URL plus Delivered=false.
-func startSessionWithFirstMessage(p SessionParams, text string) (*Session, firstMessageResult, error) {
+func startSessionWithFirstMessage(p SessionParams, text string, files ...chatFile) (*Session, firstMessageResult, error) {
 	sess, err := spawnSession(p)
 	if err != nil {
 		return nil, firstMessageResult{}, err
@@ -70,7 +71,7 @@ func startSessionWithFirstMessage(p SessionParams, text string) (*Session, first
 		log.Printf("Session %s: first message not delivered: %s", sess.UUID, res.Error)
 		return sess, res, nil
 	}
-	if _, err := pushChatMessage(sess.AgentChatPort, map[string]string{"text": text}); err != nil {
+	if _, err := pushChatMessageWithFiles(sess.AgentChatPort, text, files); err != nil {
 		res.Error = err.Error()
 		log.Printf("Session %s: first message not delivered: %v", sess.UUID, err)
 		return sess, res, nil
