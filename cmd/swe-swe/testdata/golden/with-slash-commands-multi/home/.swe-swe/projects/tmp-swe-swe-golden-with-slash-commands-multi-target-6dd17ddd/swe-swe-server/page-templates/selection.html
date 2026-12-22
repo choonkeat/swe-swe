@@ -424,6 +424,11 @@
         .assistant-chat__btn:hover {
             color: var(--text-bright);
         }
+        .assistant-chat__agent {
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+        .assistant-chat__agent[hidden],
         .assistant-chat__btn[hidden] {
             display: none;
         }
@@ -2666,6 +2671,14 @@
                 <div class="assistant-chat__bar">
                     <h2 class="section-header__title">Assistant</h2>
                     <span class="assistant-chat__status" data-assistant="status" role="status"></span>
+                    <!-- Which agent the first Send starts. Shown only with the
+                         starter box, and only when there is a choice. -->
+                    <label class="assistant-chat__agent" data-assistant="agent" hidden>Agent:
+                        <select class="assistant-chat__btn" data-assistant="agent-select">
+                            {{range .Agents}}<option value="{{.Assistant.Binary}}">{{.Assistant.Name}}</option>
+                            {{end}}
+                        </select>
+                    </label>
                     <button type="button" class="assistant-chat__btn" data-assistant="offer" hidden>Assistant is running: show it</button>
                     <button type="button" class="assistant-chat__btn" data-assistant="retry" hidden>Retry</button>
                     <a class="assistant-chat__btn" data-assistant="open" hidden>Open session</a>

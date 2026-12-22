@@ -40,6 +40,17 @@ export function chatFrameUrl(info, pageUrl) {
     return u.href;
 }
 
+/**
+ * The agent to preselect: the last one picked here if it is still installed,
+ * else claude, else the first. Same default as pickHomepageAssistant.
+ * @param {string[]} installed
+ * @param {string|null} last
+ */
+export function defaultAgent(installed, last) {
+    if (last && installed.includes(last)) return last;
+    return installed.includes('claude') ? 'claude' : installed[0] || '';
+}
+
 /** Only links into this swe-swe's own sessions may replace the homepage. */
 export function isSessionLink(href, pageUrl) {
     let u;

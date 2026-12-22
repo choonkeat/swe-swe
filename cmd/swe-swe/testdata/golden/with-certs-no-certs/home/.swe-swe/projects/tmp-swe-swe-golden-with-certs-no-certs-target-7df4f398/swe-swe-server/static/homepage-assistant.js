@@ -1,10 +1,11 @@
 // Homepage assistant chat: the real page, server and frame behind
 // modules/homepage-assistant.js, which decides what to show.
-import { chatFrameUrl, createHomepageAssistant } from '/modules/homepage-assistant.js';
+import { chatFrameUrl, createHomepageAssistant, defaultAgent } from '/modules/homepage-assistant.js';
 import { probeUntilReady } from '/modules/reconnect.js';
 
 const API = '/api/homepage/assistant';
 const COLLAPSED_KEY = 'swe-swe-homepage-assistant-collapsed';
+const AGENT_KEY = 'swe-swe-homepage-assistant-agent';
 const POLL_MS = 5000;
 const STATUS = { starting: 'Starting...', down: 'The assistant is not responding.' };
 
@@ -40,6 +41,15 @@ function init(root) {
     const body = el('body');
     let frame = null;
 
+    const agents = el('agent-select');
+    const installed = Array.from(agents.options, (o) => o.value);
+    let last = null;
+    try { last = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage off */ }
+    agents.value = defaultAgent(installed, last);
+    agents.addEventListener('change', () => {
+        try { localStorage.setItem(AGENT_KEY, agents.value); } catch (e) { /* storage off */ }
+    });
+
     function newFrame(url) {
         const f = document.createElement('iframe');
         f.className = 'assistant-chat__frame';
@@ -56,6 +66,8 @@ function init(root) {
             root.dataset.state = state;
             el('status').textContent = STATUS[state] || '';
             el('retry').hidden = state !== 'down';
+            el('agent').hidden = installed.length < 2 || (state !== 'starter' && state !== 'starting');
+            agents.disabled = state === 'starting';
             const open = el('open');
             open.hidden = !(info && info.url);
             if (info && info.url) open.href = info.url;
@@ -96,7 +108,7 @@ function init(root) {
             get: () => call('GET', ''),
             starter: () => call('POST', '/starter', {}),
             send: async (msg) => {
-                const info = await call('POST', '', msg);
+                const info = await call('POST', '', { ...msg, assistant: agents.value });
                 refreshSessionList();
                 return info;
             },

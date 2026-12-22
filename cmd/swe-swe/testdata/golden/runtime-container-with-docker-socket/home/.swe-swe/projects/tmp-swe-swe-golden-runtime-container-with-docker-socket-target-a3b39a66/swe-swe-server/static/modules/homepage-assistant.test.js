@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { chatFrameUrl, createHomepageAssistant, isSessionLink } from './homepage-assistant.js';
+import { chatFrameUrl, createHomepageAssistant, defaultAgent, isSessionLink } from './homepage-assistant.js';
 
 const PAGE = 'https://box.test/';
 const STARTER = { chatPath: '/proxy/starter/agentchat/' };
@@ -151,6 +151,14 @@ test('only session links replace the homepage', async () => {
     }
     assert.deepStrictEqual(w.calls.went, [PAGE + 'session/x?assistant=claude', PAGE + 'api/fork/y']);
     assert.equal(isSessionLink('/session/x', PAGE), true);
+});
+
+test('the last picked agent is preselected while it is installed', () => {
+    assert.equal(defaultAgent(['codex', 'claude'], 'codex'), 'codex');
+    assert.equal(defaultAgent(['codex', 'claude'], 'gemini'), 'claude');
+    assert.equal(defaultAgent(['codex', 'claude'], null), 'claude');
+    assert.equal(defaultAgent(['codex', 'opencode'], null), 'codex');
+    assert.equal(defaultAgent([], null), '');
 });
 
 test('frame addresses', () => {
