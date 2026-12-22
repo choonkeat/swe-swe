@@ -428,6 +428,12 @@
             font-size: 13px;
             color: var(--text-secondary);
         }
+        /* On a phone the bar has no room for it; the select names the agent. */
+        @media (max-width: 640px) {
+            .assistant-chat__agent-label {
+                display: none;
+            }
+        }
         .assistant-chat__agent[hidden],
         .assistant-chat__btn[hidden] {
             display: none;
@@ -2673,8 +2679,8 @@
                     <span class="assistant-chat__status" data-assistant="status" role="status"></span>
                     <!-- Which agent the first Send starts. Shown only with the
                          starter box, and only when there is a choice. -->
-                    <label class="assistant-chat__agent" data-assistant="agent" hidden>Agent:
-                        <select class="assistant-chat__btn" data-assistant="agent-select">
+                    <label class="assistant-chat__agent" data-assistant="agent" hidden><span class="assistant-chat__agent-label">Agent:</span>
+                        <select class="assistant-chat__btn" data-assistant="agent-select" aria-label="Agent">
                             {{range .Agents}}<option value="{{.Assistant.Binary}}">{{.Assistant.Name}}</option>
                             {{end}}
                         </select>
