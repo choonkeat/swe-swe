@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lo-fi - Preview link on homepage session cards</title>
+<!-- Source: /swe-swe:mockup-lo-fi -- lo-fi wireframe. Deliberately rough; do not polish. -->
+<style>
+  :root{
+    --ink:#141414;        /* text */
+    --paper:#f7f6f2;      /* off-white */
+    --grey:#8b8b86;       /* label grey */
+    --line:#9a9a94;       /* box lines */
+    --grey-lite:#e2e1db;  /* placeholder fill */
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    padding:28px 24px 80px;
+    line-height:1.35;
+  }
+  .sheet{max-width:1000px;margin:0 auto;}
+  .sheet > h1{font-size:21px;margin:0 0 4px;}
+  .sheet > .caption{font-size:13px;color:#555;margin:0 0 22px;}
+
+  /* --- plain box: the wireframe building block --- */
+  .box{
+    border:1px solid var(--line);
+    border-radius:3px;
+    background:#fff;
+    padding:14px 16px;
+  }
+  .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--grey);}
+  .title{font-weight:600;font-size:14px;margin:2px 0 10px;}
+
+  /* --- scribble = "text we are NOT specifying yet" --- */
+  .scribble{height:9px;background:var(--grey-lite);border:1px dashed #cfcec8;border-radius:2px;margin:7px 0;}
+  .scribble.short{width:45%;}
+  .scribble.mid{width:70%;}
+  .scribble.long{width:92%;}
+
+  /* --- button: a thin box with a verb, no colour --- */
+  .btn{
+    display:inline-block;border:1px solid var(--line);border-radius:3px;
+    padding:9px 18px;font-weight:600;font-size:14px;background:#fff;text-align:center;
+  }
+  .btn.filled{background:var(--ink);color:var(--paper);border-color:var(--ink);}  /* the single primary action */
+
+  /* --- margin note (plain, greyscale) --- */
+  .note{font-size:12px;color:#555;}
+
+  /* --- flow primitives --- */
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .node{min-width:150px;max-width:150px;}
+  .arrow{font-size:16px;color:var(--grey);flex:0 0 auto;}
+
+  /* --- this sketch --- */
+  h2{font-size:16px;margin:30px 0 4px;}
+  .pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px;margin-top:10px;}
+  .top{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;}
+  .top .title{margin:0;}
+  .meta{display:flex;flex-wrap:wrap;gap:12px;align-items:center;font-size:12px;color:#555;margin:10px 0 12px;}
+  .meta .scribble{width:52px;margin:0;}
+  .acts{display:flex;gap:8px;}
+  .acts .filled{flex:1;}
+  .link{text-decoration:underline;font-weight:600;color:var(--ink);white-space:nowrap;}
+  .phone{max-width:320px;}
+  .phone .acts{flex-direction:column;}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Preview link on homepage session cards</h1>
+  <p class="caption">Lo-fi wireframe -- rough on purpose. Structure &amp; flow only.</p>
+
+  <div class="flow">
+    <div class="box node"><div class="label">Homepage</div><div class="title">App starts</div></div>
+    <span class="arrow">&rarr;</span>
+    <div class="box node"><div class="label">Same card</div><div class="title">Preview appears</div></div>
+    <span class="arrow">&rarr;</span>
+    <div class="box node"><div class="label">New tab</div><div class="title">The app opens</div></div>
+    <span class="arrow">&rarr;</span>
+    <div class="box node"><div class="label">Homepage</div><div class="title">App stops, Preview goes</div></div>
+  </div>
+
+  <h2>A. Button between Join and End</h2>
+  <div class="note">Recommended. Easy to spot and easy to tap.</div>
+  <div class="pair">
+    <div><div class="label">App not running</div>
+    <div class="box ">
+      <div class="top"><div><div class="title">Session name</div></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">End</span></div>
+    </div>
+    </div>
+    <div><div class="label">App running</div>
+    <div class="box ">
+      <div class="top"><div><div class="title">Session name</div></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">Preview &#8599;</span><span class="btn">End</span></div>
+    </div>
+    </div>
+  </div>
+  <h2>B. Link in the small details row</h2>
+  <div class="note">Quietest. Buttons stay as they are.</div>
+  <div class="pair">
+    <div><div class="label">App not running</div>
+    <div class="box ">
+      <div class="top"><div><div class="title">Session name</div></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">End</span></div>
+    </div>
+    </div>
+    <div><div class="label">App running</div>
+    <div class="box ">
+      <div class="top"><div><div class="title">Session name</div></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span><span class="link">Preview &#8599;</span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">End</span></div>
+    </div>
+    </div>
+  </div>
+  <h2>C. Link under the session name</h2>
+  <div class="note">Seen first when scanning names. Card grows one line taller.</div>
+  <div class="pair">
+    <div><div class="label">App not running</div>
+    <div class="box ">
+      <div class="top"><div><div class="title">Session name</div></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">End</span></div>
+    </div>
+    </div>
+    <div><div class="label">App running</div>
+    <div class="box ">
+      <div class="top"><div><div class="title">Session name</div><span class="link note">Preview &#8599;</span></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">End</span></div>
+    </div>
+    </div>
+  </div>
+
+  <h2>Phone (option A)</h2>
+  <div class="note">Buttons already stack on a phone, so Preview adds one row.</div>
+  <div class="pair">
+    <div class="box phone">
+      <div class="top"><div><div class="title">Session name</div></div><span class="label">agent</span></div>
+      <div class="scribble long"></div>
+      <div class="meta"><span class="scribble"></span><span class="scribble"></span><span class="scribble"></span></div>
+      <div class="acts"><span class="btn filled">Join Session</span><span class="btn">Preview &#8599;</span><span class="btn">End</span></div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

@@ -691,6 +691,7 @@
             display: inline-flex;
         }
         .session-card--ending .btn-join,
+        .session-card--ending .btn-preview,
         .session-card--ending .btn-end {
             display: none;
         }
@@ -748,6 +749,33 @@
         .btn-join svg {
             width: 16px;
             height: 16px;
+        }
+        /* Opens the session's app; hidden until something listens on its PORT. */
+        .btn-preview {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 10px 16px;
+            box-sizing: border-box;
+            color: var(--accent-light);
+            font-size: 14px;
+            font-weight: 500;
+            border: 1px solid var(--accent-20);
+            border-radius: 8px;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+        .btn-preview[hidden] {
+            display: none;
+        }
+        .btn-preview:hover {
+            background: var(--accent-10);
+            border-color: var(--accent-30);
+        }
+        .btn-preview svg {
+            width: 14px;
+            height: 14px;
         }
         .btn-end {
             padding: 10px 16px;
@@ -1903,7 +1931,8 @@
                 flex-direction: column;
                 gap: 8px;
             }
-            .btn-join {
+            .btn-join,
+            .btn-preview {
                 width: 100%;
             }
             .btn-end {
@@ -2128,6 +2157,7 @@
             }
             .btn-end,
             .btn-join,
+            .btn-preview,
             .btn-new-session {
                 min-height: 44px;
             }
@@ -2633,6 +2663,12 @@
                                      span put that gap before "Ending" too. -->
                                 <span>Join <span class="btn-join__ending-word">Ending </span>Session</span>
                             </a>
+                            <a class="btn-preview" target="_blank" rel="noopener" title="Open this session's running app in a new tab" hidden>
+                                Preview
+                                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                    <path d="M7 17L17 7M9 7H17V15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                </svg>
+                            </a>
                             <button class="btn-end" data-action="end-session" data-uuid="{{.UUID}}" data-public-port="{{.PublicPort}}">End</button>
                         </div>
                     </div>
@@ -2768,6 +2804,7 @@
     <script src="/end-session.js"></script>
     <script src="/homepage-main.js"></script>
     <script src="/new-session-dialog.js"></script>
+    <script type="module" src="/homepage-preview-link.js"></script>
     <script type="module" src="/settings-gear.js"></script>
     <script type="module" src="/theme-mode.js"></script>
     <script type="module" src="/homepage-theme.js"></script>

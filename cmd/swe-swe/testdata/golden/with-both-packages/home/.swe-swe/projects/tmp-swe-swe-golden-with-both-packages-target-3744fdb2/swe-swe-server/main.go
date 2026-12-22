@@ -10017,8 +10017,15 @@ func handleLiveSessionsAPI(w http.ResponseWriter, r *http.Request) {
 		// EndRequested: the agent is committing the chat log and will end
 		// itself afterwards. The card stays joinable, unlike Ending.
 		EndRequested bool `json:"endRequested"`
+		// PreviewReady: something is listening on the session's PORT, so the
+		// card can offer its Preview link.
+		PreviewReady bool `json:"previewReady"`
+		// PreviewProxyPort is omitted in single-port mode, where nothing binds
+		// it: the browser then goes straight to the same-origin path form.
+		PreviewProxyPort int `json:"previewProxyPort,omitempty"`
 	}
 	live := []liveSession{}
+	var previewPorts []int // parallel to live
 
 	sessionsMu.RLock()
 	for uuid, sess := range sessions {
@@ -10030,12 +10037,32 @@ func handleLiveSessionsAPI(w http.ResponseWriter, r *http.Request) {
 		if sess.Cmd != nil && sess.Cmd.ProcessState != nil {
 			continue
 		}
-		live = append(live, liveSession{UUID: uuid, Ending: sess.isEnding(), EndRequested: sess.isEndRequested()})
+		entry := liveSession{UUID: uuid, Ending: sess.isEnding(), EndRequested: sess.isEndRequested()}
+		if sess.PreviewPort != 0 && !singlePortMode {
+			entry.PreviewProxyPort = previewProxyPort(sess.PreviewPort)
+		}
+		live = append(live, entry)
+		previewPorts = append(previewPorts, sess.PreviewPort)
 	}
 	sessionsMu.RUnlock()
 
+	// Dial outside the lock, all at once, so one slow port cannot hold up
+	// other sessions or add up across them.
+	var wg sync.WaitGroup
+	for i := range live {
+		if live[i].Ending || previewPorts[i] == 0 {
+			continue
+		}
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			live[i].PreviewReady = portListening(previewPorts[i])
+		}(i)
+	}
+	wg.Wait()
+
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"sessions": live})
+	json.NewEncoder(w).Encode(map[string]any{"sessions": live, "publicHostname": getLiveTunnelHostname()})
 }
 
 // handleBrowserStartAPI handles POST /api/session/{uuid}/browser/start
@@ -10224,6 +10251,17 @@ func handlePreviewReadyAPI(w http.ResponseWriter, r *http.Request) {
 	handlePortReadyAPI(w, r, "/preview-ready", "Preview", func(s *Session) int { return s.PreviewPort })
 }
 
+// portListening reports whether something accepts TCP connections on a
+// loopback port.
+func portListening(port int) bool {
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", port), 500*time.Millisecond)
+	if err != nil {
+		return false
+	}
+	conn.Close()
+	return true
+}
+
 // handlePortReadyAPI answers GET /api/session/{uuid}{suffix}: 200
 // {"ready":true} when something listens on the session's port, 503
 // {"ready":false} when not.
@@ -10255,15 +10293,12 @@ func handlePortReadyAPI(w http.ResponseWriter, r *http.Request, suffix, what str
 		return
 	}
 
-	// TCP connect to check if it's listening yet.
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("localhost:%d", port), 500*time.Millisecond)
-	if err != nil {
+	if !portListening(port) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusServiceUnavailable)
 		w.Write([]byte(`{"ready":false}`))
 		return
 	}
-	conn.Close()
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)

@@ -247,6 +247,8 @@ function pollLiveSessions() {
                     markCardCommitting(card);
                 }
             }
+            // homepage-preview-link.js shows/hides the Preview buttons from this.
+            document.dispatchEvent(new CustomEvent('swe-swe:live-sessions', { detail: body }));
         })
         .catch(function() {
             // A single miss is transient (the next tick retries); a run of them
