@@ -32,7 +32,15 @@ async function refreshSessionList() {
         const page = new DOMParser().parseFromString(await res.text(), 'text/html');
         const fresh = page.querySelector('.sessions-list');
         const old = document.querySelector('.sessions-list');
-        if (fresh && old) old.replaceWith(document.importNode(fresh, true));
+        if (!fresh || !old) return;
+        const list = document.importNode(fresh, true);
+        // Keep the cards already here: their Preview button and End state were
+        // set by the live-sessions poll, which only reports changes.
+        for (const card of list.querySelectorAll('.session-card[data-session-uuid]')) {
+            const shown = old.querySelector('.session-card[data-session-uuid="' + card.dataset.sessionUuid + '"]');
+            if (shown) card.replaceWith(shown);
+        }
+        old.replaceWith(list);
     } catch (e) { /* the next page load shows it */ }
 }
 
