@@ -137,6 +137,18 @@ func TestPortalJoinDropReconnect(t *testing.T) {
 	}
 }
 
+func TestPortalLostLinkIsToldInPlainWords(t *testing.T) {
+	host, _ := hostTestPortal(t, "Hub")
+	ann := newTestPortal(t, func(o *portalOptions) { o.retryMin, o.retryMax = time.Minute, time.Minute })
+	joinTestPortal(t, ann, host.status().JoinLink, "Ann")
+	eventually(t, "Ann joins", func() bool { return boxNames(host) == "Ann" && boxNames(ann) == "Hub" })
+	dropLinks(host)
+	eventually(t, "Ann notices", func() bool { return ann.status().Status == portalReconnecting })
+	if got := ann.status().Error; got != "the connection was lost" {
+		t.Errorf("Ann is told %q", got)
+	}
+}
+
 func TestPortalSurvivesHostRestart(t *testing.T) {
 	host := newTestPortal(t)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")

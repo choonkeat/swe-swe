@@ -29,6 +29,10 @@ const (
 // errPortalWrongKey stops the retry loop: the same key will never work.
 var errPortalWrongKey = errors.New("the host refused the team key; ask for a new link and join again")
 
+// errPortalLost is all the user is told when a working link ends; why goes to
+// the log.
+var errPortalLost = errors.New("the connection was lost")
+
 type portalMemberLink struct {
 	portal  *portal
 	address string
@@ -84,7 +88,11 @@ func (m *portalMemberLink) run(ctx context.Context) {
 			log.Printf("team portal: %s: %v; not retrying", m.address, err)
 			return
 		}
-		m.set(portalReconnecting, err, nil)
+		shown := err
+		if errors.Is(err, errPortalLost) {
+			shown = errPortalLost
+		}
+		m.set(portalReconnecting, shown, nil)
 		if time.Since(start) > m.opts.steadyAfter {
 			wait = m.opts.retryMin
 		}
@@ -146,7 +154,7 @@ func (m *portalMemberLink) connectOnce(ctx context.Context) error {
 			}
 		}
 	}()
-	return fmt.Errorf("connection lost: %w", mux.run())
+	return fmt.Errorf("%w: %v", errPortalLost, mux.run())
 }
 
 // explainPortalDialError turns a failed dial into something a person can act on.
