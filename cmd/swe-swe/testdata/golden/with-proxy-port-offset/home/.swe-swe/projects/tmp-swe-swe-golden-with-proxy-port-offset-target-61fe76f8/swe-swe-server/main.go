@@ -5371,7 +5371,7 @@ func stopSessionBrowser(sess *Session) {
 
 // startSessionMdServe launches a per-session md-serve rooted at the session's
 // working directory, listening on sess.FilesPort. md-serve renders the workDir
-// as a read-only, live-reloading repo browser for the Files tab. The process is
+// as a live-reloading repo browser and text-file editor for the Files tab. The process is
 // non-critical: a failure to start is logged but does not abort session creation.
 //
 // Invoked via `swe-npx -y @choonkeat/md-serve@latest` so the Files tab always
@@ -5384,11 +5384,16 @@ func stopSessionBrowser(sess *Session) {
 // =dark, md-serve pins that theme server-side instead of following the browser's
 // prefers-color-scheme. This mirrors how agent-chat is launched. Requires
 // md-serve >= 0.6.0, satisfied at runtime via the @latest pin.
+//
+// The `-edit` flag adds the Edit button (md-serve >= 0.12.0; older versions
+// refuse to start with it). It lets in exactly who the Files tab already lets
+// in: md-serve accepts edits only over loopback, so only through our proxies.
 func startSessionMdServe(sess *Session) error {
 	cmd := exec.Command("swe-npx", "-y", "@choonkeat/md-serve@latest",
 		"-dir", sess.WorkDir,
 		"-addr", fmt.Sprintf(":%d", sess.FilesPort),
 		"-theme-cookie", "swe-swe-theme",
+		"-edit",
 	)
 	// swe-npx execs md-serve, so the captured PID IS md-serve (unlike the old
 	// npx wrapper, which kept md-serve as a child). Keep the process group

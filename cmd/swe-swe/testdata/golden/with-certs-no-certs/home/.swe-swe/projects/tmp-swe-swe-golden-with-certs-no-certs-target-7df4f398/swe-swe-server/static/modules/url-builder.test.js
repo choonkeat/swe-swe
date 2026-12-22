@@ -702,6 +702,12 @@ test('buildFilesHomeUrl starts the Files pane on the workspace file list', () =>
     assert.strictEqual(buildFilesHomeUrl('http://localhost:9000'), 'http://localhost:9000/?listing=1');
 });
 
+test('the Files URLs carry the session color, and drop anything that is not one', () => {
+    assert.strictEqual(buildFilesHomeUrl('/proxy/u/files', '#16a34a'), '/proxy/u/files/?listing=1&accent=16a34a');
+    assert.strictEqual(buildFilesPathUrl('/proxy/u/files', 'a.md', '#16a34a'), '/proxy/u/files/a.md?pretty=1&accent=16a34a');
+    assert.strictEqual(buildFilesHomeUrl('/proxy/u/files', 'red&x=1'), '/proxy/u/files/?listing=1');
+});
+
 test('buildFilesPathUrl preserves an existing query and only forces pretty', () => {
     assert.strictEqual(
         buildFilesPathUrl('/proxy/u/files', 'a.js?theme=dark'),
