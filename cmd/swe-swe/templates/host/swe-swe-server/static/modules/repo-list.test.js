@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { RECENCY_KEY, RECENCY_MAX, defaultRepo, loadRecency, recordUsage, repoOptions, shortRepoName, sortByRecency } from './repo-list.js';
+import { RECENCY_KEY, RECENCY_MAX, loadRecency, pairOptions, recordUsage, shortRepoName, sortByRecency } from './repo-list.js';
 
 function memoryStorage(init = {}) {
     const m = new Map(Object.entries(init));
@@ -41,40 +41,17 @@ test('recording a use survives a reload, is capped, and needs no storage', () =>
     assert.deepStrictEqual(loadRecency(memoryStorage({ [RECENCY_KEY]: 'not json' })), {});
 });
 
-test('options: the default workspace first, then repos by last use', () => {
-    const got = repoOptions({
-        workspaceRemoteURL: 'git@github.com:me/box.git', workspaceBranch: 'main',
-        repos: [repo('a', 'git@github.com:me/a.git'), repo('b')],
-    }, { '/repos/b/workspace': 1 });
-    assert.deepStrictEqual(got, [
-        { value: '', label: 'me/box' },
-        { value: '/repos/b/workspace', label: 'b' },
-        { value: '/repos/a/workspace', label: 'me/a' },
-    ]);
-});
-
-test('the branch shows only when it is not main or master', () => {
-    const labels = (data) => repoOptions(data, {}).map((o) => o.label);
-    assert.deepStrictEqual(labels({
-        workspaceRemoteURL: '', workspaceBranch: 'feat/x',
-        repos: [repo('a', '', 'master'), repo('b', '', 'fix/y'), repo('c', '', ''), repo('d', '', 'detached HEAD')],
-    }), ['Default workspace @ feat/x', 'a', 'b @ fix/y', 'c', 'd @ detached HEAD']);
-});
-
-test('two clones of one repo can be told apart', () => {
-    const url = 'git@github.com:me/a.git';
-    const labels = repoOptions({ workspaceRemoteURL: url, repos: [repo('a1', url), repo('a2', url, 'dev'), repo('b')] }, {}).map((o) => o.label);
-    assert.deepStrictEqual(labels, ['me/a (default workspace)', 'me/a (a1)', 'me/a (a2) @ dev', 'b']);
-});
-
-test('no repo list still offers the default workspace', () => {
-    assert.deepStrictEqual(repoOptions({}, {}), [{ value: '', label: 'Default workspace' }]);
-    assert.deepStrictEqual(repoOptions({ repos: null }, {}), [{ value: '', label: 'Default workspace' }]);
-});
-
-test('the remembered repo is preselected while it is still there', () => {
-    const options = repoOptions({ repos: [repo('a')] }, {});
-    assert.equal(defaultRepo(options, '/repos/a/workspace'), '/repos/a/workspace');
-    assert.equal(defaultRepo(options, '/repos/gone/workspace'), '');
-    assert.equal(defaultRepo(options, null), '');
+test('pairs: short names, longer only where two repos would look alike', () => {
+    const pair = (repo, remoteURL, agent = 'claude', branch = 'main') =>
+        ({ repo: '/repos/' + repo + '/workspace', dirName: repo, remoteURL, agent, agentName: agent.toUpperCase(), branch });
+    const show = (...pairs) => pairOptions(pairs).map((o) => o.label + ' | ' + o.detail);
+    assert.deepStrictEqual(show(pair('x', 'git@h:me/box.git'), pair('x', 'git@h:me/box.git', 'codex'), pair('notes', '', 'claude', 'wip')),
+        ['box / CLAUDE | me/box', 'box / CODEX | me/box', 'notes / CLAUDE | notes @ wip']);
+    assert.deepStrictEqual(show(pair('x', 'git@h:me/box.git'), pair('y', 'git@h:you/box.git')),
+        ['me/box / CLAUDE | me/box', 'you/box / CLAUDE | you/box']);
+    assert.deepStrictEqual(show(pair('x', 'git@h:me/box.git'), pair('y', 'git@h:me/box.git')),
+        ['me/box (x) / CLAUDE | me/box', 'me/box (y) / CLAUDE | me/box']);
+    assert.deepStrictEqual(pairOptions(null), []);
+    const [o] = pairOptions([pair('x', '')]);
+    assert.deepStrictEqual([o.repo, o.agent], ['/repos/x/workspace', 'claude']);
 });
