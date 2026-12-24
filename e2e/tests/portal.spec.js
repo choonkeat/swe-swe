@@ -95,12 +95,12 @@ test.afterAll(async () => {
   for (const page of [hub, owner, guest]) await page?.context().close();
 });
 
-test('the machine name starts as the login name', async () => {
+test('the machine name starts from the login name', async () => {
   await owner.goto('/');
   await owner.locator('#settings-btn').click();
   const name = owner.locator('#portal-name');
   await expect(owner.locator('#portal-name-hint')).toContainText('your team sees "owner"'); // its hostname
-  for (const [stored, shown] of [['Ann', 'Ann'], ['User1234', '']]) {
+  for (const [stored, shown] of [['Ann', "Ann's machine"], ['User1234', '']]) {
     await owner.evaluate((n) => localStorage.setItem('swe-swe-username', n), stored);
     await owner.reload();
     await expect(name).toHaveValue(shown);

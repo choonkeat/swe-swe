@@ -27,13 +27,13 @@ export function addressWarning(address) {
 }
 
 /**
- * The name typed on the login page, '' if none. A session page opened without
+ * "Ann's machine", from the name typed on the login page; '' if none. A session page opened without
  * one makes up "User1234" (generateRandomUsername in terminal-ui.js) and keeps
  * it in the same place; that names nobody.
  */
-export function loginName(stored) {
+export function suggestedMachineName(stored) {
     const name = String(stored || '').trim();
-    return /^User\d{1,4}$/.test(name) ? '' : name;
+    return /^User\d{1,4}$/.test(name) || !name ? '' : name + "'s machine";
 }
 
 /** Under the name field: what the team sees when that is not what it says. */

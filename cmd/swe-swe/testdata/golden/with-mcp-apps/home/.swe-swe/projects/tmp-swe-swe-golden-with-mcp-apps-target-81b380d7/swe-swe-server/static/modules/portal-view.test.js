@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, nameHint, loginName, portalSummary, emptyListText, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
+import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -21,10 +21,10 @@ test('other addresses do not', () => {
     }
 });
 
-test('the login name is suggested, a made-up one is not', () => {
-    assert.equal(loginName(' choonkeat '), 'choonkeat');
-    for (const n of ['User7', 'User1234', '', null]) assert.equal(loginName(n), '', String(n));
-    for (const n of ['User', 'User12345', 'Username1']) assert.equal(loginName(n), n);
+test('the login name makes the suggested name, a made-up one is not', () => {
+    assert.equal(suggestedMachineName(' Ann '), "Ann's machine");
+    for (const n of ['User7', 'User1234', '', null]) assert.equal(suggestedMachineName(n), '', String(n));
+    for (const n of ['User', 'User12345', 'Username1']) assert.equal(suggestedMachineName(n), n + "'s machine");
 });
 
 test('the name field says what the team sees when that differs', () => {

@@ -3,7 +3,7 @@
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, nameHint, loginName, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 
 const POLL_MS = 3000;
 const $ = (id) => document.getElementById(id);
@@ -22,9 +22,9 @@ function el(tag, className, text) {
     return e;
 }
 
-function storedLoginName() {
+function suggestedName() {
     try {
-        return loginName(localStorage.getItem('swe-swe-username'));
+        return suggestedMachineName(localStorage.getItem('swe-swe-username'));
     } catch (e) {
         return ''; // no storage, no suggestion
     }
@@ -34,7 +34,7 @@ function storedLoginName() {
 let nameEdited = false;
 function renderName() {
     const name = $('portal-name');
-    if (!nameEdited) name.value = status.name || storedLoginName();
+    if (!nameEdited) name.value = status.name || suggestedName();
     const hint = nameHint(name.value, status);
     $('portal-name-hint').textContent = hint;
     show($('portal-name-hint'), !!hint);

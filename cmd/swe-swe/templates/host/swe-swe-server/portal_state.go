@@ -53,7 +53,7 @@ type portalState struct {
 }
 
 // nameOrDefault is the name other boxes see when nobody types one.
-// The browser suggests the login name (portal.js), which this side never
+// The browser suggests one from the login name (portal.js), which this side never
 // learns, so this is for when there is none.
 func (st portalState) nameOrDefault() string {
 	if st.Name != "" {
