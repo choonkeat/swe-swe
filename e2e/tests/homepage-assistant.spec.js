@@ -275,7 +275,7 @@ test.describe('layout', () => {
     for (const found of [RUNNING, NONE]) {
       test(`${name}, ${found.uuid ? 'running' : 'first message'}: right two thirds, as tall as three cards`, async ({ page }) => {
         await open(page, found, [w, h]);
-        for (const n of [0, 1, 2, 3, 4, 7]) {
+        for (const n of [1, 2, 3, 4, 7]) {
           await page.evaluate(() => window.scrollTo(0, 0));
           await setCards(page, n);
           const at = `${n} cards`;
@@ -310,6 +310,43 @@ test.describe('layout', () => {
         }
       });
     }
+  }
+
+  for (const found of [RUNNING, NONE]) {
+    test(`${found.uuid ? 'running' : 'first message'}: full width without other sessions, and the switch keeps a draft`, async ({ page }) => {
+      const w = await open(page, found, [1440, 900]);
+      const draft = chat(page).locator('textarea');
+      await setCards(page, 0);
+      await draft.fill('half a thought');
+      const share = async () => (await rect(box(page))).width / (await rect(page.locator('.assistant-layout'))).width;
+      const full = async (at) => {
+        await expect.poll(share, at).toBeCloseTo(1, 2);
+        const [b, f] = [await rect(box(page)), await rect(page.locator('.assistant-chat__frame'))];
+        expect(b.height, at).toBeGreaterThan(550);
+        expect(f.width, at).toBeGreaterThan(b.width - 4);
+        expect(f.y + f.height, `${at}: the text box is on the screen`).toBeLessThanOrEqual(901);
+        expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(1440);
+      };
+      await full('no cards');
+      await setCards(page, 2);
+      await expect.poll(share, 'two cards').toBeCloseTo(0.67, 1);
+      await cards(page).first().evaluate((c) => c.remove());
+      await expect.poll(share, 'one card left').toBeCloseTo(0.67, 1);
+      await cards(page).first().evaluate((c) => { c.hidden = true; });
+      await full('only a hidden card');
+      await cards(page).first().evaluate((c) => c.remove());
+      await full('the last one ended');
+      // A team card is in its own section: it does not count.
+      await page.evaluate(() => {
+        document.getElementById('team-sessions').hidden = false;
+        document.getElementById('team-sessions-list').innerHTML = '<div class="session-card team-session">Theirs</div>';
+      });
+      await full('a team session');
+      const [b, team] = [await rect(box(page)), await rect(page.locator('#team-sessions'))];
+      expect(team.y).toBeGreaterThanOrEqual(b.y + b.height);
+      await expect(draft).toHaveValue('half a thought');
+      expect(w.chatLoads + w.starterLoads).toBe(1);
+    });
   }
 
   test('phone: buttons, box, title, list; the bar on one line', async ({ page }) => {

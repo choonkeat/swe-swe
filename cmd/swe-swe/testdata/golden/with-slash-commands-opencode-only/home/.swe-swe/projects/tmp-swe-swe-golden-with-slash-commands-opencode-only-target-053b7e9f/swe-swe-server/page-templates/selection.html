@@ -500,7 +500,7 @@
         }
         /* Wide screens, with the box open: it takes the right two of three
            columns, beside the first three cards; the other cards flow on
-           below, three across. Styles only, on the same elements: moving the
+           below, three across. Without any card it takes all three columns. Styles only, on the same elements: moving the
            frame would reload the chat. The 1100px is where three cards fit; a
            1024px iPad gets it in landscape only. */
         @supports selector(&) { /* else stacked: no nested styles, no split */
@@ -525,6 +525,10 @@
                     margin-bottom: 0;
                     min-height: 604px; /* about three cards, when there are fewer */
                     overflow: clip; /* hidden would stop the frame's sticky */
+                }
+                /* No other session to sit beside: full width. */
+                &:not(:has(.session-card:not([hidden]))) > .assistant-chat {
+                    grid-column: 1 / -1;
                 }
                 /* Three cards can be taller than the screen. The chat is then
                    as tall as the screen allows and follows its bottom edge
