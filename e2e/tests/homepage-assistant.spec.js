@@ -272,6 +272,25 @@ test.describe('Collapse button', () => {
     await shows('Collapse', 'true', true);
   });
 
+  test('matches the arrows of the menus: same size, in one line on a phone', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stub(page);
+    await page.goto('/');
+    await expect(repoMenu(page)).toBeVisible(EXPECT);
+    const icon = await rect(page.locator('[data-assistant="collapse"] svg'));
+    // The menu that ends the row: the agent menu, or the repo menu without one.
+    const arrows = await page.locator('.assistant-chat__agent:not([hidden])').evaluateAll((labels) => labels.map((label) => {
+      const arrow = getComputedStyle(label, '::after');
+      return {
+        browserArrow: getComputedStyle(label.querySelector('select')).appearance,
+        width: parseFloat(arrow.width), height: parseFloat(arrow.height),
+        middle: label.getBoundingClientRect().right - parseFloat(arrow.right) - parseFloat(arrow.width) / 2,
+      };
+    }));
+    for (const a of arrows) expect(a).toMatchObject({ browserArrow: 'none', width: icon.width, height: icon.height });
+    expect(Math.abs(arrows.at(-1).middle - icon.x - icon.width / 2)).toBeLessThanOrEqual(1);
+  });
+
   test('is as tall as its neighbours, yet easy to tap on a touch screen', async ({ browser }) => {
     const { storageState, baseURL } = test.info().project.use;
     for (const hasTouch of [true, false]) {
