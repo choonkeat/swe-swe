@@ -2717,7 +2717,6 @@ func main() {
 				index         int
 				recordingUUID string
 				sessionMode   string
-				sess          *Session
 				pid           int // root PID for memory tracking
 			}
 			var summaryInputs []sessionSummaryInput
@@ -2771,7 +2770,6 @@ func main() {
 					index:         idx,
 					recordingUUID: sess.RecordingUUID,
 					sessionMode:   sess.SessionMode,
-					sess:          sess,
 					pid:           pid,
 				})
 			}
@@ -2783,13 +2781,8 @@ func main() {
 				if si.sessionMode == "chat" {
 					summaryLine, status = getSessionSummaryFromChat(si.recordingUUID)
 				}
-				if summaryLine == "" {
-					// Fallback to terminal output
-					termLine := getSessionSummaryFromTerminal(si.sess)
-					if termLine != "" {
-						summaryLine = termLine
-					}
-				}
+				// Blank without a chat message: the terminal's last line is mostly
+				// its own status bar ("bypass permissions on ...").
 				sessionsByAssistant[si.assistant][si.index].SummaryLine = summaryLine
 				sessionsByAssistant[si.assistant][si.index].SummaryStatus = status
 				if si.pid > 0 {
@@ -8132,10 +8125,20 @@ func summaryFromChatEvent(raw []byte) (summaryLine string, status string, ok boo
 	}
 }
 
-// sanitizeSummaryText removes newlines, control characters, and excess whitespace
-// from a chat message for single-line display.
+var (
+	mdLinkRe      = regexp.MustCompile(`!?\[([^\]]*)\]\([^)\s]*\)`)
+	mdLineStartRe = regexp.MustCompile("(?m)^[ \\t]*(?:#{1,6}[ \\t]+|>[ \\t]?|[-*+][ \\t]+|```.*$)")
+	mdBoldRe      = regexp.MustCompile(`\*\*([^*]+)\*\*`)
+	mdCodeRe      = regexp.MustCompile("`([^`]*)`")
+)
+
+// sanitizeSummaryText turns a chat message into one plain line: markdown marks,
+// newlines, control characters and excess whitespace go.
 func sanitizeSummaryText(s string) string {
-	// Remove markdown-style formatting that won't render in plain text
+	s = mdLineStartRe.ReplaceAllString(s, "")
+	s = mdLinkRe.ReplaceAllString(s, "$1")
+	s = mdBoldRe.ReplaceAllString(s, "$1")
+	s = mdCodeRe.ReplaceAllString(s, "$1")
 	// Replace newlines with spaces
 	s = strings.ReplaceAll(s, "\n", " ")
 	s = strings.ReplaceAll(s, "\r", "")
@@ -8145,37 +8148,6 @@ func sanitizeSummaryText(s string) string {
 		s = strings.ReplaceAll(s, "  ", " ")
 	}
 	return strings.TrimSpace(s)
-}
-
-// getSessionSummaryFromTerminal reads the last visible line from a session's
-// virtual terminal as a fallback when no chat events exist.
-func getSessionSummaryFromTerminal(sess *Session) string {
-	sess.vtMu.Lock()
-	defer sess.vtMu.Unlock()
-
-	cols, rows := sess.vt.Size()
-	// Find last non-empty line (scanning from bottom)
-	var lastLine string
-	for row := rows - 1; row >= 0; row-- {
-		var line strings.Builder
-		for col := 0; col < cols; col++ {
-			cell := sess.vt.Cell(col, row)
-			if cell.Char == 0 {
-				line.WriteRune(' ')
-			} else {
-				line.WriteRune(cell.Char)
-			}
-		}
-		trimmed := strings.TrimSpace(line.String())
-		if trimmed != "" && trimmed != "❯" {
-			lastLine = trimmed
-			break
-		}
-	}
-	if lastLine == "" {
-		return ""
-	}
-	return sanitizeSummaryText(lastLine)
 }
 
 // ansiEscapeRe matches ANSI escape sequences (CSI, OSC, and simple escapes).

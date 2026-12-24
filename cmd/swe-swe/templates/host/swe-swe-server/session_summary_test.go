@@ -102,3 +102,18 @@ func TestSessionSummarySkipsUnparseableTail(t *testing.T) {
 		t.Errorf("summary line = %q, want %q", line, want)
 	}
 }
+
+func TestSanitizeSummaryTextRemovesMarkdown(t *testing.T) {
+	for in, want := range map[string]string{
+		"Open the **Preview** tab.":                  "Open the Preview tab.",
+		"## Done\n\n1. Run `make test`\n- **a** b":   "Done 1. Run make test a b",
+		"See [the plan](tasks/a.md) and ![x](y.png)": "See the plan and x",
+		"> quoted\n```go\ncode\n```":                 "quoted code",
+		"keep snake_case_name, 2 * 3 * 4, x # y":     "keep snake_case_name, 2 * 3 * 4, x # y",
+		"/swe-swe:assistant-mode hi":                 "/swe-swe:assistant-mode hi",
+	} {
+		if got := sanitizeSummaryText(in); got != want {
+			t.Errorf("%q = %q, want %q", in, got, want)
+		}
+	}
+}
