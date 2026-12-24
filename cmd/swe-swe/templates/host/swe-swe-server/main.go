@@ -3880,12 +3880,47 @@ type RepoInfo struct {
 	Path      string `json:"path"`
 	RemoteURL string `json:"remoteURL"`
 	DirName   string `json:"dirName"`
+	Branch    string `json:"branch,omitempty"` // see checkedOutBranch
+}
+
+// localRepos lists the git repositories in /repos/, Path and DirName only.
+// Empty when /repos/ does not exist or cannot be read.
+func localRepos() []RepoInfo {
+	repos := []RepoInfo{}
+	entries, err := os.ReadDir(reposDir)
+	if err != nil {
+		return repos
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		path := filepath.Join(reposDir, entry.Name(), "workspace")
+		if _, err := os.Stat(filepath.Join(path, ".git")); err != nil {
+			continue
+		}
+		repos = append(repos, RepoInfo{Path: path, DirName: entry.Name()})
+	}
+	return repos
+}
+
+// checkedOutBranch names what is checked out in dir, for display: a branch,
+// "detached HEAD" (no branch name can hold a space), or "" when unknown.
+func checkedOutBranch(dir string) string {
+	out, err := gitRead(dir, "branch", "--show-current")
+	if err != nil {
+		return ""
+	}
+	if branch := strings.TrimSpace(string(out)); branch != "" {
+		return branch
+	}
+	return "detached HEAD"
 }
 
 // handleReposAPI handles GET /api/repos
-// Scans /repos/ for existing git repositories and returns their info, plus the
-// origin URL of the default workspace so the New Session dialog can show it.
-// Returns: { "repos": [{"path": "/repos/foo/workspace", "remoteURL": "https://...", "dirName": "foo"}], "workspaceRemoteURL": "https://..." }
+// Lists the git repositories in /repos/, plus the origin URL and branch of the
+// default workspace. Used by the New Session dialog and the homepage Assistant.
+// Returns: { "repos": [{"path": "/repos/foo/workspace", "remoteURL": "https://...", "dirName": "foo", "branch": "main"}], "workspaceRemoteURL": "https://...", "workspaceBranch": "main" }
 func handleReposAPI(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -3897,41 +3932,19 @@ func handleReposAPI(w http.ResponseWriter, r *http.Request) {
 		workspaceRemoteURL = url
 	}
 
-	repos := []RepoInfo{}
-
-	// /repos/ may not exist or be readable -- then repos stays empty
-	if entries, err := os.ReadDir(reposDir); err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
-				continue
-			}
-
-			dirName := entry.Name()
-			workspacePath := filepath.Join(reposDir, dirName, "workspace")
-
-			// Check if workspace/.git exists
-			if _, err := os.Stat(filepath.Join(workspacePath, ".git")); err != nil {
-				continue
-			}
-
-			info := RepoInfo{
-				Path:    workspacePath,
-				DirName: dirName,
-			}
-
-			// Try to get remote URL
-			if output, err := gitRead(workspacePath, "remote", "get-url", "origin"); err == nil {
-				info.RemoteURL = strings.TrimSpace(string(output))
-			}
-
-			repos = append(repos, info)
+	repos := localRepos()
+	for i := range repos {
+		if url, err := getRepoOriginURL(repos[i].Path); err == nil {
+			repos[i].RemoteURL = url
 		}
+		repos[i].Branch = checkedOutBranch(repos[i].Path)
 	}
 
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
 		"repos":              repos,
 		"workspaceRemoteURL": workspaceRemoteURL,
+		"workspaceBranch":    checkedOutBranch(workspaceDir),
 	})
 }
 

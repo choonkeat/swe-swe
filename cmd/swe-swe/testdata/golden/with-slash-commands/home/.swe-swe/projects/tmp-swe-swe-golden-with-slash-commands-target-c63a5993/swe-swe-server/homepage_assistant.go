@@ -122,6 +122,21 @@ type homepageSendRequest struct {
 	Text      string     `json:"text"`
 	Files     []chatFile `json:"files"`
 	Assistant string     `json:"assistant"`
+	Repo      string     `json:"repo"` // only for a new session; "" = default workspace
+}
+
+// homepageRepoDir is the folder a new assistant session starts in. asked must
+// be exactly a path the server lists itself (GET /api/repos).
+func homepageRepoDir(asked string) (string, bool) {
+	if asked == "" || asked == workspaceDir {
+		return workspaceDir, true
+	}
+	for _, r := range localRepos() {
+		if r.Path == asked {
+			return asked, true
+		}
+	}
+	return "", false
 }
 
 // handleHomepageAssistantAPI serves /api/homepage/assistant and below. All of
@@ -211,6 +226,11 @@ func handleHomepageSend(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "no agent is installed", http.StatusServiceUnavailable)
 			return
 		}
+		workDir, ok := homepageRepoDir(req.Repo)
+		if !ok {
+			http.Error(w, "that repo is no longer on this machine; pick another", http.StatusBadRequest)
+			return
+		}
 		theme := ""
 		if c, err := r.Cookie("swe-swe-theme"); err == nil && (c.Value == "light" || c.Value == "dark") {
 			theme = c.Value
@@ -221,7 +241,7 @@ func handleHomepageSend(w http.ResponseWriter, r *http.Request) {
 			UUID:        uuid.New().String(),
 			Assistant:   agent,
 			Name:        assistantNamePrefix, // the agent adds the repo and branch
-			WorkDir:     workspaceDir,
+			WorkDir:     workDir,
 			SessionMode: "chat",
 			Theme:       theme,
 

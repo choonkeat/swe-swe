@@ -365,3 +365,115 @@ func TestHomepageAssistantStartsPrivate(t *testing.T) {
 		t.Error("the assistant chat changed the repo's choice")
 	}
 }
+
+// homepageRepos lays out a default workspace and one external repo, with a
+// worktree beside it.
+func homepageRepos(t *testing.T) (workspace, repo string) {
+	t.Helper()
+	repo = newRepoPrepareTestRepo(t, false)
+	workspace = t.TempDir()
+	orig := workspaceDir
+	workspaceDir = workspace
+	t.Cleanup(func() { workspaceDir = orig })
+	if err := os.MkdirAll(filepath.Join(filepath.Dir(repo), "worktrees", "x", ".git"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return workspace, repo
+}
+
+func TestHomepageAssistantStartsInThePickedRepo(t *testing.T) {
+	workspace, repo := homepageRepos(t)
+	onlyAssistants(t, "claude")
+	stubChatPush(t, func(string) (string, error) { return "", nil })
+	swapOrchestrator(t, func(int, string, any) (string, error) { return `{"waiting":true}`, nil })
+	var dirs []string
+	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
+		dirs = append(dirs, p.WorkDir)
+		if p.Branch != "" {
+			t.Errorf("branch = %q, want the checkout as it is", p.Branch)
+		}
+		return assistantSession(p.UUID, p.Name), nil
+	})
+	for _, c := range []struct{ body, want string }{
+		{`{"text":"hi"}`, workspace},
+		{`{"text":"hi","repo":""}`, workspace},
+		{`{"text":"hi","repo":"` + workspace + `"}`, workspace},
+		{`{"text":"hi","repo":"` + repo + `"}`, repo},
+	} {
+		homepageSessions(t)
+		dirs = nil
+		if w := homepageReq("POST", "/api/homepage/assistant", c.body); w.Code != 200 {
+			t.Errorf("%s = %d %s", c.body, w.Code, w.Body)
+		}
+		if len(dirs) != 1 || dirs[0] != c.want {
+			t.Errorf("%s started in %q, want %q", c.body, dirs, c.want)
+		}
+	}
+}
+
+// The browser picks from the server's list; it never names a folder of its own.
+func TestHomepageAssistantRefusesUnlistedRepo(t *testing.T) {
+	_, repo := homepageRepos(t)
+	onlyAssistants(t, "claude")
+	homepageSessions(t)
+	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
+		t.Errorf("started a session in %q", p.WorkDir)
+		return nil, errors.New("no")
+	})
+	base := filepath.Dir(repo)
+	for _, path := range []string{
+		"/", "/etc", "workspace", base, repo + "/", repo + "/.git", repo + "/../workspace",
+		filepath.Join(base, "worktrees", "x"), filepath.Join(filepath.Dir(base), "gone", "workspace"),
+	} {
+		body, _ := json.Marshal(map[string]string{"text": "hi", "repo": path})
+		if w := homepageReq("POST", "/api/homepage/assistant", string(body)); w.Code != 400 {
+			t.Errorf("repo %q = %d, want 400", path, w.Code)
+		}
+	}
+}
+
+// The running assistant keeps its repo; a page that still has another one
+// picked (or a deleted one) can go on talking to it.
+func TestHomepageAssistantRunningIgnoresRepo(t *testing.T) {
+	homepageRepos(t)
+	homepageSessions(t, assistantSession("a1", "Assistant"))
+	stubChatPush(t, func(string) (string, error) { return "", nil })
+	swapOrchestrator(t, func(int, string, any) (string, error) { return `{"waiting":true}`, nil })
+	if w := homepageReq("POST", "/api/homepage/assistant", `{"text":"hi","repo":"/gone"}`); w.Code != 200 {
+		t.Errorf("= %d %s", w.Code, w.Body)
+	}
+}
+
+func TestReposAPIReportsCheckedOutBranch(t *testing.T) {
+	workspace, repo := homepageRepos(t)
+	git := func(dir string, args ...string) {
+		t.Helper()
+		if out, err := gitWrite(dir, args...); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	get := func() (string, string) {
+		w := httptest.NewRecorder()
+		handleReposAPI(w, httptest.NewRequest("GET", "/api/repos", nil))
+		var got struct {
+			WorkspaceBranch string     `json:"workspaceBranch"`
+			Repos           []RepoInfo `json:"repos"`
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || len(got.Repos) != 1 {
+			t.Fatalf("repos = %s (%v)", w.Body, err)
+		}
+		return got.WorkspaceBranch, got.Repos[0].Branch
+	}
+	if ws, r := get(); ws != "" || r != "main" {
+		t.Errorf("= %q %q, want no branch outside git, and main", ws, r)
+	}
+	git(workspace, "init", "-q", "-b", "trunk") // no commit yet
+	git(repo, "checkout", "-q", "-b", "fix/login")
+	if ws, r := get(); ws != "trunk" || r != "fix/login" {
+		t.Errorf("= %q %q", ws, r)
+	}
+	git(repo, "checkout", "-q", "--detach")
+	if _, r := get(); r != "detached HEAD" {
+		t.Errorf("detached = %q", r)
+	}
+}

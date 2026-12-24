@@ -2,10 +2,12 @@
 // modules/homepage-assistant.js, which decides what to show.
 import { chatFrameUrl, createHomepageAssistant, defaultAgent } from '/modules/homepage-assistant.js';
 import { probeUntilReady } from '/modules/reconnect.js';
+import { defaultRepo, loadRecency, recordUsage, repoOptions } from '/modules/repo-list.js';
 
 const API = '/api/homepage/assistant';
 const COLLAPSED_KEY = 'swe-swe-homepage-assistant-collapsed';
 const AGENT_KEY = 'swe-swe-homepage-assistant-agent';
+const REPO_KEY = 'swe-swe-homepage-assistant-repo';
 const POLL_MS = 5000;
 const STATUS = { starting: 'Starting...', down: 'The assistant is not responding.' };
 
@@ -58,6 +60,41 @@ function init(root) {
         try { localStorage.setItem(AGENT_KEY, agents.value); } catch (e) { /* storage off */ }
     });
 
+    const repos = el('repo-select');
+    let lastRepo = null; // kept even while that repo is missing from the list
+    try { lastRepo = localStorage.getItem(REPO_KEY); } catch (e) { /* storage off */ }
+    repos.addEventListener('change', () => {
+        lastRepo = repos.value;
+        repos.title = repos.selectedOptions[0].textContent;
+        try { localStorage.setItem(REPO_KEY, lastRepo); } catch (e) { /* storage off */ }
+    });
+    let reposLoaded = null; // Send waits for it, so it uses the repo shown
+
+    // Read again each time the box appears: repos and branches change.
+    async function loadRepos() {
+        let data = {};
+        let failed = false;
+        try {
+            const res = await fetch('/api/repos', { credentials: 'same-origin' });
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            data = await res.json();
+        } catch (e) {
+            failed = true; // the menu then says it will be the default workspace
+        }
+        const options = repoOptions(data, loadRecency());
+        repos.replaceChildren(...options.map((o) => new Option(o.label, o.value)));
+        repos.value = defaultRepo(options, lastRepo);
+        repos.title = repos.selectedOptions[0].textContent;
+        repos.dataset.choice = options.length > 1 || failed ? '1' : '';
+        showRepos();
+    }
+
+    function showRepos() {
+        const state = root.dataset.state;
+        el('repo').hidden = !repos.dataset.choice || (state !== 'starter' && state !== 'starting');
+        repos.disabled = state === 'starting';
+    }
+
     function newFrame(url) {
         const f = document.createElement('iframe');
         f.className = 'assistant-chat__frame';
@@ -76,6 +113,8 @@ function init(root) {
             el('retry').hidden = state !== 'down';
             el('agent').hidden = installed.length < 2 || (state !== 'starter' && state !== 'starting');
             agents.disabled = state === 'starting';
+            if (state === 'starter') reposLoaded = loadRepos();
+            showRepos();
             const open = el('open');
             open.hidden = !(info && info.url);
             if (info && info.url) open.href = info.url;
@@ -116,7 +155,10 @@ function init(root) {
             get: () => call('GET', ''),
             starter: () => call('POST', '/starter', {}),
             send: async (msg) => {
-                const info = await call('POST', '', { ...msg, assistant: agents.value });
+                await reposLoaded;
+                const repo = repos.value;
+                const info = await call('POST', '', { ...msg, assistant: agents.value, repo });
+                recordUsage(repo);
                 refreshSessionList();
                 return info;
             },
@@ -136,7 +178,8 @@ function init(root) {
     function setCollapsed(on) {
         root.classList.toggle('assistant-chat--collapsed', on);
         toggle.setAttribute('aria-expanded', String(!on));
-        toggle.textContent = on ? 'Expand' : 'Collapse';
+        toggle.title = on ? 'Expand' : 'Collapse';
+        toggle.setAttribute('aria-label', toggle.title);
     }
     let collapsed = false;
     try { collapsed = localStorage.getItem(COLLAPSED_KEY) === '1'; } catch (e) { /* storage off */ }
