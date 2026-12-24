@@ -63,6 +63,7 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	l := &portalLink{peer: peer, since: time.Now()}
 	l.mux = newPortalMux(conn, false, func(s *tunnelStream, target string) { p.handleStream(l, s, target) }, func(ctl tunnelControl) { p.receive(l, ctl) })
+	l.mux.self = st.BoxID
 	p.serveLink(l, st.Key)
 }
 

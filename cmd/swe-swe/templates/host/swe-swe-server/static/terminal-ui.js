@@ -2575,6 +2575,12 @@ class TerminalUI extends HTMLElement {
         } catch (e) { /* this machine is not reachable; the status line says so */ }
         const el = this.querySelector('.terminal-ui__team-notice');
         if (!el || asked !== this._teamNoticeAsked) return;
+        const listed = st && (st.sessions || []).find((s) => s.uuid === this.uuid);
+        if (listed && listed.box && listed.box !== this.teamBox) { // renamed since
+            this.dataset.teamBox = listed.box;
+            const name = this.querySelector('.terminal-ui__team-box');
+            if (name) name.textContent = 'On ' + listed.box;
+        }
         const notice = teamSessionNotice(st, this.uuid, this.teamBox);
         const text = notice ? notice.text : '';
         const closed = 'swe-swe:team-notice-closed';

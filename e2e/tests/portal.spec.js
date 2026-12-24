@@ -95,6 +95,19 @@ test.afterAll(async () => {
   for (const page of [hub, owner, guest]) await page?.context().close();
 });
 
+test('the machine name starts from the login name', async () => {
+  await owner.goto('/');
+  await owner.locator('#settings-btn').click();
+  const name = owner.locator('#portal-name');
+  await expect(owner.locator('#portal-name-hint')).toContainText('your team sees "owner"'); // its hostname
+  for (const [stored, shown] of [['Ann', "Ann's machine"], ['User1234', '']]) {
+    await owner.evaluate((n) => localStorage.setItem('swe-swe-username', n), stored);
+    await owner.reload();
+    await expect(name).toHaveValue(shown);
+  }
+  await owner.evaluate(() => localStorage.removeItem('swe-swe-username'));
+});
+
 test('host, join and share', async () => {
   const { join_link: link } = await post(hub, '/api/portal/host', { address: process.env.E2E_PORTAL_ADDRESS, name: 'Hub' });
   for (const [page, name] of [[owner, "Owner's laptop"], [guest, "Guest's laptop"]]) {
@@ -109,13 +122,32 @@ test('host, join and share', async () => {
   await expect(card()).toContainText("On Owner's laptop", { timeout: 15_000 });
 });
 
+test('renaming a machine keeps everyone connected', async () => {
+  const since = async () => (await (await owner.request.get('/api/portal')).json()).boxes[0].since;
+  const before = await since();
+  await owner.goto('/');
+  await owner.locator('#settings-btn').click();
+  const name = owner.locator('#portal-name');
+  await expect(name).toHaveValue("Owner's laptop");
+  for (const next of ['Renamed box', "Owner's laptop"]) {
+    await name.fill(next);
+    await owner.locator('#portal-rename').click();
+    await expect(owner.locator('#portal-status')).toHaveText('Name saved.');
+    await expect(card()).toContainText('On ' + next, { timeout: 15_000 });
+  }
+  expect(await since()).toBe(before);
+  await owner.goBack();
+  await owner.locator('.terminal-ui__terminal').waitFor();
+});
+
 test('the guest types in the terminal and chats', async () => {
   await openAsGuest();
   await typingWorks();
   await expect(notice()).toBeHidden(); // same version everywhere
 
   // An agent starts its chat server itself; here the shell stands in for it.
-  await type(guest, '(sleep 3600 | swe-npx -y @choonkeat/agent-chat >/dev/null 2>&1) &');
+  const local = process.env.E2E_AGENT_CHAT_BIN;
+  await type(guest, `(sleep 3600 | ${local ? '/tmp/agent-chat' : 'swe-npx -y @choonkeat/agent-chat'} >/dev/null 2>&1) &`);
   const [guestChat, ownerChat] = [guest, owner].map((p) => p.frameLocator('.terminal-ui__agent-chat-iframe'));
   await expect(guestChat.locator('#chat-input')).toBeVisible({ timeout: 90_000 });
   await guestChat.locator('#chat-input').fill('hello from the guest');
@@ -124,6 +156,31 @@ test('the guest types in the terminal and chats', async () => {
   // The owner's server tells an idle agent about the message by typing in its
   // terminal, which is a shell here. Let that finish before typing more.
   await expect.poll(() => terminalText(owner)).toContain('command not found');
+
+  if (!local) return; // the published agent-chat may not show names yet
+  const bubble = (chat, text) => chat.locator('.bubble.user', { hasText: text });
+  const says = async (chat, text) => {
+    await chat.locator('#chat-input').fill(text);
+    await chat.locator('#chat-input').press('Enter');
+    for (const c of [guestChat, ownerChat]) await expect(bubble(c, text)).toBeVisible();
+  };
+  const from = async (text, label) => {
+    for (const c of [guestChat, ownerChat]) await expect(bubble(c, text).locator('.bubble-from')).toHaveText(label ? [label] : []);
+  };
+  await from('hello from the guest', "from Guest's laptop");
+  await says(ownerChat, 'typed by the owner');
+  await from('typed by the owner', null);
+  await post(guest, '/api/portal/name', { name: 'Spare laptop' });
+  await expect(async () => {
+    const text = `renamed ${Date.now()}`; // the name takes a moment to get there
+    await says(guestChat, text);
+    await expect(bubble(ownerChat, text).locator('.bubble-from')).toHaveText('from Spare laptop', { timeout: 1000 });
+  }).toPass();
+  await from('hello from the guest', "from Guest's laptop");
+  await post(guest, '/api/portal/name', { name: "Guest's laptop" });
+  for (const [page, who] of [[owner, 'owner'], [guest, 'guest']]) {
+    await page.screenshot({ path: test.info().outputPath(`chat-${who}.png`) });
+  }
 });
 
 test('Preview and Files show the owner\'s', async () => {

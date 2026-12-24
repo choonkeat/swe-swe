@@ -137,6 +137,67 @@ func TestPortalJoinDropReconnect(t *testing.T) {
 	}
 }
 
+// A new name reaches everyone over the links that are already up.
+func TestPortalRenameKeepsLinks(t *testing.T) {
+	var hub, ann, ben fakeShared
+	host, _ := hostTestPortal(t, "Hub", hub.opt)
+	a, b := newTestPortal(t, ann.opt), newTestPortal(t, ben.opt)
+	hub.set("h1")
+	ann.set("a1")
+	joinTestPortal(t, a, host.status().JoinLink, "Ann")
+	joinTestPortal(t, b, host.status().JoinLink, "Ben")
+	eventually(t, "all listed", func() bool { return teamList(b) == "Ann:a1 Hub:h1" && boxNames(host) == "Ann,Ben" })
+	before := host.status().Boxes
+	hubSince := a.status().Boxes[0].Since
+
+	for _, r := range []struct {
+		p    *portal
+		name string
+	}{{a, "Ann's laptop"}, {host, "Office"}} {
+		if err := r.p.rename(r.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	eventually(t, "new names everywhere", func() bool {
+		return teamList(b) == "Ann's laptop:a1 Office:h1" && teamList(host) == "Ann's laptop:a1" &&
+			teamList(a) == "Office:h1" && boxNames(host) == "Ann's laptop,Ben" && boxNames(a) == "Office"
+	})
+	for i, box := range host.status().Boxes {
+		if !box.Since.Equal(before[i].Since) || box.BoxID != before[i].BoxID {
+			t.Errorf("%s was disconnected", box.Name)
+		}
+	}
+	if !a.status().Boxes[0].Since.Equal(hubSince) {
+		t.Error("renaming the host disconnected Ann")
+	}
+
+	dropLinks(host)
+	eventually(t, "reconnected", func() bool {
+		now := host.status().Boxes
+		return len(now) == 2 && now[0].Since.After(before[0].Since)
+	})
+	if got := boxNames(host); got != "Ann's laptop,Ben" {
+		t.Errorf("after reconnecting: %s", got)
+	}
+	if st, err := loadPortalState(a.path); err != nil || st.Name != "Ann's laptop" {
+		t.Errorf("saved: %+v %v", st, err)
+	}
+}
+
+// A box that predates renaming sends no name with its list.
+func TestPortalListWithoutNameKeepsTheIntroduction(t *testing.T) {
+	p := newTestPortal(t)
+	l := &portalLink{peer: portalPeer{BoxID: "b", Name: "Old"}}
+	p.receive(l, tunnelControl{Op: "sessions"})
+	if l.peer.Name != "Old" {
+		t.Errorf("name = %q", l.peer.Name)
+	}
+	p.receive(l, tunnelControl{Op: "sessions", Name: "New\n"})
+	if l.peer.Name != "New" {
+		t.Errorf("name = %q", l.peer.Name)
+	}
+}
+
 func TestPortalLostLinkIsToldInPlainWords(t *testing.T) {
 	host, _ := hostTestPortal(t, "Hub")
 	ann := newTestPortal(t, func(o *portalOptions) { o.retryMin, o.retryMax = time.Minute, time.Minute })
@@ -531,7 +592,7 @@ func TestPortalAPI(t *testing.T) {
 	}
 	key := p.state.Key
 
-	for _, path := range []string{"/api/portal", "/api/portal/host", "/api/portal/join", "/api/portal/leave", "/api/portal/regenerate"} {
+	for _, path := range []string{"/api/portal", "/api/portal/host", "/api/portal/join", "/api/portal/name", "/api/portal/leave", "/api/portal/regenerate"} {
 		for _, method := range []string{"GET", "POST"} {
 			if code, _, raw := call(method, path, `{}`, guest); code != http.StatusForbidden || strings.Contains(raw, key) {
 				t.Errorf("shared-session guest %s %s: %d %s", method, path, code, raw)
@@ -553,6 +614,8 @@ func TestPortalAPI(t *testing.T) {
 		{"POST", "/api/portal/join", `{"link":"https://x.example"}`, 400},
 		{"POST", "/api/portal/join", `{"link":"` + st.JoinLink + `"}`, 400}, // its own link
 		{"POST", "/api/portal/other", "{}", 404},
+		{"GET", "/api/portal/name", "", 405},
+		{"POST", "/api/portal/name", `{"name":" "}`, 400},
 	} {
 		if code, _, raw := call(bad.method, bad.path, bad.body, user); code != bad.code || !strings.Contains(raw, `"error"`) {
 			t.Errorf("%s %s %s: %d %s", bad.method, bad.path, bad.body, code, raw)
@@ -562,12 +625,20 @@ func TestPortalAPI(t *testing.T) {
 		t.Error("a refused request changed the settings")
 	}
 
+	if code, st, _ := call("POST", "/api/portal/name", `{"name":"Hub 2"}`, user); code != 200 || st.Name != "Hub 2" || st.Role != portalHost {
+		t.Errorf("rename: %d %+v", code, st)
+	}
+	call("POST", "/api/portal/name", `{"name":"Hub"}`, user)
+
 	oldLink := st.JoinLink
 	if code, st, _ := call("POST", "/api/portal/regenerate", "", user); code != 200 || st.Role != portalHost || st.JoinLink == oldLink || st.JoinLink == "" {
 		t.Errorf("regenerate: %d %+v", code, st)
 	}
 	if code, st, _ := call("POST", "/api/portal/leave", "", user); code != 200 || st.Role != portalOff || st.JoinLink != "" {
 		t.Errorf("leave: %d %+v", code, st)
+	}
+	if code, _, _ := call("POST", "/api/portal/name", `{"name":"x"}`, user); code != http.StatusConflict {
+		t.Errorf("rename with no portal: %d", code)
 	}
 	if code, _, _ := call("POST", "/api/portal/regenerate", "", user); code != http.StatusConflict {
 		t.Errorf("regenerate while not hosting: %d", code)

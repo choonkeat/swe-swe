@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lo-fi - Sender names in a shared chat</title>
+<!-- Source: /swe-swe:mockup-lo-fi -- lo-fi wireframe. Deliberately rough; do not polish. -->
+<style>
+  :root{--ink:#141414;--paper:#f7f6f2;--grey:#8b8b86;--line:#9a9a94;--grey-lite:#e2e1db;}
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{background:var(--paper);color:var(--ink);font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;padding:28px 24px 80px;line-height:1.35;}
+  .sheet{max-width:1000px;margin:0 auto;}
+  .sheet > h1{font-size:21px;margin:0 0 4px;}
+  .sheet > .caption{font-size:13px;color:#555;margin:0 0 22px;}
+  .box{border:1px solid var(--line);border-radius:3px;background:#fff;padding:14px 16px;}
+  .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--grey);}
+  .title{font-weight:600;font-size:14px;margin:2px 0 10px;}
+  .scribble{height:9px;background:var(--grey-lite);border:1px dashed #cfcec8;border-radius:2px;margin:7px 0;}
+  .scribble.short{width:45%;} .scribble.mid{width:70%;} .scribble.long{width:92%;}
+  .btn{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:9px 18px;font-weight:600;font-size:14px;background:#fff;text-align:center;}
+  .input{border:0;border-bottom:1px solid var(--line);min-width:0;flex:1;padding:2px 2px 6px;color:var(--grey);font-size:13px;}
+  .note{font-size:12px;color:#555;}
+  .flow{display:flex;flex-wrap:wrap;align-items:center;gap:10px;}
+  .node{min-width:118px;max-width:150px;}
+  .arrow{font-size:16px;color:var(--grey);flex:0 0 auto;}
+  /* this sketch */
+  section{margin:0 0 30px;}
+  .row{display:grid;grid-template-columns:minmax(0,1fr) 210px;gap:18px;margin:0 0 18px;align-items:center;}
+  .msg{width:62%;}
+  .msg.user{margin-left:auto;}
+  .from{font-size:12px;color:#555;text-align:right;margin:0 2px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .composer{display:flex;gap:12px;align-items:flex-end;border-top:1px solid var(--line);padding-top:12px;}
+  .phones{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;}
+  .phone{width:320px;max-width:100%;}
+  .phone .msg{width:82%;margin-bottom:16px;}
+  .phone .msg.user{margin-left:auto;}
+  .phone .notes{flex:1;min-width:220px;}
+  @media (max-width:640px){.row{grid-template-columns:1fr;gap:6px;}.msg{width:85%;}}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Sender names in a shared chat</h1>
+  <p class="caption">Lo-fi wireframe -- rough on purpose. Structure &amp; flow only.</p>
+
+  <section>
+    <div class="label">A. Wide screen</div>
+    <div class="title">Same view for the owner and for Ann</div>
+    <div class="box">
+      <div class="row"><div class="msg user"><div class="from">from Ann's machine</div><div class="box"><div class="scribble long"></div><div class="scribble mid"></div></div></div><div class="note">&larr; Typed by a teammate. The machine's name sits above the bubble.</div></div>
+      <div class="row"><div class="msg agent"><div class="box"><div class="scribble long"></div><div class="scribble long"></div><div class="scribble short"></div></div></div><div class="note">&larr; Agent. Unchanged.</div></div>
+      <div class="row"><div class="msg user"><div class="box"><div class="scribble mid"></div></div></div><div class="note">&larr; Typed on the machine the session runs on. No label, as today.</div></div>
+      <div class="composer"><div class="input">Message</div><div class="btn">Send</div></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="label">B. Phone width</div>
+    <div class="title">Same rules, one line only</div>
+    <div class="phones">
+      <div class="phone box">
+        <div class="msg user"><div class="from">from Ann's machine</div><div class="box"><div class="scribble long"></div><div class="scribble mid"></div></div></div>
+        <div class="msg agent"><div class="box"><div class="scribble long"></div><div class="scribble short"></div></div></div>
+        <div class="msg user"><div class="box"><div class="scribble mid"></div></div></div>
+        <div class="msg user"><div class="from">from Ann's very long machine name in the upstairs office</div><div class="box"><div class="scribble long"></div></div></div>
+        <div class="composer"><div class="input">Message</div><div class="btn">Send</div></div>
+      </div>
+      <div class="notes note">
+        <p>1. Labelled: a teammate.</p>
+        <p>2. Agent.</p>
+        <p>3. No label: the owner's machine.</p>
+        <p>4. A long name is cut off with "..." and never wraps.</p>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="label">C. What the agent receives</div>
+    <div class="title">The name comes before the words</div>
+    <div class="box">
+      <div>User said: <b>[from Ann's machine]</b> <span class="scribble" style="display:inline-block;width:35%;margin:0"></span></div>
+      <div style="margin-top:10px">User said: <span class="scribble" style="display:inline-block;width:35%;margin:0"></span></div>
+    </div>
+  </section>
+
+  <section>
+    <div class="label">D. Where the name comes from</div>
+    <div class="title">Set by the servers, never by the browser</div>
+    <div class="flow">
+      <div class="box node">Ann types on her machine</div><div class="arrow">&rarr;</div>
+      <div class="box node">Portal host notes which machine</div><div class="arrow">&rarr;</div>
+      <div class="box node">Owner's server adds the name</div><div class="arrow">&rarr;</div>
+      <div class="box node">Everyone sees the label</div>
+    </div>
+  </section>
+</div>
+</body>
+</html>

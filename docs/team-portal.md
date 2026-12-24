@@ -25,6 +25,14 @@ old link stops working and everyone has to join again with the new one.
 > its terminal, on the machine it runs on. Send it like a password. If it gets
 > out, regenerate it.
 
+### Name a machine
+
+The name is what your team sees on each session ("On Ann's laptop"). It starts
+as the name you logged in with, as in "Ann's machine". If you leave it empty, the section says which
+name your team sees instead. To change it later, edit it in the same section and press
+**Save name**. Nobody is disconnected. If the host runs an older swe-swe, the
+team sees the new name after this machine next reconnects.
+
 ## Share a session
 
 Tick **Shared on {address}** in the New Session dialog, or later in the
@@ -42,6 +50,11 @@ Shared sessions are listed under **Shared by your team** on the homepage. Press
 
 - What you type and change happens on the owner's machine: a file edited in
   Files is their file.
+- In the chat, your messages have "from Ann's machine" above them, for everyone,
+  in the saved chat log and for the agent. It is the machine's name at the time.
+  Messages typed on the owner's machine have no name. This needs a current
+  swe-swe and agent-chat on the owner's machine; if only the host is older, it
+  says "from a teammate".
 - Your saved logins and signing keys are not sent to it.
 - **Leave** closes it on your machine only. **End** ends it for everyone.
 

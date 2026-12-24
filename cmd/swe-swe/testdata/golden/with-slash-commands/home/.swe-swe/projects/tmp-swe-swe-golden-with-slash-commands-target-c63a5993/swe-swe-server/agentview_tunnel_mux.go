@@ -80,8 +80,16 @@ type tunnelControl struct {
 	Bytes  int    `json:"bytes,omitempty"`
 	// Sessions is the "sessions" op: see portal_share.go.
 	Sessions []portalSession `json:"sessions,omitempty"`
+	// Name, on the "sessions" op, is the sender's current name: it can change
+	// after the introduction. Absent from boxes that predate renaming.
+	Name string `json:"name,omitempty"`
 	// Boxes, from the host: whose sessions the list covers.
 	Boxes []string `json:"boxes,omitempty"`
+	// Names, from the host: every connected box's current name, by id.
+	Names map[string]string `json:"names,omitempty"`
+	// From, on "open" from the host, is the id of the box the stream comes
+	// from: the host's own, or the one it passes the stream on for.
+	From string `json:"from,omitempty"`
 }
 
 // portalStreamWindow is how far a portal stream's sender may run ahead of its
@@ -134,6 +142,8 @@ type tunnelMux struct {
 	pace   *linkPacer // set with window
 	// onTarget replaces onOpen on portal links.
 	onTarget func(s *tunnelStream, target string)
+	// self, on the portal host, goes out as From on streams of its own.
+	self string
 
 	// onOpen runs in its own goroutine when the peer opens a stream (the
 	// handler dials a local port and must not stall the read loop).
@@ -205,6 +215,7 @@ func (m *tunnelMux) handleControl(ctl tunnelControl) {
 	switch ctl.Op {
 	case "open":
 		s := newTunnelStream(ctl.Stream, ctl.Port, m)
+		s.from = ctl.From
 		m.mu.Lock()
 		if m.closed {
 			m.mu.Unlock()
@@ -276,7 +287,7 @@ func (m *tunnelMux) openStream(port int) (*tunnelStream, error) {
 
 // openTarget opens a stream by name (portal links only).
 func (m *tunnelMux) openTarget(target string) (*tunnelStream, error) {
-	return m.open(tunnelControl{Target: target})
+	return m.open(tunnelControl{Target: target, From: m.self})
 }
 
 func (m *tunnelMux) open(ctl tunnelControl) (*tunnelStream, error) {
@@ -370,6 +381,7 @@ func (m *tunnelMux) failAll(err error) {
 type tunnelStream struct {
 	id   uint32
 	port int
+	from string // tunnelControl.From of a stream the peer opened
 	mux  *tunnelMux
 
 	mu       sync.Mutex

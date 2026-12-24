@@ -3,7 +3,7 @@
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 
 const POLL_MS = 3000;
 const $ = (id) => document.getElementById(id);
@@ -22,10 +22,31 @@ function el(tag, className, text) {
     return e;
 }
 
+function suggestedName() {
+    try {
+        return suggestedMachineName(localStorage.getItem('swe-swe-username'));
+    } catch (e) {
+        return ''; // no storage, no suggestion
+    }
+}
+
+// What the user is typing must survive the poll.
+let nameEdited = false;
+function renderName() {
+    const name = $('portal-name');
+    if (!nameEdited) name.value = status.name || suggestedName();
+    const hint = nameHint(name.value, status);
+    $('portal-name-hint').textContent = hint;
+    show($('portal-name-hint'), !!hint);
+    show($('portal-rename'), status.role !== 'off');
+    $('portal-rename').disabled = !name.value.trim() || name.value.trim() === status.name;
+}
+
 function renderSettings() {
     const pane = $('portal-pane');
     if (!pane) return;
     const role = status.role;
+    renderName();
     show($('portal-off'), role === 'off');
     show($('portal-on'), role !== 'off');
     show($('portal-host-tools'), role === 'host');
@@ -135,11 +156,15 @@ function act(button, action, body, done) {
         .then((r) => r.json().catch(() => ({})).then((data) => {
             if (!r.ok) throw new Error(data.error || 'the server answered ' + r.status);
             generation++;
+            if (body && 'name' in body) nameEdited = false; // it is saved now
             apply(data);
             say(done);
         }))
         .catch((err) => say('Not done: ' + err.message + '.', true))
-        .then(() => { button.disabled = false; });
+        .then(() => {
+            button.disabled = false;
+            if (status) renderName();
+        });
 }
 
 function wireSettings() {
@@ -153,6 +178,22 @@ function wireSettings() {
     };
     address.addEventListener('input', warn);
     warn();
+
+    const name = $('portal-name');
+    const rename = $('portal-rename');
+    name.addEventListener('input', () => {
+        nameEdited = true;
+        if (status) renderName();
+    });
+    name.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' && !e.isComposing && !rename.hidden && !rename.disabled) {
+            e.preventDefault();
+            rename.click();
+        }
+    });
+    rename.addEventListener('click', () => {
+        act(rename, 'name', { name: name.value }, 'Name saved.');
+    });
 
     $('portal-host').addEventListener('click', (e) => {
         act(e.currentTarget, 'host', { address: address.value, name: $('portal-name').value }, 'Hosting. Send the link to your team.');

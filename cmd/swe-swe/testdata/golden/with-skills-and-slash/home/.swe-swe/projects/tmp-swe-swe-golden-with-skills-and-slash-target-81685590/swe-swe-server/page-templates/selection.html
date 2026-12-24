@@ -1128,6 +1128,7 @@
         .portal__row { display: flex; gap: 8px; }
         .portal__row .dialog__input { flex: 1; min-width: 0; }
         .portal__summary { font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; word-break: break-word; }
+        .portal__hint { font-size: 12px; color: var(--text-secondary); margin: 6px 0 12px; word-break: break-word; }
         .portal__warning { font-size: 12px; color: #ef4444; margin: 6px 0 0; }
         #portal-host-tools { margin-bottom: 8px; }
         #portal-regenerate { margin-top: 8px; }
@@ -2839,9 +2840,13 @@
             <div class="dialog__field" id="portal-pane">
                 <label class="dialog__label">Team portal</label>
                 <p class="settings-env__hint">See sessions your teammates share from their own swe-swe. One machine hosts; the others join with its link. Everyone who joins has full control of the shared sessions.</p>
+                <label class="portal__label" for="portal-name">This machine's name, as your team sees it</label>
+                <div class="portal__row">
+                    <input type="text" class="dialog__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's machine" aria-describedby="portal-name-hint">
+                    <button type="button" class="settings-env__btn" id="portal-rename" hidden>Save name</button>
+                </div>
+                <p class="portal__hint" id="portal-name-hint" hidden></p>
                 <div id="portal-off">
-                    <label class="portal__label" for="portal-name">This machine's name, as your team sees it</label>
-                    <input type="text" class="dialog__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's laptop">
                     <label class="portal__label" for="portal-join-link">Join a portal: paste the link you were sent</label>
                     <div class="portal__row">
                         <input type="text" class="dialog__input" id="portal-join-link" autocomplete="off" spellcheck="false" placeholder="https://.../swe-swe-portal/connect#...">
@@ -3042,6 +3047,11 @@
             <section class="sessions-section" id="team-sessions" hidden>
                 <div class="section-header">
                     <div class="section-header__left">
+                        <svg class="section-header__icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <circle cx="9" cy="8" r="4" stroke="currentColor" stroke-width="2"/>
+                            <path d="M2 21V19C2 16.8 3.8 15 6 15H12C14.2 15 16 16.8 16 19V21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M16 4.1C17.8 4.6 19 6.2 19 8C19 9.8 17.8 11.4 16 11.9M19 15.1C20.8 15.6 22 17.2 22 19V21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
                         <h2 class="section-header__title">Shared by your team</h2>
                     </div>
                     <span class="session-card__meta-item" id="team-sessions-host"></span>

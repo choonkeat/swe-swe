@@ -48,7 +48,35 @@ type portalState struct {
 	// BoxID identifies this box to the portal. Created on first use, then kept
 	// across leaving and re-joining.
 	BoxID string `json:"box_id,omitempty"`
-	Name  string `json:"name,omitempty"`
+	// Name is empty until a person picks one: see nameOrDefault.
+	Name string `json:"name,omitempty"`
+}
+
+// nameOrDefault is the name other boxes see when nobody types one.
+// The browser suggests one from the login name (portal.js), which this side never
+// learns, so this is for when there is none.
+func (st portalState) nameOrDefault() string {
+	if st.Name != "" {
+		return st.Name
+	}
+	if u := localUnique(); u != "" {
+		return u
+	}
+	host, _ := os.Hostname()
+	return fallbackPortalName(host)
+}
+
+// containerIDRE matches the hostname Docker makes up: it names nothing.
+var containerIDRE = regexp.MustCompile(`^[0-9a-f]{12}$`)
+
+func fallbackPortalName(hostname string) string {
+	if hostname == "" {
+		return "swe-swe"
+	}
+	if containerIDRE.MatchString(hostname) {
+		return "swe-swe " + hostname[:4] // still tells two of them apart
+	}
+	return hostname
 }
 
 func portalStatePath() string {
@@ -69,6 +97,9 @@ func loadPortalState(path string) (portalState, error) {
 	var st portalState
 	if err := json.Unmarshal(data, &st); err != nil {
 		return off, fmt.Errorf("%s: %w", path, err)
+	}
+	if containerIDRE.MatchString(st.Name) {
+		st.Name = "" // earlier versions saved the container's id; nobody chose it
 	}
 	switch st.Role {
 	case portalOff:

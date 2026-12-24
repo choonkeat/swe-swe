@@ -99,3 +99,21 @@ func TestPortalJoinLink(t *testing.T) {
 		}
 	}
 }
+
+func TestPortalNameNobodyChose(t *testing.T) {
+	for host, want := range map[string]string{"71794ca14eaa": "swe-swe 7179", "anns-mbp": "anns-mbp", "": "swe-swe"} {
+		if got := fallbackPortalName(host); got != want {
+			t.Errorf("fallbackPortalName(%q) = %q, want %q", host, got, want)
+		}
+	}
+	// Saved by an earlier version, which used the container's id.
+	path := filepath.Join(t.TempDir(), "portal", "state.json")
+	for saved, want := range map[string]string{"71794ca14eaa": "", "Ann": "Ann"} {
+		if err := savePortalState(path, portalState{Role: portalOff, Name: saved}); err != nil {
+			t.Fatal(err)
+		}
+		if st, err := loadPortalState(path); err != nil || st.Name != want {
+			t.Errorf("saved %q, loaded %q, %v; want %q", saved, st.Name, err, want)
+		}
+	}
+}
