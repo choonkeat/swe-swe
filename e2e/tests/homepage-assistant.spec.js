@@ -102,3 +102,124 @@ test.describe('repo menu', () => {
     expect((await repoMenu(page).boundingBox()).width, 'the repo name is readable').toBeGreaterThan(180);
   });
 });
+
+// Session cards as the server renders them, without any session behind them.
+// A live-sessions poll would mark unknown cards as ended, so it says nothing.
+async function setCards(page, n) {
+  await page.evaluate((count) => {
+    document.querySelector('.sessions-list').innerHTML = Array.from({ length: count }, (_, i) => `
+      <div class="session-card"><div class="session-card__top"><div class="session-card__info">
+        <div class="session-card__repo"><span class="session-card__repo-text">Session ${i + 1} with quite a long name me/box@main</span></div>
+      </div><span class="agent-badge">claude</span></div>
+      <div class="session-card__summary">Agent: a long line about what it is doing right now, and more</div>
+      <div class="session-card__meta"><span class="session-card__meta-item">1 active</span></div>
+      <div class="session-card__actions"><a class="btn-join"><span>Join Session</span></a><button class="btn-end">End</button></div></div>`).join('');
+  }, n);
+}
+
+const rect = (locator) => locator.boundingBox();
+
+test.describe('beside the sessions', () => {
+  const open = async (page, w, h, found = RUNNING) => {
+    await page.setViewportSize({ width: w, height: h });
+    const stubbed = await stub(page, { found });
+    await page.goto('/');
+    await expect(box(page)).toHaveAttribute('data-state', found.uuid ? 'running' : 'starter', EXPECT);
+    return stubbed;
+  };
+  const cards = (page) => page.locator('.sessions-list .session-card');
+  const newSession = (page) => page.locator('#btn-new-session');
+
+  for (const [name, w, h] of [['iPad landscape', 1180, 750], ['small iPad landscape', 1024, 700], ['desktop', 1440, 900]]) {
+    test(`${name}: two thirds, a column of cards, the rest three across below`, async ({ page }) => {
+      await open(page, w, h);
+      for (const n of [0, 1, 2, 7]) {
+        await setCards(page, n);
+        const chat = await rect(box(page));
+        const button = await rect(newSession(page));
+        const title = await rect(page.getByRole('heading', { name: 'Active Sessions' }));
+        const layout = await rect(page.locator('.assistant-layout'));
+        expect(chat.width / layout.width, `${n} cards`).toBeGreaterThan(0.63);
+        expect(chat.width / layout.width, `${n} cards`).toBeLessThan(0.68);
+        expect(title.x).toBeGreaterThan(chat.x + chat.width);
+        expect(title.height, 'title on one line').toBeLessThan(40);
+        expect(button.height, 'button on one line').toBeLessThan(50);
+        expect(button.y).toBeGreaterThanOrEqual(chat.y - 1);
+        expect(button.y).toBeLessThan(chat.y + 30);
+        expect(chat.height, `${n} cards: the chat keeps its size`).toBeLessThan(560);
+        expect(chat.height).toBeGreaterThan(400);
+        for (let i = 0; i < n; i++) {
+          const c = await rect(cards(page).nth(i));
+          if (i < 2) {
+            expect(c.x, `card ${i} is beside the chat`).toBeGreaterThan(chat.x + chat.width);
+            expect(c.y + c.height).toBeLessThanOrEqual(chat.y + chat.height + 1);
+          } else {
+            expect(c.y, `card ${i} is below the chat`).toBeGreaterThan(chat.y + chat.height);
+            const col = Math.round((c.x - layout.x) / (layout.width / 3));
+            expect(col, `card ${i} is in reading order`).toBe((i - 2) % 3);
+          }
+          expect(c.height, 'cards are not stretched').toBeLessThan(260);
+        }
+        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
+      }
+    });
+  }
+
+  for (const [name, w, h] of [['phone', 390, 844], ['iPad portrait', 820, 1180], ['large iPad portrait', 1024, 1366]]) {
+    test(`${name}: full width, sessions below`, async ({ page }) => {
+      await open(page, w, h);
+      await setCards(page, 3);
+      const chat = await rect(box(page));
+      expect(chat.width).toBe(w - 32);
+      expect((await rect(newSession(page))).y).toBeGreaterThan(chat.y + chat.height);
+    });
+  }
+
+  test('the small text box and a collapsed chat stay full width', async ({ page }) => {
+    await open(page, 1180, 750, {});
+    await setCards(page, 3);
+    expect((await rect(box(page))).width).toBe(1148);
+    await page.unroute('**/api/homepage/assistant');
+    await open(page, 1180, 750);
+    await setCards(page, 3);
+    await page.locator('[data-assistant="collapse"]').click();
+    const chat = await rect(box(page));
+    expect(chat.width).toBe(1148);
+    expect((await rect(newSession(page))).y).toBeGreaterThan(chat.y + chat.height);
+  });
+
+  test('changing the layout keeps the chat and a half-typed message; teammates stay below', async ({ page }) => {
+    const w = await open(page, 1180, 750);
+    await setCards(page, 1);
+    await page.evaluate(() => { document.getElementById('team-sessions').hidden = false; });
+    const draft = page.frameLocator('.assistant-chat__frame').locator('#draft');
+    await draft.fill('half a thought');
+    await page.setViewportSize({ width: 820, height: 1180 });
+    await page.setViewportSize({ width: 1180, height: 750 });
+    await page.locator('[data-assistant="collapse"]').click();
+    await page.locator('[data-assistant="collapse"]').click();
+    await expect(draft).toHaveValue('half a thought');
+    expect(w.chatLoads).toBe(1);
+    const chat = await rect(box(page));
+    const frame = await rect(page.locator('.assistant-chat__frame'));
+    expect(chat.y + chat.height - frame.y - frame.height, 'the chat fills its box').toBeLessThan(3);
+    const team = await rect(page.locator('#team-sessions'));
+    expect(team.y).toBeGreaterThan(chat.y + chat.height);
+    expect(team.width).toBe(1148);
+  });
+
+  test('a first Send moves to the split, and the replaced session list keeps it', async ({ page }) => {
+    await open(page, 1180, 750, {});
+    const listReplaced = page.evaluate(() => new Promise((done) => {
+      const old = document.querySelector('.sessions-list');
+      new MutationObserver(() => old.isConnected || done(true)).observe(document.body, { childList: true, subtree: true });
+    }));
+    await page.frameLocator('.assistant-chat__frame').locator('#send').click();
+    await expect(box(page)).toHaveAttribute('data-state', 'running', EXPECT);
+    await listReplaced;
+    await setCards(page, 1);
+    const chat = await rect(box(page));
+    expect(chat.width).toBeLessThan(800);
+    expect((await rect(cards(page).first())).x).toBeGreaterThan(chat.x + chat.width);
+  });
+});
