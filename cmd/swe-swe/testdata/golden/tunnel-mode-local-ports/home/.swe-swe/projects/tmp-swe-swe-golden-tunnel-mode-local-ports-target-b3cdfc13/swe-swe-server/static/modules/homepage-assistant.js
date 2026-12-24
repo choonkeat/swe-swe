@@ -43,6 +43,7 @@ export function chatFrameUrl(info, pageUrl) {
         u.searchParams.set('files_url', buildFilesUrl(u.origin, info.uuid) + '/');
     } else {
         u.searchParams.set('starter', '1');
+        u.searchParams.set('complete', '1'); // we answer its '/' (see onMessage)
     }
     return u.href;
 }
@@ -82,10 +83,11 @@ export function buttonIcon({ open, exists }) {
  * @typedef {{repo: string, agent: string}} Pair
  * @param {object} deps
  * @param {object} deps.api - get(), starter(), prepare(pair),
- *   send({text, files, pair}), input({uuid, action, text})
+ *   send({text, files, pair}), input({uuid, action, text}),
+ *   commands({pair, query}) -> Promise<results>
  * @param {object} deps.view -
  *   render({state, info, open, exists, available, offer}),
- *   loadFrame(info) -> Promise, post(message), setHeight(px),
+ *   loadFrame(info) -> Promise, post(message), setHeight(px, list),
  *   showPair(pair), pair() -> Promise<Pair>, sessionsChanged(),
  *   confirmEnd(uuid) -> Promise<boolean>: ask, and end it; false = not ended
  * @param {(url: string) => void} deps.navigate
@@ -243,8 +245,20 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
         if (running && await view.confirmEnd(running.uuid)) await ended();
     }
 
+    // '/' in the text box: the commands of the pair in the menu.
+    async function complete({ id, query }) {
+        const answer = { type: 'agent-chat-starter-completions', id };
+        try {
+            answer.results = await api.commands({ pair: await view.pair(), query: query || '' });
+        } catch (e) {
+            answer.error = (e && e.message) || 'could not list the commands';
+        }
+        view.post(answer);
+    }
+
     /** Another repo / model was picked. */
     async function changePair(next) {
+        if (state === 'starter') view.post({ type: 'agent-chat-starter-completions-changed' });
         if (running) {
             const old = pair;
             if (next.repo === old.repo && next.agent === old.agent) return;
@@ -295,7 +309,9 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
         if (d.type === 'agent-chat-starter-ready') {
             if (ready) ready();
         } else if (d.type === 'agent-chat-starter-height') {
-            view.setHeight(d.height);
+            view.setHeight(d.height, d.list || 0);
+        } else if (d.type === 'agent-chat-starter-complete' && state === 'starter') {
+            return complete(d);
         } else if (d.type === 'agent-chat-starter-send' && state === 'starter') {
             return send(d);
         }

@@ -264,6 +264,7 @@ const pairGoneText = "that repo and agent cannot be used here; pick another"
 //	POST /api/homepage/assistant          send a message, creating it if needed
 //	POST /api/homepage/assistant/starter  make sure the starter runs
 //	POST /api/homepage/assistant/input    type into the assistant's terminal
+//	POST /api/homepage/assistant/commands the "/" list for a repo + agent pair
 func handleHomepageAssistantAPI(w http.ResponseWriter, r *http.Request) {
 	if requestCookieScope(r) != "" {
 		http.Error(w, "forbidden", http.StatusForbidden)
@@ -314,6 +315,8 @@ func handleHomepageAssistantAPI(w http.ResponseWriter, r *http.Request) {
 		writeHomepageJSON(w, homepageAssistant{ChatPath: "/proxy/" + starterProxyID + "/agentchat/"})
 	case "/input":
 		handleHomepageInput(w, r)
+	case "/commands":
+		handleHomepageCommands(w, r)
 	default:
 		http.NotFound(w, r)
 	}
@@ -349,6 +352,32 @@ func handleHomepagePrepare(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// handleHomepageCommands answers "/" in the starter, which has no session to ask
+// about. It lists what a session of this pair would, and starts nothing.
+func handleHomepageCommands(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Repo      string `json:"repo"`
+		Assistant string `json:"assistant"`
+		Query     string `json:"query"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	pair, ok := pickAssistantPair(req.Repo, req.Assistant)
+	if !ok {
+		http.Error(w, pairGoneText, http.StatusBadRequest)
+		return
+	}
+	var format SlashCommandFormat
+	for _, a := range availableAssistants {
+		if a.Binary == pair.Agent {
+			format = a.SlashCmdFormat
+		}
+	}
+	writeHomepageJSON(w, autocompleteResponse{Results: commandCompletions(pair.Agent, format, pair.Repo, req.Query)})
 }
 
 func handleHomepageSend(w http.ResponseWriter, r *http.Request) {

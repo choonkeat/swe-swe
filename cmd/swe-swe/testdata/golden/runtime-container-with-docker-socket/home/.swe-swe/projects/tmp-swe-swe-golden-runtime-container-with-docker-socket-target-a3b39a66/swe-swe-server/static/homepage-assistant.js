@@ -144,8 +144,10 @@ function init(root) {
         post(msg) {
             if (frame && frame.contentWindow) frame.contentWindow.postMessage(msg, location.origin);
         },
-        setHeight(px) {
+        setHeight(px, list) {
             if (px > 0) body.style.setProperty('--starter-height', Math.min(px, 320) + 'px');
+            body.style.setProperty('--starter-list', Math.min(list, 320) + 'px');
+            root.toggleAttribute('data-list-open', list > 0);
         },
         showPair(pair) {
             current = pair;
@@ -171,6 +173,8 @@ function init(root) {
                 return info;
             },
             input: (msg) => call('POST', '/input', msg),
+            commands: async ({ pair, query }) =>
+                (await call('POST', '/commands', { repo: pair.repo, assistant: pair.agent, query })).results,
         },
         view,
         navigate: (url) => location.assign(url),

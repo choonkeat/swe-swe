@@ -22,7 +22,7 @@ const EXPECT = { timeout: 10_000 };
 
 // w.found: what GET /api/homepage/assistant answers. w also records requests.
 async function stub(page, found = NONE) {
-  const w = { found, sends: [], prepares: [], ends: [], chatLoads: 0, starterLoads: 0 };
+  const w = { found, sends: [], prepares: [], commands: [], ends: [], chatLoads: 0, starterLoads: 0 };
   const html = (body) => ({ contentType: 'text/html', body });
   await page.route('**/proxy/starter/agentchat/**', (r) => {
     if (r.request().isNavigationRequest()) w.starterLoads++;
@@ -38,6 +38,10 @@ async function stub(page, found = NONE) {
     w.prepares.push(r.request().postDataJSON());
     w.found = { ...NONE, prepared: true, repo: w.prepares.at(-1).repo, agent: w.prepares.at(-1).assistant };
     return r.fulfill({ status: 204 });
+  });
+  await page.route('**/api/homepage/assistant/commands', (r) => {
+    w.commands.push(r.request().postDataJSON());
+    return r.fulfill({ json: { results: [{ v: 'deploy' }] } });
   });
   await page.route('**/api/homepage/assistant', (r) => {
     if (r.request().method() === 'GET') return r.fulfill({ json: w.found });
@@ -169,6 +173,46 @@ test.describe('the first message', () => {
       const w = await open(page);
       await act(chat(page));
       await expect.poll(() => w.prepares.length).toBe(1);
+    });
+  }
+});
+
+test.describe("'/' commands", () => {
+  // The frame says how much room its open list needs above the text box.
+  const list = (page, px) => chat(page).locator('body').evaluate((_, list) => {
+    parent.postMessage({ type: 'agent-chat-starter-height', height: 80, list }, '*');
+  }, px);
+
+  test('are asked for the pair in the menu, without starting anything', async ({ page }) => {
+    const w = await open(page);
+    const answers = () => chat(page).locator('body').evaluate(() => window.answers);
+    await chat(page).locator('body').evaluate(() => {
+      window.answers = [];
+      addEventListener('message', (e) => window.answers.push(e.data));
+      parent.postMessage({ type: 'agent-chat-starter-complete', id: 1, trigger: '/', query: 'de' }, '*');
+    });
+    await expect.poll(answers, EXPECT).toEqual([{ type: 'agent-chat-starter-completions', id: 1, results: [{ v: 'deploy' }] }]);
+    expect(w.commands).toEqual([{ repo: '/workspace', assistant: 'claude', query: 'de' }]);
+    expect(w.prepares).toEqual([]);
+  });
+
+  for (const size of [[1440, 900], [390, 760]]) {
+    test(`the list opens above a text box that stays put at ${size[0]}px`, async ({ page }) => {
+      await open(page, NONE, size);
+      const frame = page.locator('.assistant-chat__frame');
+      await expect.poll(async () => (await rect(frame)).height).toBe(80);
+      const before = await rect(frame);
+      const pageHeight = () => page.evaluate(() => document.documentElement.scrollHeight);
+      const tall = await pageHeight();
+      await list(page, 150);
+      await expect.poll(async () => (await rect(frame)).height).toBe(230);
+      const after = await rect(frame);
+      expect(after.y + after.height).toBeCloseTo(before.y + before.height, 0);
+      expect(await pageHeight()).toBe(tall);
+      // On top of the page, not cut off by the box.
+      expect(await page.evaluate(([x, y]) => document.elementFromPoint(x, y)?.className, [after.x + 20, after.y + 5])).toContain('assistant-chat__frame');
+      await list(page, 0);
+      await expect.poll(async () => (await rect(frame)).height).toBe(80);
     });
   }
 });
