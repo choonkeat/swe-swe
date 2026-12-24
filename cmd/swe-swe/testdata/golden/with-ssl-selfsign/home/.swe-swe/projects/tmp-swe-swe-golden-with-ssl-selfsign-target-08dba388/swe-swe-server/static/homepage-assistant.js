@@ -178,7 +178,8 @@ function init(root) {
     function setCollapsed(on) {
         root.classList.toggle('assistant-chat--collapsed', on);
         toggle.setAttribute('aria-expanded', String(!on));
-        toggle.textContent = on ? 'Expand' : 'Collapse';
+        toggle.title = on ? 'Expand' : 'Collapse';
+        toggle.setAttribute('aria-label', toggle.title);
     }
     let collapsed = false;
     try { collapsed = localStorage.getItem(COLLAPSED_KEY) === '1'; } catch (e) { /* storage off */ }

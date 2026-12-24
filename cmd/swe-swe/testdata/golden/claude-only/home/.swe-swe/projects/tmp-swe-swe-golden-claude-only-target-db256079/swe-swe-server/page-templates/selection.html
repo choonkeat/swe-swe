@@ -427,6 +427,22 @@
             margin-left: 4px;
             vertical-align: -2px;
         }
+        .assistant-chat__btn--collapse {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            width: 34px;
+            height: 30px;
+            padding: 0;
+        }
+        .assistant-chat__btn--collapse svg {
+            width: 18px;
+            height: 18px;
+            margin: 0;
+        }
+        .assistant-chat__btn--collapse[aria-expanded="false"] svg {
+            transform: rotate(180deg);
+        }
         .assistant-chat__btn:hover {
             color: var(--text-bright);
         }
@@ -2314,7 +2330,8 @@
             /* Touch targets: 32px icon buttons and 28-32px pill buttons are
                under the ~44px a fingertip can hit reliably, and they sit in
                rows where the neighbour is destructive (Delete next to Keep). */
-            .btn-icon {
+            .btn-icon,
+            .assistant-chat__btn--collapse {
                 width: 44px;
                 height: 44px;
             }
@@ -2830,7 +2847,10 @@
                     <a class="assistant-chat__btn" data-assistant="open" target="_blank" rel="noopener" title="Open in new browser tab" hidden>Open session<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
                         <path d="M5 19L19 5M13 5H19V11M11 19H5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                     </svg></a>
-                    <button type="button" class="assistant-chat__btn" data-assistant="collapse" aria-expanded="true">Collapse</button>
+                    <!-- An up chevron; turned down by CSS while collapsed. -->
+                    <button type="button" class="assistant-chat__btn assistant-chat__btn--collapse" data-assistant="collapse" aria-expanded="true" aria-label="Collapse" title="Collapse"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path d="M5 15.5L12 8.5L19 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg></button>
                 </div>
                 <div class="assistant-chat__body" data-assistant="body"></div>
             </section>

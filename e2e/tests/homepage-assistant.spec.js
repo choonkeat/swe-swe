@@ -244,3 +244,45 @@ test.describe('Open session', () => {
     await expect(box(page), 'the homepage stays').toBeVisible();
   });
 });
+
+test.describe('Collapse button', () => {
+  test('is a chevron: up when open, down when collapsed, also after a reload', async ({ page }) => {
+    await stub(page, { found: RUNNING });
+    await page.goto('/');
+    const button = page.locator('[data-assistant="collapse"]');
+    const shows = async (word, expanded, tipIsUp) => {
+      await expect(button).toHaveAttribute('aria-label', word, EXPECT);
+      await expect(button).toHaveAttribute('title', word);
+      await expect(button).toHaveAttribute('aria-expanded', expanded);
+      await expect(button).toHaveText('');
+      // Where the chevron's middle point is on screen, against its ends.
+      await expect.poll(() => button.locator('path').evaluate((p) => {
+        const at = (len) => p.getPointAtLength(len).matrixTransform(p.getScreenCTM()).y;
+        return at(p.getTotalLength() / 2) < at(0);
+      })).toBe(tipIsUp);
+    };
+    await expect(button).toBeVisible(EXPECT);
+    await shows('Collapse', 'true', true);
+    await button.click();
+    await shows('Expand', 'false', false);
+    await page.reload();
+    await expect(button).toBeVisible(EXPECT);
+    await shows('Expand', 'false', false);
+    await button.click();
+    await shows('Collapse', 'true', true);
+  });
+
+  test('is big enough to tap on a touch screen', async ({ browser }) => {
+    const context = await browser.newContext({ ...test.info().project.use, storageState: test.info().project.use.storageState, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
+    const page = await context.newPage();
+    await stub(page, { found: RUNNING });
+    await page.goto('/');
+    const button = page.locator('[data-assistant="collapse"]');
+    await expect(button).toBeVisible(EXPECT);
+    const r = await rect(button);
+    expect(r.width).toBeGreaterThanOrEqual(44);
+    expect(r.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    await context.close();
+  });
+});
