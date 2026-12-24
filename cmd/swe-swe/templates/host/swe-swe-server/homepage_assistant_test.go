@@ -211,7 +211,7 @@ func TestHomepageAssistantRejects(t *testing.T) {
 	if w.Code != 415 {
 		t.Errorf("text/plain = %d", w.Code)
 	}
-	for _, p := range []string{"/api/homepage/assistant", "/api/homepage/assistant/input", "/api/homepage/assistant/commands", "/proxy/starter/agentchat/"} {
+	for _, p := range []string{"/api/homepage/assistant", "/api/homepage/assistant/input", "/api/homepage/assistant/complete", "/proxy/starter/agentchat/"} {
 		if scopedPathAllowed("guest-session", p) {
 			t.Errorf("shared-session guest may reach %s", p)
 		}
@@ -447,8 +447,8 @@ func TestHomepageCommandsMatchASession(t *testing.T) {
 		{repo, "claude", "in-repo,swe-swe:setup"},
 	} {
 		homepageSessions(t)
-		body, _ := json.Marshal(map[string]string{"repo": c.repo, "assistant": c.agent})
-		w := homepageReq("POST", "/api/homepage/assistant/commands", string(body))
+		body, _ := json.Marshal(map[string]string{"repo": c.repo, "assistant": c.agent, "trigger": "/"})
+		w := homepageReq("POST", "/api/homepage/assistant/complete", string(body))
 		var got autocompleteResponse
 		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || strings.Join(itemVs(got.Results), ",") != c.want {
 			t.Errorf("%s %s = %d %s, want %s", c.repo, c.agent, w.Code, w.Body, c.want)
@@ -468,7 +468,7 @@ func TestHomepageCommandsMatchASession(t *testing.T) {
 			t.Errorf("%s %s: a session lists %s, the homepage %s", c.repo, c.agent, inSession.Body, w.Body)
 		}
 	}
-	if w := homepageReq("POST", "/api/homepage/assistant/commands", `{"repo":"/etc","assistant":"claude"}`); w.Code != 400 {
+	if w := homepageReq("POST", "/api/homepage/assistant/complete", `{"repo":"/etc","assistant":"claude","trigger":"@"}`); w.Code != 400 {
 		t.Errorf("a folder that is not offered = %d", w.Code)
 	}
 }

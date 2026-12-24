@@ -29,7 +29,7 @@ function world(found = NONE) {
             prepare: async (p) => { calls.prepares.push(p); await w.slowPrepare; if (w.prepareFails) throw new Error('x'); },
             send: async (m) => { calls.sends.push(m); if (w.sendResult instanceof Error) throw w.sendResult; return w.sendResult; },
             input: async (m) => { calls.inputs.push(m); },
-            commands: async (m) => { calls.commands.push(m); if (w.commandsFail) throw new Error('gone'); return [{ v: m.pair.agent }]; },
+            complete: async (m) => { calls.commands.push(m); if (w.commandsFail) throw new Error('gone'); return [{ v: m.pair.agent }]; },
         },
         view: {
             render: (v) => { w.last = v; },
@@ -333,7 +333,7 @@ test("'/' in the text box lists the commands of the pair in the menu", async () 
     await w.pick(B);
     assert.deepEqual(w.calls.posts.at(-1), { type: 'agent-chat-starter-completions-changed' });
     await ask(2);
-    assert.deepEqual(w.calls.commands, [{ pair: A, query: 'se' }, { pair: B, query: 'se' }]);
+    assert.deepEqual(w.calls.commands, [{ pair: A, trigger: '/', query: 'se' }, { pair: B, trigger: '/', query: 'se' }]);
     assert.deepEqual(w.calls.posts.at(-1), { type: 'agent-chat-starter-completions', id: 2, results: [{ v: 'codex' }] });
     w.commandsFail = true;
     await ask(3);

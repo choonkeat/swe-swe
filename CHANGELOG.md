@@ -7,7 +7,7 @@
 - **Team portal**: see the sessions your teammates share and work in them from your own swe-swe; set it up under Settings > Team portal.
 - **Pick the repo for the homepage Assistant**: a menu next to the agent choice starts it in any repo on this machine and remembers your pick.
 - **The homepage Assistant sits beside your sessions** on wide screens instead of above them.
-- **`/` commands in the homepage Assistant box**: typing `/` before a session starts lists the commands of the repo and agent you picked (needs agent-chat 0.27.0 or later).
+- **`/`, `@` and `:` in the homepage Assistant box** list the commands and files of the repo you picked, and emoji, before a session starts (needs agent-chat 0.27.0 or later).
 
 ## v2.46.0 - Edit in Place
 

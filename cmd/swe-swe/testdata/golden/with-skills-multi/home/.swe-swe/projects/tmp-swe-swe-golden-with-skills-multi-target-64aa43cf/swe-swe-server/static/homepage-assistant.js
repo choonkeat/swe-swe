@@ -173,8 +173,8 @@ function init(root) {
                 return info;
             },
             input: (msg) => call('POST', '/input', msg),
-            commands: async ({ pair, query }) =>
-                (await call('POST', '/commands', { repo: pair.repo, assistant: pair.agent, query })).results,
+            complete: async ({ pair, trigger, query }) =>
+                (await call('POST', '/complete', { repo: pair.repo, assistant: pair.agent, trigger, query })).results,
         },
         view,
         navigate: (url) => location.assign(url),

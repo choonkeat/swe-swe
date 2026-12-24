@@ -43,7 +43,7 @@ export function chatFrameUrl(info, pageUrl) {
         u.searchParams.set('files_url', buildFilesUrl(u.origin, info.uuid) + '/');
     } else {
         u.searchParams.set('starter', '1');
-        u.searchParams.set('complete', '1'); // we answer its '/' (see onMessage)
+        u.searchParams.set('complete', '1'); // we answer its '/' and '@' (see onMessage)
     }
     return u.href;
 }
@@ -84,7 +84,7 @@ export function buttonIcon({ open, exists }) {
  * @param {object} deps
  * @param {object} deps.api - get(), starter(), prepare(pair),
  *   send({text, files, pair}), input({uuid, action, text}),
- *   commands({pair, query}) -> Promise<results>
+ *   complete({pair, trigger, query}) -> Promise<results>
  * @param {object} deps.view -
  *   render({state, info, open, exists, available, offer}),
  *   loadFrame(info) -> Promise, post(message), setHeight(px, list),
@@ -245,13 +245,13 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
         if (running && await view.confirmEnd(running.uuid)) await ended();
     }
 
-    // '/' in the text box: the commands of the pair in the menu.
-    async function complete({ id, query }) {
+    // '/' or '@' in the text box: commands or files of the pair in the menu.
+    async function complete({ id, trigger, query }) {
         const answer = { type: 'agent-chat-starter-completions', id };
         try {
-            answer.results = await api.commands({ pair: await view.pair(), query: query || '' });
+            answer.results = await api.complete({ pair: await view.pair(), trigger, query: query || '' });
         } catch (e) {
-            answer.error = (e && e.message) || 'could not list the commands';
+            answer.error = (e && e.message) || 'could not load the list';
         }
         view.post(answer);
     }

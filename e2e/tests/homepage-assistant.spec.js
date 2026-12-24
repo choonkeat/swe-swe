@@ -39,7 +39,7 @@ async function stub(page, found = NONE) {
     w.found = { ...NONE, prepared: true, repo: w.prepares.at(-1).repo, agent: w.prepares.at(-1).assistant };
     return r.fulfill({ status: 204 });
   });
-  await page.route('**/api/homepage/assistant/commands', (r) => {
+  await page.route('**/api/homepage/assistant/complete', (r) => {
     w.commands.push(r.request().postDataJSON());
     return r.fulfill({ json: { results: [{ v: 'deploy' }] } });
   });
@@ -177,7 +177,7 @@ test.describe('the first message', () => {
   }
 });
 
-test.describe("'/' commands", () => {
+test.describe("the '/' and '@' lists", () => {
   // The frame says how much room its open list needs above the text box.
   const list = (page, px) => chat(page).locator('body').evaluate((_, list) => {
     parent.postMessage({ type: 'agent-chat-starter-height', height: 80, list }, '*');
@@ -192,7 +192,7 @@ test.describe("'/' commands", () => {
       parent.postMessage({ type: 'agent-chat-starter-complete', id: 1, trigger: '/', query: 'de' }, '*');
     });
     await expect.poll(answers, EXPECT).toEqual([{ type: 'agent-chat-starter-completions', id: 1, results: [{ v: 'deploy' }] }]);
-    expect(w.commands).toEqual([{ repo: '/workspace', assistant: 'claude', query: 'de' }]);
+    expect(w.commands).toEqual([{ repo: '/workspace', assistant: 'claude', trigger: '/', query: 'de' }]);
     expect(w.prepares).toEqual([]);
   });
 
