@@ -16,6 +16,8 @@
  * All effects are injected; see ../homepage-assistant.js for the real ones.
  */
 
+import { buildFilesPathUrl, buildFilesUrl } from './url-builder.js';
+
 /** Actions the server types into the assistant's terminal, by chat message. */
 const INPUT_ACTIONS = {
     'agent-chat-first-user-message': (d) => ({ action: 'nudge' }),
@@ -37,10 +39,23 @@ export function chatFrameUrl(info, pageUrl) {
         u.searchParams.set('features', 'aside');
         u.searchParams.set('terminal_link', '1');
         u.searchParams.set('links', 'parent');
+        // Its presence is what makes agent-chat draw file names as links.
+        u.searchParams.set('files_url', buildFilesUrl(u.origin, info.uuid) + '/');
     } else {
         u.searchParams.set('starter', '1');
     }
     return u.href;
+}
+
+/**
+ * The address of a file named in the chat, or '' for a path that is not inside
+ * the session's files (the text of a link is the agent's, so it can hold "..").
+ */
+export function fileLinkUrl(uuid, path, pageUrl) {
+    if (typeof path !== 'string' || !path) return '';
+    const base = buildFilesUrl(new URL(pageUrl).origin, uuid);
+    const { href } = new URL(buildFilesPathUrl(base, path));
+    return href.startsWith(base + '/') ? href : '';
 }
 
 /** Only links into this swe-swe's own sessions may replace the homepage. */
@@ -270,6 +285,10 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
                 navigate(running.url);
             } else if (d.type === 'agent-chat-open-preview' && /^https?:/i.test(d.url || '')) {
                 openTab(d.url);
+            } else if (d.type === 'agent-chat-open-files') {
+                // No Files tab here, and the user keeps their place.
+                const url = fileLinkUrl(running.uuid, d.path, pageUrl);
+                if (url) openTab(url);
             }
             return undefined;
         }
