@@ -411,6 +411,8 @@
             color: var(--text-secondary);
         }
         .assistant-chat__btn {
+            box-sizing: border-box;
+            height: 30px; /* all of the bar's controls line up */
             padding: 4px 10px;
             font: inherit;
             font-size: 13px;
@@ -421,18 +423,21 @@
             text-decoration: none;
             cursor: pointer;
         }
+        a.assistant-chat__btn {
+            display: inline-flex;
+            align-items: center;
+        }
         .assistant-chat__btn svg {
             width: 14px;
             height: 14px;
             margin-left: 4px;
-            vertical-align: -2px;
         }
         .assistant-chat__btn--collapse {
             display: inline-flex;
             align-items: center;
             justify-content: center;
+            position: relative;
             width: 34px;
-            height: 30px;
             padding: 0;
         }
         .assistant-chat__btn--collapse svg {
@@ -2330,10 +2335,15 @@
             /* Touch targets: 32px icon buttons and 28-32px pill buttons are
                under the ~44px a fingertip can hit reliably, and they sit in
                rows where the neighbour is destructive (Delete next to Keep). */
-            .btn-icon,
-            .assistant-chat__btn--collapse {
+            .btn-icon {
                 width: 44px;
                 height: 44px;
+            }
+            /* Looks like its neighbours; the 44px around it takes the tap. */
+            .assistant-chat__btn--collapse::after {
+                content: "";
+                position: absolute;
+                inset: -8px -6px;
             }
             .btn-view,
             .btn-view--restart {

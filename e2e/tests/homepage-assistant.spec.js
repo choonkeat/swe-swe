@@ -272,17 +272,32 @@ test.describe('Collapse button', () => {
     await shows('Collapse', 'true', true);
   });
 
-  test('is big enough to tap on a touch screen', async ({ browser }) => {
-    const context = await browser.newContext({ ...test.info().project.use, storageState: test.info().project.use.storageState, viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true });
-    const page = await context.newPage();
-    await stub(page, { found: RUNNING });
-    await page.goto('/');
-    const button = page.locator('[data-assistant="collapse"]');
-    await expect(button).toBeVisible(EXPECT);
-    const r = await rect(button);
-    expect(r.width).toBeGreaterThanOrEqual(44);
-    expect(r.height).toBeGreaterThanOrEqual(44);
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    await context.close();
+  test('is as tall as its neighbours, yet easy to tap on a touch screen', async ({ browser }) => {
+    const { storageState, baseURL } = test.info().project.use;
+    for (const hasTouch of [true, false]) {
+      const context = await browser.newContext({ storageState, baseURL, viewport: { width: 390, height: 844 }, hasTouch, isMobile: hasTouch });
+      const page = await context.newPage();
+      const height = async (name) => (await rect(page.locator(`[data-assistant="${name}"]`))).height;
+      await stub(page);
+      await page.goto('/');
+      await expect(repoMenu(page)).toBeVisible(EXPECT);
+      expect([await height('collapse'), await height('repo-select')]).toEqual([30, 30]);
+      await page.unroute('**/api/homepage/assistant');
+      await stub(page, { found: RUNNING });
+      await page.reload();
+      const button = page.locator('[data-assistant="collapse"]');
+      await expect(page.locator('[data-assistant="open"]')).toBeVisible(EXPECT);
+      expect([await height('collapse'), await height('open')]).toEqual([30, 30]);
+      if (hasTouch) {
+        // A finger landing 6px above or below the button still hits it.
+        const r = await rect(button);
+        await page.touchscreen.tap(r.x + r.width / 2, r.y - 6);
+        await expect(button).toHaveAttribute('aria-expanded', 'false', EXPECT);
+        await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height + 6);
+        await expect(button).toHaveAttribute('aria-expanded', 'true', EXPECT);
+      }
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+      await context.close();
+    }
   });
 });
