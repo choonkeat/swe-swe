@@ -619,6 +619,9 @@ class ComboBox extends HTMLElement {
     // In free-entry mode, accept whatever text is in the input
     if (this.freeEntry) {
       this._acceptFreeText();
+    } else {
+      // A filter that picked nothing: show the choice that still stands.
+      this._input.value = this._labelForValue(this.#value);
     }
   }
 
@@ -685,6 +688,8 @@ class ComboBox extends HTMLElement {
   }
 
   _onInputFocus() {
+    // The first key filters, instead of being added to the current label.
+    if (!this.freeEntry) this._input.select();
     this._open();
   }
 

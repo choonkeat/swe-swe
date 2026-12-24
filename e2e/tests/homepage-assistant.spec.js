@@ -1,110 +1,85 @@
 import { test, expect } from '@playwright/test';
 
-// The homepage's Assistant box in a real browser. The server's answers are
-// stubbed, so no agent runs and no session is created: these are about what
-// the page shows and what it sends.
+// The homepage's Assistant button and box in a real browser. The server's
+// answers are stubbed, so no agent runs and no session is created: these are
+// about what the page shows and what it sends.
 
-const REPOS = {
-  workspaceRemoteURL: 'git@github.com:me/box.git', workspaceBranch: 'main',
-  repos: [
-    { path: '/repos/a/workspace', dirName: 'a', remoteURL: '', branch: 'main' },
-    { path: '/repos/b/workspace', dirName: 'b', remoteURL: 'git@github.com:me/bee.git', branch: 'fix/login' },
-  ],
-};
-const RUNNING = { uuid: 'stub', url: '/session/stub?assistant=claude&session=chat', chatPath: '/proxy/stub/agentchat/' };
+const pair = (repo, name, agent) => ({ repo, dirName: name, remoteURL: `https://example.com/me/${name}.git`, branch: 'main', agent, agentName: agent === 'claude' ? 'Claude' : 'Codex' });
+const PAIRS = [pair('/workspace', 'swe-swe', 'claude'), pair('/workspace', 'swe-swe', 'codex'), pair('/repos/reading/workspace', 'reading', 'claude')];
+const NONE = { available: true };
+const RUNNING = { uuid: 'stub', url: '/session/stub?assistant=claude&session=chat', chatPath: '/proxy/stub/agentchat/', repo: '/workspace', agent: 'claude', available: true };
 
-const STARTER_PAGE = `<button id="send">Send</button><script>
+const STARTER_PAGE = `<body style="margin:0"><textarea id="chat-input"></textarea><button id="btn-voice">Mic</button>
+<input type="file" id="file"><button id="send">Send</button><script>
   parent.postMessage({type:'agent-chat-starter-ready'}, '*');
   parent.postMessage({type:'agent-chat-starter-height', height:80}, '*');
-  send.onclick = () => parent.postMessage({type:'agent-chat-starter-send', text:'hi'}, '*');
+  send.onclick = () => parent.postMessage({type:'agent-chat-starter-send', text:document.getElementById('chat-input').value}, '*');
 </script>`;
-const CHAT_PAGE = '<textarea id="draft"></textarea>';
+const CHAT_PAGE = '<body style="margin:0;height:100vh;position:relative"><textarea id="draft" style="position:absolute;bottom:0;height:40px"></textarea>';
 
 test.setTimeout(60_000);
+const EXPECT = { timeout: 10_000 };
 
-// found: what GET /api/homepage/assistant answers. Returns what the page sent.
-async function stub(page, { found = {}, repos = REPOS } = {}) {
-  const w = { sends: [], repos, chatLoads: 0 };
+// w.found: what GET /api/homepage/assistant answers. w also records requests.
+async function stub(page, found = NONE) {
+  const w = { found, sends: [], prepares: [], ends: [], chatLoads: 0, starterLoads: 0 };
   const html = (body) => ({ contentType: 'text/html', body });
-  await page.route('**/proxy/starter/agentchat/**', (r) => r.fulfill(html(STARTER_PAGE)));
+  await page.route('**/proxy/starter/agentchat/**', (r) => {
+    if (r.request().isNavigationRequest()) w.starterLoads++;
+    return r.fulfill(html(STARTER_PAGE));
+  });
   await page.route('**/proxy/stub/agentchat/**', (r) => {
     if (r.request().isNavigationRequest()) w.chatLoads++;
     return r.fulfill(html(CHAT_PAGE));
   });
-  await page.route('**/api/repos', (r) => (w.repos ? r.fulfill({ json: w.repos }) : r.fulfill({ status: 500 })));
+  await page.route('**/api/homepage/assistant/pairs', (r) => r.fulfill({ json: { pairs: PAIRS } }));
   await page.route('**/api/homepage/assistant/starter', (r) => r.fulfill({ json: { chatPath: '/proxy/starter/agentchat/' } }));
+  await page.route('**/api/homepage/assistant/prepare', (r) => {
+    w.prepares.push(r.request().postDataJSON());
+    w.found = { ...NONE, prepared: true, repo: w.prepares.at(-1).repo, agent: w.prepares.at(-1).assistant };
+    return r.fulfill({ status: 204 });
+  });
   await page.route('**/api/homepage/assistant', (r) => {
-    if (r.request().method() === 'GET') return r.fulfill({ json: found });
+    if (r.request().method() === 'GET') return r.fulfill({ json: w.found });
     w.sends.push(r.request().postDataJSON());
+    w.found = RUNNING;
     return r.fulfill({ json: RUNNING });
+  });
+  await page.route('**/api/session/stub/chatlog', (r) => r.fulfill({ json: { enabled: true, exists: true, path: 'agent-chats/x.md', titled: true } }));
+  await page.route('**/api/session/stub/end**', (r) => {
+    w.ends.push(new URL(r.request().url()).searchParams.get('chatlog'));
+    w.found = NONE;
+    return r.fulfill({ status: 202, json: { mode: 'commit' } });
   });
   return w;
 }
 
 const box = (page) => page.locator('#homepage-assistant');
-const repoMenu = (page) => page.locator('[data-assistant="repo-select"]');
-const EXPECT = { timeout: 10_000 };
+const button = (page) => page.locator('#btn-assistant');
+const newSession = (page) => page.locator('#btn-new-session');
+const combo = (page) => page.locator('[data-assistant="pair"]');
+const comboInput = (page) => combo(page).locator('input');
+const chat = (page) => page.frameLocator('.assistant-chat__frame');
+const cards = (page) => page.locator('.sessions-list .session-card');
+const dialog = (page) => page.locator('#end-session-dialog-overlay');
+const rect = (locator) => locator.boundingBox();
+const icon = (page, name, expanded) => Promise.all([
+  expect(button(page)).toHaveAttribute('data-icon', name, EXPECT),
+  expect(button(page)).toHaveAttribute('aria-expanded', String(expanded), EXPECT),
+  expect(button(page).locator('path:visible')).toHaveClass('btn-assistant__' + name, EXPECT),
+]);
+const state = (page, name) => expect(box(page)).toHaveAttribute('data-state', name, EXPECT);
 
-test.describe('repo menu', () => {
-  test('lists repos, remembers the pick, sends it, and hides while running', async ({ page }) => {
-    const w = await stub(page);
-    await page.goto('/');
-    await expect(repoMenu(page)).toBeVisible(EXPECT);
-    await expect(repoMenu(page).locator('option')).toHaveText(['me/box', 'a', 'me/bee @ fix/login']);
-    await expect(repoMenu(page)).toHaveValue('');
-
-    await repoMenu(page).selectOption('/repos/b/workspace');
-    await page.reload();
-    await expect(repoMenu(page)).toHaveValue('/repos/b/workspace', EXPECT);
-
-    await page.frameLocator('.assistant-chat__frame').locator('#send').click();
-    await expect(box(page)).toHaveAttribute('data-state', 'running', EXPECT);
-    expect(w.sends).toHaveLength(1);
-    expect(w.sends[0]).toMatchObject({ text: 'hi', repo: '/repos/b/workspace' });
-    await expect(repoMenu(page)).toBeHidden();
-
-    // Sent from here, so it is now the most recently used one.
-    await page.reload();
-    await expect(repoMenu(page).locator('option')).toHaveText(['me/box', 'me/bee @ fix/login', 'a'], EXPECT);
-  });
-
-  test('a remembered repo that is gone falls back to the default workspace', async ({ page }) => {
-    const w = await stub(page);
-    await page.goto('/');
-    await repoMenu(page).selectOption('/repos/b/workspace');
-    w.repos = { ...REPOS, repos: REPOS.repos.slice(0, 1) };
-    await page.reload();
-    await expect(repoMenu(page)).toBeVisible(EXPECT);
-    await expect(repoMenu(page)).toHaveValue('');
-  });
-
-  test('without a repo list the menu says where Send will go; with one repo there is none', async ({ page }) => {
-    const w = await stub(page, { repos: null });
-    await page.goto('/');
-    await expect(repoMenu(page).locator('option')).toHaveText(['Default workspace'], EXPECT);
-    await expect(repoMenu(page)).toBeVisible();
-    w.repos = { ...REPOS, repos: [] };
-    await page.reload();
-    await expect(repoMenu(page).locator('option')).toHaveText(['me/box'], EXPECT);
-    await expect(repoMenu(page)).toBeHidden();
-  });
-
-  test('the header fits a 390px phone', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await stub(page);
-    await page.goto('/');
-    await expect(repoMenu(page)).toBeVisible(EXPECT);
-    await repoMenu(page).selectOption('/repos/b/workspace');
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    const title = await box(page).locator('h2').boundingBox();
-    const collapse = await page.locator('[data-assistant="collapse"]').boundingBox();
-    expect(Math.abs(title.y - collapse.y), 'title and Collapse share a row').toBeLessThan(10);
-    expect((await repoMenu(page).boundingBox()).width, 'the repo name is readable').toBeGreaterThan(180);
-  });
-});
+async function open(page, found = NONE, size = [1440, 900]) {
+  await page.setViewportSize({ width: size[0], height: size[1] });
+  const w = await stub(page, found);
+  await page.goto('/');
+  if (!found.uuid) await button(page).click(EXPECT);
+  await state(page, found.uuid ? 'running' : 'starter');
+  return w;
+}
 
 // Session cards as the server renders them, without any session behind them.
-// A live-sessions poll would mark unknown cards as ended, so it says nothing.
 async function setCards(page, n) {
   await page.evaluate((count) => {
     document.querySelector('.sessions-list').innerHTML = Array.from({ length: count }, (_, i) => `
@@ -113,210 +88,248 @@ async function setCards(page, n) {
       </div><span class="agent-badge">claude</span></div>
       <div class="session-card__summary">Agent: a long line about what it is doing right now, and more</div>
       <div class="session-card__meta"><span class="session-card__meta-item">1 active</span></div>
-      <div class="session-card__actions"><a class="btn-join"><span>Join Session</span></a><button class="btn-end">End</button></div></div>`).join('');
+      <div class="session-card__actions"><a class="btn-join"><span class="btn-join__label"><svg viewBox="0 0 24 24"></svg>Join <span class="btn-join__ending-word">Ending </span>Session</span></a>
+      <a class="btn-preview"${i % 2 ? ' hidden' : ''}>Preview<svg viewBox="0 0 24 24"></svg></a><button class="btn-end">End</button></div></div>`).join('');
   }, n);
 }
 
-const rect = (locator) => locator.boundingBox();
-
-test.describe('beside the sessions', () => {
-  const open = async (page, w, h, found = RUNNING) => {
-    await page.setViewportSize({ width: w, height: h });
-    const stubbed = await stub(page, { found });
+test.describe('the button', () => {
+  test('is not there without a working pair', async ({ page }) => {
+    const w = await stub(page, {});
     await page.goto('/');
-    await expect(box(page)).toHaveAttribute('data-state', found.uuid ? 'running' : 'starter', EXPECT);
-    return stubbed;
-  };
-  const cards = (page) => page.locator('.sessions-list .session-card');
-  const newSession = (page) => page.locator('#btn-new-session');
-
-  for (const [name, w, h] of [['iPad landscape', 1180, 750], ['small iPad landscape', 1024, 700], ['desktop', 1440, 900]]) {
-    test(`${name}: two thirds, a column of cards, the rest three across below`, async ({ page }) => {
-      await open(page, w, h);
-      for (const n of [0, 1, 2, 7]) {
-        await setCards(page, n);
-        const chat = await rect(box(page));
-        const button = await rect(newSession(page));
-        const title = await rect(page.getByRole('heading', { name: 'Active Sessions' }));
-        const layout = await rect(page.locator('.assistant-layout'));
-        expect(chat.width / layout.width, `${n} cards`).toBeGreaterThan(0.63);
-        expect(chat.width / layout.width, `${n} cards`).toBeLessThan(0.68);
-        expect(title.x).toBeGreaterThan(chat.x + chat.width);
-        expect(title.height, 'title on one line').toBeLessThan(40);
-        expect(button.height, 'button on one line').toBeLessThan(50);
-        expect(button.y).toBeGreaterThanOrEqual(chat.y - 1);
-        expect(button.y).toBeLessThan(chat.y + 30);
-        expect(chat.height, `${n} cards: the chat keeps its size`).toBeLessThan(560);
-        expect(chat.height).toBeGreaterThan(400);
-        for (let i = 0; i < n; i++) {
-          const c = await rect(cards(page).nth(i));
-          if (i < 2) {
-            expect(c.x, `card ${i} is beside the chat`).toBeGreaterThan(chat.x + chat.width);
-            expect(c.y + c.height).toBeLessThanOrEqual(chat.y + chat.height + 1);
-          } else {
-            expect(c.y, `card ${i} is below the chat`).toBeGreaterThan(chat.y + chat.height);
-            const col = Math.round((c.x - layout.x) / (layout.width / 3));
-            expect(col, `card ${i} is in reading order`).toBe((i - 2) % 3);
-          }
-          expect(c.height, 'cards are not stretched').toBeLessThan(260);
-        }
-        expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
-      }
-    });
-  }
-
-  for (const [name, w, h] of [['phone', 390, 844], ['iPad portrait', 820, 1180], ['large iPad portrait', 1024, 1366]]) {
-    test(`${name}: full width, sessions below`, async ({ page }) => {
-      await open(page, w, h);
-      await setCards(page, 3);
-      const chat = await rect(box(page));
-      expect(chat.width).toBe(w - 32);
-      expect((await rect(newSession(page))).y).toBeGreaterThan(chat.y + chat.height);
-    });
-  }
-
-  test('the small text box and a collapsed chat stay full width', async ({ page }) => {
-    await open(page, 1180, 750, {});
-    await setCards(page, 3);
-    expect((await rect(box(page))).width).toBe(1148);
-    await page.unroute('**/api/homepage/assistant');
-    await open(page, 1180, 750);
-    await setCards(page, 3);
-    await page.locator('[data-assistant="collapse"]').click();
-    const chat = await rect(box(page));
-    expect(chat.width).toBe(1148);
-    expect((await rect(newSession(page))).y).toBeGreaterThan(chat.y + chat.height);
+    await page.waitForResponse('**/api/homepage/assistant');
+    await expect(button(page)).toBeHidden();
+    await expect(newSession(page)).toBeVisible();
+    w.found = NONE; // the first agent replied: no reload needed
+    await expect(button(page)).toBeVisible(EXPECT);
   });
 
-  test('changing the layout keeps the chat and a half-typed message; teammates stay below', async ({ page }) => {
-    const w = await open(page, 1180, 750);
-    await setCards(page, 1);
-    await page.evaluate(() => { document.getElementById('team-sessions').hidden = false; });
-    const draft = page.frameLocator('.assistant-chat__frame').locator('#draft');
-    await draft.fill('half a thought');
-    await page.setViewportSize({ width: 820, height: 1180 });
-    await page.setViewportSize({ width: 1180, height: 750 });
-    await page.locator('[data-assistant="collapse"]').click();
-    await page.locator('[data-assistant="collapse"]').click();
-    await expect(draft).toHaveValue('half a thought');
+  test('+ creates, up collapses, and with nothing written it is + again', async ({ page }) => {
+    const w = await stub(page);
+    await page.goto('/');
+    await expect(button(page)).toBeVisible(EXPECT);
+    await icon(page, 'plus', false);
+    await expect(button(page)).toHaveAccessibleName('New Assistant');
+    await expect(box(page)).toBeHidden();
+    expect(w.starterLoads).toBe(0);
+    await button(page).click();
+    await state(page, 'starter');
+    await icon(page, 'up', true);
+    await expect(button(page)).toHaveAccessibleName('Collapse Assistant');
+    await expect(page.locator('[data-assistant="end"]')).toBeHidden();
+    await button(page).click();
+    await icon(page, 'plus', false);
+    expect(w.prepares).toEqual([]);
+  });
+
+  test('a running Assistant is a down chevron while hidden, also after a reload', async ({ page }) => {
+    const w = await open(page, RUNNING);
+    await icon(page, 'up', true);
+    await chat(page).locator('#draft').fill('half a thought');
+    await button(page).click();
+    await icon(page, 'down', false);
+    await expect(button(page)).toHaveAccessibleName('Expand Assistant');
+    await expect(box(page)).toBeHidden();
+    await button(page).click();
+    await expect(chat(page).locator('#draft')).toHaveValue('half a thought');
     expect(w.chatLoads).toBe(1);
-    const chat = await rect(box(page));
-    const frame = await rect(page.locator('.assistant-chat__frame'));
-    expect(chat.y + chat.height - frame.y - frame.height, 'the chat fills its box').toBeLessThan(3);
-    const team = await rect(page.locator('#team-sessions'));
-    expect(team.y).toBeGreaterThan(chat.y + chat.height);
-    expect(team.width).toBe(1148);
-  });
-
-  test('a first Send moves to the split, and the replaced session list keeps it', async ({ page }) => {
-    await open(page, 1180, 750, {});
-    const listReplaced = page.evaluate(() => new Promise((done) => {
-      const old = document.querySelector('.sessions-list');
-      new MutationObserver(() => old.isConnected || done(true)).observe(document.body, { childList: true, subtree: true });
-    }));
-    await page.frameLocator('.assistant-chat__frame').locator('#send').click();
-    await expect(box(page)).toHaveAttribute('data-state', 'running', EXPECT);
-    await listReplaced;
-    await setCards(page, 1);
-    const chat = await rect(box(page));
-    expect(chat.width).toBeLessThan(800);
-    expect((await rect(cards(page).first())).x).toBeGreaterThan(chat.x + chat.width);
-  });
-});
-
-test.describe('Open session', () => {
-  test('opens a new browser tab, says so with the double arrow, and fits a phone', async ({ page, context }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await stub(page, { found: RUNNING });
-    await context.route('**/session/stub**', (r) => r.fulfill({ contentType: 'text/html', body: 'the session' }));
-    await page.goto('/');
-    const link = page.locator('[data-assistant="open"]');
-    await expect(link).toBeVisible(EXPECT);
-    await expect(link).toHaveText('Open session');
-    await expect(link).toHaveAttribute('rel', 'noopener');
-    await expect(link.locator('svg')).toBeVisible();
-    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-    const title = await rect(box(page).locator('h2'));
-    const collapse = await rect(page.locator('[data-assistant="collapse"]'));
-    expect(Math.abs(title.y + title.height / 2 - collapse.y - collapse.height / 2), 'one row').toBeLessThan(5);
-    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
-    await expect(tab.locator('body')).toHaveText('the session', EXPECT);
-    await expect(box(page), 'the homepage stays').toBeVisible();
-  });
-});
-
-test.describe('Collapse button', () => {
-  test('is a chevron: up when open, down when collapsed, also after a reload', async ({ page }) => {
-    await stub(page, { found: RUNNING });
-    await page.goto('/');
-    const button = page.locator('[data-assistant="collapse"]');
-    const shows = async (word, expanded, tipIsUp) => {
-      await expect(button).toHaveAttribute('aria-label', word, EXPECT);
-      await expect(button).toHaveAttribute('title', word);
-      await expect(button).toHaveAttribute('aria-expanded', expanded);
-      await expect(button).toHaveText('');
-      // Where the chevron's middle point is on screen, against its ends.
-      await expect.poll(() => button.locator('path').evaluate((p) => {
-        const at = (len) => p.getPointAtLength(len).matrixTransform(p.getScreenCTM()).y;
-        return at(p.getTotalLength() / 2) < at(0);
-      })).toBe(tipIsUp);
-    };
-    await expect(button).toBeVisible(EXPECT);
-    await shows('Collapse', 'true', true);
-    await button.click();
-    await shows('Expand', 'false', false);
+    await button(page).click();
     await page.reload();
-    await expect(button).toBeVisible(EXPECT);
-    await shows('Expand', 'false', false);
-    await button.click();
-    await shows('Collapse', 'true', true);
+    await icon(page, 'down', false);
+    await button(page).click();
+    await state(page, 'running');
+  });
+});
+
+test.describe('the first message', () => {
+  test('a letter starts the session quietly; focus does not; Send delivers', async ({ page }) => {
+    const w = await open(page);
+    const input = chat(page).locator('#chat-input');
+    await input.focus();
+    await page.waitForTimeout(300);
+    expect(w.prepares).toEqual([]);
+    await input.pressSequentially('hello');
+    await expect.poll(() => w.prepares).toEqual([{ repo: '/workspace', assistant: 'claude' }]);
+    await state(page, 'starter');
+    await button(page).click(); // unsent draft, box collapsed
+    await icon(page, 'down', false);
+    await button(page).click();
+    await expect(input).toHaveValue('hello');
+    await chat(page).locator('#send').click();
+    await state(page, 'running');
+    expect(w.sends).toEqual([{ text: 'hello', files: [], repo: '/workspace', assistant: 'claude' }]);
+    expect(w.prepares).toHaveLength(1);
   });
 
-  test('matches the arrows of the menus: same size, in one line on a phone', async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 844 });
-    await stub(page);
-    await page.goto('/');
-    await expect(repoMenu(page)).toBeVisible(EXPECT);
-    const icon = await rect(page.locator('[data-assistant="collapse"] svg'));
-    // The menu that ends the row: the agent menu, or the repo menu without one.
-    const arrows = await page.locator('.assistant-chat__agent:not([hidden])').evaluateAll((labels) => labels.map((label) => {
-      const arrow = getComputedStyle(label, '::after');
-      return {
-        browserArrow: getComputedStyle(label.querySelector('select')).appearance,
-        width: parseFloat(arrow.width), height: parseFloat(arrow.height),
-        middle: label.getBoundingClientRect().right - parseFloat(arrow.right) - parseFloat(arrow.width) / 2,
-      };
-    }));
-    for (const a of arrows) expect(a).toMatchObject({ browserArrow: 'none', width: icon.width, height: icon.height });
-    expect(Math.abs(arrows.at(-1).middle - icon.x - icon.width / 2)).toBeLessThanOrEqual(1);
+  for (const [what, act] of [
+    ['an upload', (f) => f.locator('#file').setInputFiles({ name: 'a.txt', mimeType: 'text/plain', buffer: Buffer.from('a') })],
+    ['the mic', (f) => f.locator('#btn-voice').click()],
+  ]) {
+    test(`${what} starts it too`, async ({ page }) => {
+      const w = await open(page);
+      await act(chat(page));
+      await expect.poll(() => w.prepares.length).toBe(1);
+    });
+  }
+});
+
+test.describe('repo / model', () => {
+  test('type to filter; before anything is sent it switches without asking', async ({ page }) => {
+    const w = await open(page);
+    await expect(comboInput(page)).toHaveValue('swe-swe / Claude', EXPECT);
+    await comboInput(page).click();
+    await expect(combo(page).locator('.option .opt-name')).toHaveText(['swe-swe / Claude', 'swe-swe / Codex', 'reading / Claude']);
+    await page.keyboard.type('readi');
+    await expect(combo(page).locator('.option')).toHaveCount(1);
+    await page.keyboard.press('Escape'); // nothing picked: the choice stands
+    await expect(comboInput(page)).toHaveValue('swe-swe / Claude');
+    await chat(page).locator('#chat-input').fill('hi');
+    await expect.poll(() => w.prepares.length).toBe(1);
+    await comboInput(page).click();
+    await page.keyboard.type('codex');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Enter');
+    await expect.poll(() => w.prepares.at(-1)).toEqual({ repo: '/workspace', assistant: 'codex' });
+    await expect(dialog(page)).toBeHidden();
+    await expect(chat(page).locator('#chat-input')).toHaveValue('hi');
   });
 
-  test('is as tall as its neighbours, yet easy to tap on a touch screen', async ({ browser }) => {
-    const { storageState, baseURL } = test.info().project.use;
-    for (const hasTouch of [true, false]) {
-      const context = await browser.newContext({ storageState, baseURL, viewport: { width: 390, height: 844 }, hasTouch, isMobile: hasTouch });
-      const page = await context.newPage();
-      const height = async (name) => (await rect(page.locator(`[data-assistant="${name}"]`))).height;
-      await stub(page);
-      await page.goto('/');
-      await expect(repoMenu(page)).toBeVisible(EXPECT);
-      expect([await height('collapse'), await height('repo-select')]).toEqual([30, 30]);
-      await page.unroute('**/api/homepage/assistant');
-      await stub(page, { found: RUNNING });
-      await page.reload();
-      const button = page.locator('[data-assistant="collapse"]');
-      await expect(page.locator('[data-assistant="open"]')).toBeVisible(EXPECT);
-      expect([await height('collapse'), await height('open')]).toEqual([30, 30]);
-      if (hasTouch) {
-        // A finger landing 6px above or below the button still hits it.
-        const r = await rect(button);
-        await page.touchscreen.tap(r.x + r.width / 2, r.y - 6);
-        await expect(button).toHaveAttribute('aria-expanded', 'false', EXPECT);
-        await page.touchscreen.tap(r.x + r.width / 2, r.y + r.height + 6);
-        await expect(button).toHaveAttribute('aria-expanded', 'true', EXPECT);
+  test('while running it asks: Cancel puts the old one back, ending gives a fresh box', async ({ page }) => {
+    const w = await open(page, RUNNING);
+    const pickReading = async () => {
+      await comboInput(page).click();
+      await combo(page).locator('.option', { hasText: 'reading' }).click();
+      await expect(dialog(page)).toBeVisible(EXPECT);
+    };
+    await pickReading();
+    await dialog(page).getByText('Cancel').click();
+    await expect(comboInput(page)).toHaveValue('swe-swe / Claude');
+    await pickReading();
+    await page.keyboard.press('Escape');
+    await expect(comboInput(page)).toHaveValue('swe-swe / Claude');
+    expect(w.ends).toEqual([]);
+    await pickReading();
+    await dialog(page).getByText('Commit the log, then end').click();
+    await state(page, 'starter');
+    expect(w.ends).toEqual(['commit']);
+    await expect(comboInput(page)).toHaveValue('reading / Claude');
+    await button(page).click();
+    await icon(page, 'plus', false); // the retired one does not count
+  });
+
+  test('End in the box', async ({ page }) => {
+    const w = await open(page, RUNNING);
+    await page.locator('[data-assistant="end"]').click();
+    await dialog(page).getByText('End, keep the log').click();
+    await state(page, 'starter');
+    expect(w.ends).toHaveLength(1);
+  });
+});
+
+test.describe('layout', () => {
+  for (const [name, w, h] of [['iPad landscape', 1180, 750], ['small iPad landscape', 1024, 700], ['desktop', 1440, 900]]) {
+    for (const found of [RUNNING, NONE]) {
+      test(`${name}, ${found.uuid ? 'running' : 'first message'}: right two thirds, as tall as three cards`, async ({ page }) => {
+        await open(page, found, [w, h]);
+        for (const n of [0, 1, 2, 3, 4, 7]) {
+          await page.evaluate(() => window.scrollTo(0, 0));
+          await setCards(page, n);
+          const at = `${n} cards`;
+          const b = await rect(box(page));
+          const layout = await rect(page.locator('.assistant-layout'));
+          expect(b.width / layout.width, at).toBeGreaterThan(0.63);
+          expect(b.width / layout.width, at).toBeLessThan(0.68);
+          expect(Math.abs(b.x + b.width - layout.x - layout.width), 'at the right edge').toBeLessThan(2);
+          const title = await rect(page.getByRole('heading', { name: 'Active Sessions' }));
+          for (const x of [title, await rect(button(page)), await rect(newSession(page))]) {
+            expect(x.y + x.height, 'one header row above both sides').toBeLessThan(b.y);
+            expect(x.height).toBeLessThan(50);
+          }
+          expect(b.height, at).toBeGreaterThan(550);
+          for (let i = 0; i < n; i++) {
+            const c = await rect(cards(page).nth(i));
+            expect(c.height, 'cards are not stretched').toBeLessThan(230);
+            if (i < 3) expect(c.x + c.width, `card ${i} is beside the box`).toBeLessThan(b.x);
+            else {
+              expect(c.y, `card ${i} is below the box`).toBeGreaterThan(b.y + b.height);
+              expect(Math.round((c.x - layout.x) / (layout.width / 3)), 'in reading order').toBe((i - 3) % 3);
+            }
+            if (i === 2) expect(Math.abs(c.y + c.height - b.y - b.height), `${at}: bottoms line up`).toBeLessThan(2);
+          }
+          const frame = page.locator('.assistant-chat__frame');
+          const f = await rect(frame);
+          expect(f.y + f.height, `${at}: the text box is on the screen`).toBeLessThanOrEqual(h + 1);
+          await page.evaluate(() => document.getElementById('homepage-assistant').scrollIntoView({ block: 'end' }));
+          const [b2, f2] = [await rect(box(page)), await rect(frame)];
+          expect(Math.abs(b2.y + b2.height - f2.y - f2.height), 'scrolled down, it ends the box').toBeLessThan(3);
+          expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
+        }
+      });
+    }
+  }
+
+  test('phone: buttons, box, title, list; the bar on one line', async ({ page }) => {
+    await open(page, RUNNING, [390, 844]);
+    await setCards(page, 2);
+    const [a, n, b, title, card] = await Promise.all([button(page), newSession(page), box(page), page.getByRole('heading', { name: 'Active Sessions' }), cards(page).first()].map(rect));
+    expect(a.y).toBe(n.y);
+    expect(Math.abs(a.width - n.width)).toBeLessThan(4);
+    expect(b.y).toBeGreaterThan(a.y + a.height);
+    expect(title.y).toBeGreaterThan(b.y + b.height);
+    expect(card.y).toBeGreaterThan(title.y + title.height);
+    const bar = await Promise.all(['pair', 'open', 'end'].map((x) => rect(page.locator(`[data-assistant="${x}"]`))));
+    for (const x of bar) expect(Math.abs(x.y - bar[0].y)).toBeLessThan(3);
+    const [join, preview, end] = await Promise.all(['.btn-join', '.btn-preview', '.btn-end'].map((x) => rect(cards(page).first().locator(x))));
+    expect(preview.y).toBeGreaterThan(join.y);
+    expect(Math.abs(end.y + end.height / 2 - preview.y - preview.height / 2), 'on one row').toBeLessThan(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  });
+
+  test('iPad portrait: one row on top, box at full width, sessions below', async ({ page }) => {
+    await open(page, RUNNING, [820, 1180]);
+    await setCards(page, 3);
+    const b = await rect(box(page));
+    expect(b.width).toBe(788);
+    expect((await rect(newSession(page))).y).toBeLessThan(b.y);
+    expect((await rect(cards(page).first())).y).toBeGreaterThan(b.y + b.height);
+  });
+
+  test('"Join Session" is one line at every width, and a gap precedes the badge', async ({ page }) => {
+    await open(page, RUNNING);
+    for (const w of [320, 390, 700, 820, 1024, 1100, 1180, 1300, 1440]) {
+      await page.setViewportSize({ width: w, height: 700 });
+      await setCards(page, 2);
+      for (const i of [0, 1]) {
+        const card = cards(page).nth(i);
+        const c = await rect(card);
+        expect((await rect(card.locator('.btn-join'))).height, `${w}px`).toBeLessThan(50);
+        const end = await rect(card.locator('.btn-end'));
+        expect(end.x + end.width, `${w}px: End is inside the card`).toBeLessThanOrEqual(c.x + c.width);
+        if (w > 640) {
+          const [t, b] = [await rect(card.locator('.session-card__info')), await rect(card.locator('.agent-badge'))];
+          expect(b.x - t.x - t.width).toBeGreaterThanOrEqual(9);
+        }
       }
-      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-      await context.close();
     }
   });
+
+  test('changing the layout keeps the chat and a half-typed message', async ({ page }) => {
+    const w = await open(page, RUNNING, [1180, 750]);
+    const draft = chat(page).locator('#draft');
+    await draft.fill('half a thought');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.setViewportSize({ width: 1180, height: 750 });
+    await expect(draft).toHaveValue('half a thought');
+    expect(w.chatLoads).toBe(1);
+  });
+});
+
+test('Open session opens a new browser tab', async ({ page, context }) => {
+  await context.route('**/session/stub**', (r) => r.fulfill({ contentType: 'text/html', body: 'the session' }));
+  await open(page, RUNNING);
+  const link = page.locator('[data-assistant="open"]');
+  await expect(link).toHaveAttribute('rel', 'noopener');
+  const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+  await expect(tab.locator('body')).toHaveText('the session', EXPECT);
+  await expect(box(page), 'the homepage stays').toBeVisible();
 });

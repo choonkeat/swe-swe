@@ -46,25 +46,31 @@ function setButtonLoading(button, loading) {
 // disk but nothing prompts you to keep it, and once the agent is dead nothing
 // can scrub or commit it either. So when there IS an uncommitted log, offer the
 // choice; when there isn't, stay out of the way with the plain confirm.
-function endSession(uuid, button) {
+//
+// done (optional) is called once with true when the end was accepted (also
+// "commit the log, then end"), or false when nothing was ended.
+function endSession(uuid, button, done) {
+    done = done || function() {};
     // The chat-log check is a round trip too; show the click landed.
     setButtonLoading(button, true);
     fetchChatLogStatus(uuid).then(function(info) {
         setButtonLoading(button, false);
         if (info && info.enabled && info.exists && !info.committed) {
-            openEndSessionDialog(uuid, button, info);
+            openEndSessionDialog(uuid, button, info, done);
             return;
         }
         if (confirm('End this session?')) {
-            doEndSessionFromCard(uuid, button, '');
+            doEndSessionFromCard(uuid, button, '', done);
+        } else {
+            done(false);
         }
     });
 }
 
-function openEndSessionDialog(uuid, button, info) {
+function openEndSessionDialog(uuid, button, info, done) {
     var overlay = document.getElementById('end-session-dialog-overlay');
     if (!overlay) { // template without the dialog: fall back to the old flow
-        if (confirm('End this session?')) { doEndSessionFromCard(uuid, button, ''); }
+        if (confirm('End this session?')) { doEndSessionFromCard(uuid, button, '', done); } else { done(false); }
         return;
     }
     var name = document.getElementById('end-dialog-logname');
@@ -78,24 +84,30 @@ function openEndSessionDialog(uuid, button, info) {
         document.removeEventListener('keydown', onKey);
     }
     function onKey(e) {
-        if (e.key === 'Escape') { close(); }
+        if (e.key === 'Escape') { cancel(); }
+    }
+    function cancel() {
+        close();
+        done(false);
     }
 
     overlay.querySelectorAll('.end-dialog__option').forEach(function(btn) {
         btn.onclick = function() {
             close();
-            doEndSessionFromCard(uuid, button, btn.dataset.chatlog || '');
+            doEndSessionFromCard(uuid, button, btn.dataset.chatlog || '', done);
         };
     });
     var closeBtn = document.getElementById('end-dialog-close');
-    if (closeBtn) { closeBtn.onclick = close; }
-    overlay.onclick = function(e) { if (e.target === overlay) { close(); } };
+    if (closeBtn) { closeBtn.onclick = cancel; }
+    var cancelBtn = document.getElementById('end-dialog-cancel');
+    if (cancelBtn) { cancelBtn.onclick = cancel; }
+    overlay.onclick = function(e) { if (e.target === overlay) { cancel(); } };
     document.addEventListener('keydown', onKey);
 
     overlay.style.display = 'flex';
 }
 
-function doEndSessionFromCard(uuid, button, chatlog) {
+function doEndSessionFromCard(uuid, button, chatlog, done) {
     var publicPort = parseInt(button.dataset.publicPort, 10) || 0;
     checkPublicPortAndEndSession({
         chatlog: chatlog,
@@ -105,6 +117,7 @@ function doEndSessionFromCard(uuid, button, chatlog) {
             setButtonLoading(button, true);
         },
         onSuccess: function(mode) {
+            done(true);
             if (mode === 'commit') {
                 // Nothing is ending yet: the agent is scrubbing and committing,
                 // and will end the session itself when it lands. Saying
@@ -126,9 +139,11 @@ function doEndSessionFromCard(uuid, button, chatlog) {
         onError: function(msg) {
             setButtonLoading(button, false);
             alert(msg);
+            done(false);
         },
         onCancel: function() {
             setButtonLoading(button, false);
+            done(false);
         }
     });
 }

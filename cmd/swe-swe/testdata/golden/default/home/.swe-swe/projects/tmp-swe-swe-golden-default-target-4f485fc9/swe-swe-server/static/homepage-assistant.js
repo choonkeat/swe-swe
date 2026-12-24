@@ -1,15 +1,14 @@
 // Homepage assistant chat: the real page, server and frame behind
 // modules/homepage-assistant.js, which decides what to show.
-import { chatFrameUrl, createHomepageAssistant, defaultAgent } from '/modules/homepage-assistant.js';
+import { buttonIcon, chatFrameUrl, createHomepageAssistant } from '/modules/homepage-assistant.js';
 import { probeUntilReady } from '/modules/reconnect.js';
-import { defaultRepo, loadRecency, recordUsage, repoOptions } from '/modules/repo-list.js';
+import { pairOptions, pairValue, recordUsage } from '/modules/repo-list.js';
 
 const API = '/api/homepage/assistant';
 const COLLAPSED_KEY = 'swe-swe-homepage-assistant-collapsed';
-const AGENT_KEY = 'swe-swe-homepage-assistant-agent';
-const REPO_KEY = 'swe-swe-homepage-assistant-repo';
 const POLL_MS = 5000;
-const STATUS = { starting: 'Starting...', down: 'The assistant is not responding.' };
+const STATUS = { opening: 'Loading...', starting: 'Starting...', down: 'The assistant is not responding.' };
+const BUTTON_LABEL = { plus: 'New Assistant', down: 'Expand Assistant', up: 'Collapse Assistant' };
 
 const root = document.getElementById('homepage-assistant');
 if (root) init(root);
@@ -25,7 +24,7 @@ async function call(method, path, body) {
     return res.status === 204 ? null : res.json();
 }
 
-// The assistant's own card, without a page reload that would drop the chat.
+// A retired assistant's new card, without a page reload that would drop the chat.
 // Best effort: a stale list is still a working one.
 async function refreshSessionList() {
     try {
@@ -46,53 +45,45 @@ async function refreshSessionList() {
     } catch (e) { /* the next page load shows it */ }
 }
 
+// The text box's page is ours (same origin), so the homepage sees the user begin
+// to write. Not on focus: tapping into the box is not a decision yet.
+function watchDraft(frame, onDraft) {
+    const doc = frame.contentDocument;
+    if (!doc) return;
+    const has = (data) => !!(data && data.files && data.files.length);
+    doc.addEventListener('input', (e) => { if (e.target.value) onDraft(); }, true);
+    doc.addEventListener('paste', (e) => { if (has(e.clipboardData)) onDraft(); }, true);
+    doc.addEventListener('drop', (e) => { if (has(e.dataTransfer)) onDraft(); }, true);
+    doc.addEventListener('change', (e) => { if (has(e.target)) onDraft(); }, true);
+    doc.addEventListener('click', (e) => { if (e.target.closest('#btn-voice')) onDraft(); }, true);
+}
+
 function init(root) {
     const el = (name) => root.querySelector('[data-assistant="' + name + '"]');
     const body = el('body');
+    const button = document.getElementById('btn-assistant');
+    const combo = el('pair');
     let frame = null;
 
-    const agents = el('agent-select');
-    const installed = Array.from(agents.options, (o) => o.value);
-    let last = null;
-    try { last = localStorage.getItem(AGENT_KEY); } catch (e) { /* storage off */ }
-    agents.value = defaultAgent(installed, last);
-    agents.addEventListener('change', () => {
-        try { localStorage.setItem(AGENT_KEY, agents.value); } catch (e) { /* storage off */ }
-    });
+    let rows = []; // the working pairs
+    let current = null; // the pair in the menu
+    let pairsLoaded = null; // Send waits for it, so it uses the pair shown
 
-    const repos = el('repo-select');
-    let lastRepo = null; // kept even while that repo is missing from the list
-    try { lastRepo = localStorage.getItem(REPO_KEY); } catch (e) { /* storage off */ }
-    repos.addEventListener('change', () => {
-        lastRepo = repos.value;
-        repos.title = repos.selectedOptions[0].textContent;
-        try { localStorage.setItem(REPO_KEY, lastRepo); } catch (e) { /* storage off */ }
-    });
-    let reposLoaded = null; // Send waits for it, so it uses the repo shown
-
-    // Read again each time the box appears: repos and branches change.
-    async function loadRepos() {
-        let data = {};
-        let failed = false;
-        try {
-            const res = await fetch('/api/repos', { credentials: 'same-origin' });
-            if (!res.ok) throw new Error('HTTP ' + res.status);
-            data = await res.json();
-        } catch (e) {
-            failed = true; // the menu then says it will be the default workspace
-        }
-        const options = repoOptions(data, loadRecency());
-        repos.replaceChildren(...options.map((o) => new Option(o.label, o.value)));
-        repos.value = defaultRepo(options, lastRepo);
-        repos.title = repos.selectedOptions[0].textContent;
-        repos.dataset.choice = options.length > 1 || failed ? '1' : '';
-        showRepos();
+    function showRows() {
+        // An assistant started by hand can run in a pair that is not offered.
+        const known = !current || rows.some((o) => o.value === pairValue(current));
+        const extra = known ? [] : pairOptions([{ ...current, dirName: current.repo.split('/').filter((d) => d !== 'workspace').pop() || 'workspace', agentName: current.agent }]);
+        combo.setOptions(rows.concat(extra));
+        if (!current && rows.length) current = { repo: rows[0].repo, agent: rows[0].agent };
+        if (current) combo.value = pairValue(current);
     }
 
-    function showRepos() {
-        const state = root.dataset.state;
-        el('repo').hidden = !repos.dataset.choice || (state !== 'starter' && state !== 'starting');
-        repos.disabled = state === 'starting';
+    // Read again each time the box opens: replies elsewhere add pairs.
+    async function loadPairs() {
+        try {
+            rows = pairOptions((await call('GET', '/pairs')).pairs);
+        } catch (e) { /* the rows from last time, or the server's own default */ }
+        showRows();
     }
 
     function newFrame(url) {
@@ -105,19 +96,32 @@ function init(root) {
         return f;
     }
 
+    // How far down the page the chat starts, for the CSS that keeps its text
+    // box on the screen.
+    function measure() {
+        if (!root.hidden) root.style.setProperty('--chat-top', Math.round(body.getBoundingClientRect().top + window.scrollY) + 'px');
+    }
+
+    let shownOpen = false;
     const view = {
-        setState(state, info) {
-            root.hidden = state === 'hidden';
+        render({ state, info, open, exists, available, offer }) {
+            const icon = buttonIcon({ open, exists });
+            button.hidden = !available && !open;
+            button.dataset.icon = icon;
+            button.title = BUTTON_LABEL[icon];
+            button.setAttribute('aria-label', BUTTON_LABEL[icon]);
+            button.setAttribute('aria-expanded', String(open));
+            root.hidden = !open;
             root.dataset.state = state;
             el('status').textContent = STATUS[state] || '';
             el('retry').hidden = state !== 'down';
-            el('agent').hidden = installed.length < 2 || (state !== 'starter' && state !== 'starting');
-            agents.disabled = state === 'starting';
-            if (state === 'starter') reposLoaded = loadRepos();
-            showRepos();
-            const open = el('open');
-            open.hidden = !(info && info.url);
-            if (info && info.url) open.href = info.url;
+            el('offer').hidden = !offer;
+            combo.toggleAttribute('disabled', state === 'starting' || state === 'opening');
+            el('open').hidden = el('end').hidden = !info;
+            if (info) el('open').href = info.url;
+            if (open && !shownOpen) pairsLoaded = loadPairs();
+            shownOpen = open;
+            measure();
         },
         // The old frame stays until the new one has loaded, so the message
         // just sent is visible the whole time.
@@ -133,20 +137,26 @@ function init(root) {
             await loaded;
             next.classList.remove('assistant-chat__frame--loading');
             frame = next;
-            if (info.uuid) body.style.height = ''; // the starter sets its own
+            body.classList.toggle('assistant-chat__body--starter', !info.uuid);
+            if (!info.uuid) watchDraft(next, () => assistant.onDraft());
             if (old) old.remove();
         },
         post(msg) {
             if (frame && frame.contentWindow) frame.contentWindow.postMessage(msg, location.origin);
         },
         setHeight(px) {
-            if (px > 0) body.style.height = Math.min(px, 320) + 'px';
+            if (px > 0) body.style.setProperty('--starter-height', Math.min(px, 320) + 'px');
         },
-        offer(info) {
-            const btn = el('offer');
-            btn.hidden = !info;
-            btn.onclick = info ? () => assistant.show(info) : null;
+        showPair(pair) {
+            current = pair;
+            showRows();
         },
+        async pair() {
+            await pairsLoaded;
+            return current || { repo: '', agent: '' };
+        },
+        sessionsChanged: () => refreshSessionList(),
+        confirmEnd: (uuid) => new Promise((resolve) => window.endSession(uuid, el('end'), resolve)),
     };
 
     const assistant = createHomepageAssistant({
@@ -154,12 +164,10 @@ function init(root) {
         api: {
             get: () => call('GET', ''),
             starter: () => call('POST', '/starter', {}),
-            send: async (msg) => {
-                await reposLoaded;
-                const repo = repos.value;
-                const info = await call('POST', '', { ...msg, assistant: agents.value, repo });
-                recordUsage(repo);
-                refreshSessionList();
+            prepare: ({ repo, agent }) => call('POST', '/prepare', { repo, assistant: agent }),
+            send: async ({ text, files, pair }) => {
+                const info = await call('POST', '', { text, files, repo: pair.repo, assistant: pair.agent });
+                recordUsage(pair.repo);
                 return info;
             },
             input: (msg) => call('POST', '/input', msg),
@@ -173,24 +181,25 @@ function init(root) {
         if (!frame || e.source !== frame.contentWindow || e.origin !== location.origin) return;
         assistant.onMessage(e.data);
     });
+    window.addEventListener('resize', measure);
 
-    const toggle = el('collapse');
-    function setCollapsed(on) {
-        root.classList.toggle('assistant-chat--collapsed', on);
-        toggle.setAttribute('aria-expanded', String(!on));
-        toggle.title = on ? 'Expand' : 'Collapse';
-        toggle.setAttribute('aria-label', toggle.title);
-    }
-    let collapsed = false;
-    try { collapsed = localStorage.getItem(COLLAPSED_KEY) === '1'; } catch (e) { /* storage off */ }
-    setCollapsed(collapsed);
-    toggle.addEventListener('click', () => {
-        collapsed = !collapsed;
-        setCollapsed(collapsed);
-        try { localStorage.setItem(COLLAPSED_KEY, collapsed ? '1' : '0'); } catch (e) { /* storage off */ }
+    combo.addEventListener('change', (e) => {
+        const picked = e.detail && rows.find((o) => o.value === e.detail.value);
+        if (!picked) return;
+        current = { repo: picked.repo, agent: picked.agent };
+        assistant.changePair(current);
     });
+    button.addEventListener('click', () => {
+        const opening = button.getAttribute('aria-expanded') !== 'true';
+        try { localStorage.setItem(COLLAPSED_KEY, opening ? '0' : '1'); } catch (e) { /* storage off */ }
+        assistant.toggle();
+    });
+    el('end').addEventListener('click', () => assistant.end());
+    el('offer').addEventListener('click', () => assistant.showOffer());
     el('retry').addEventListener('click', () => assistant.retry());
 
-    assistant.start();
+    let left = null;
+    try { left = localStorage.getItem(COLLAPSED_KEY); } catch (e) { /* storage off */ }
+    assistant.start(left === null ? null : left !== '1');
     setInterval(() => { if (!document.hidden) assistant.poll(); }, POLL_MS);
 }

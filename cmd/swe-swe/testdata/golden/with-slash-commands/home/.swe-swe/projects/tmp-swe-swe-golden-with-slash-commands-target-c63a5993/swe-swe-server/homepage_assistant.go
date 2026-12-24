@@ -22,16 +22,20 @@ import (
 
 // Homepage assistant chat (tasks/2026-12-24-homepage-assistant-chat.md).
 //
-// The homepage shows the assistant session's own agent-chat in a frame. While
-// no assistant runs, the frame shows the "starter": an agent-chat with no
-// agent, whose text box hands the first message to the homepage. The homepage
-// posts it here and only then is a session created.
+// The homepage shows the assistant session's own agent-chat in a frame. Before
+// the first message, the frame shows the "starter": an agent-chat with no
+// agent, whose text box hands that message to the homepage, which posts it
+// here. A session is started quietly when the user begins to write (prepare),
+// so the agent is ready by then. The draft never leaves the starter until Send.
 
 const (
 	// assistantNamePrefix is how an assistant session is recognized. Same rule
 	// as slash-commands/swe-swe/assistant-mode.md, setup step 1.
 	assistantNamePrefix = "Assistant"
 	assistantModePrompt = "/swe-swe:assistant-mode"
+	// retiredNamePrefix goes in front of an ended assistant's name, so neither
+	// that rule nor ours finds it while it is still committing its chat log.
+	retiredNamePrefix = "Retired "
 	// starterProxyID stands where /proxy/{uuid}/ has a session. Not a uuid, so
 	// it can never name one, and a shared-session guest is refused it.
 	starterProxyID   = "starter"
@@ -44,60 +48,166 @@ type homepageAssistant struct {
 	UUID     string `json:"uuid,omitempty"`
 	URL      string `json:"url,omitempty"`
 	ChatPath string `json:"chatPath,omitempty"`
+	Repo     string `json:"repo,omitempty"`
+	Agent    string `json:"agent,omitempty"`
+	// Prepared: a session was started quietly and has not been sent anything.
+	Prepared bool `json:"prepared,omitempty"`
+	// Available: a working pair exists, so the homepage offers the Assistant.
+	Available bool `json:"available,omitempty"`
 }
 
 func describeAssistant(sess *Session) homepageAssistant {
-	return homepageAssistant{UUID: sess.UUID, URL: sessionChatURL(sess), ChatPath: "/proxy/" + sess.UUID + "/agentchat/"}
+	return homepageAssistant{UUID: sess.UUID, URL: sessionChatURL(sess), ChatPath: "/proxy/" + sess.UUID + "/agentchat/",
+		Repo: sess.WorkDir, Agent: sess.Assistant}
 }
 
 func isAssistantSession(s *Session) bool {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	return s.ParentUUID == "" && s.SessionMode == "chat" && s.AgentChatPort != 0 &&
-		!s.ending && (s.HomepageAssistant || strings.HasPrefix(s.Name, assistantNamePrefix))
+		!s.ending && !s.retired && s.preparedTimer == nil && (s.HomepageAssistant || strings.HasPrefix(s.Name, assistantNamePrefix))
+}
+
+// isPreparedAssistant: started quietly, nothing sent yet, still good.
+func isPreparedAssistant(s *Session) bool {
+	if s.reapable() {
+		return false
+	}
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.preparedTimer != nil && !s.ending
 }
 
 // findAssistantSession returns the newest live assistant session, or nil.
-func findAssistantSession() *Session {
-	// Copied first: a session's own lock is never taken under sessionsMu here.
+func findAssistantSession() *Session { return newestSession(isAssistantSession) }
+
+func findPreparedAssistant() *Session { return newestSession(isPreparedAssistant) }
+
+// allSessions copies the live sessions: a session's own lock is never taken
+// under sessionsMu here.
+func allSessions() []*Session {
 	sessionsMu.RLock()
+	defer sessionsMu.RUnlock()
 	all := make([]*Session, 0, len(sessions))
 	for _, s := range sessions {
 		all = append(all, s)
 	}
-	sessionsMu.RUnlock()
+	return all
+}
+
+func newestSession(match func(*Session) bool) *Session {
 	var found *Session
-	for _, s := range all {
-		if isAssistantSession(s) && (found == nil || s.CreatedAt.After(found.CreatedAt)) {
+	for _, s := range allSessions() {
+		if match(s) && (found == nil || s.CreatedAt.After(found.CreatedAt)) {
 			found = s
 		}
 	}
 	return found
 }
 
-// pickHomepageAssistant chooses the agent for a new assistant session: the one
-// asked for, else claude, else the first installed. "" when none is installed.
-func pickHomepageAssistant(asked string) string {
-	first, claude := "", ""
-	for _, a := range availableAssistants {
-		if !a.Homepage {
-			continue
+// hiddenFromSessionList is the sessions the homepage shows in the Assistant box
+// and so not as cards. Without a working pair there is no box, so an assistant
+// started by hand stays a card. Any other one, such as a retired one, is a card.
+func hiddenFromSessionList() map[string]bool {
+	hidden := map[string]bool{}
+	for _, s := range allSessions() {
+		s.mu.RLock()
+		if s.preparedTimer != nil {
+			hidden[s.UUID] = true // also while it is being closed
 		}
-		if asked != "" && a.Binary == asked {
-			return asked
-		}
-		if first == "" {
-			first = a.Binary
-		}
-		if a.Binary == "claude" {
-			claude = a.Binary
-		}
+		s.mu.RUnlock()
 	}
-	if claude != "" {
-		return claude
+	if s := findAssistantSession(); s != nil && len(assistantPairs.usable()) > 0 {
+		hidden[s.UUID] = true
 	}
-	return first
+	return hidden
 }
+
+// retireAssistant is called when an assistant is ended, or asked to commit its
+// log and then end. The homepage can start a new one at once; this one becomes
+// an ordinary card until it is gone.
+func retireAssistant(sess *Session) {
+	sess.mu.Lock()
+	was := sess.ParentUUID == "" && sess.SessionMode == "chat" && !sess.retired && sess.preparedTimer == nil &&
+		(sess.HomepageAssistant || strings.HasPrefix(sess.Name, assistantNamePrefix))
+	name := sess.Name
+	if was {
+		sess.retired = true
+	}
+	sess.mu.Unlock()
+	if !was {
+		return
+	}
+	if err := renameSession(sess, name); err != nil { // adds the prefix
+		log.Printf("Session %s: could not rename the retired assistant: %v", sess.UUID, err)
+	}
+}
+
+// preparedMaxWait is how long a quietly started session waits for its first
+// message. A variable so tests do not sleep.
+var preparedMaxWait = 10 * time.Minute
+
+// prepareAssistant returns the quietly started session for this pair, starting
+// it if needed. One for another pair is closed. Callers hold homepageSendMu.
+func prepareAssistant(p assistantPair, theme string) (*Session, error) {
+	if sess := findPreparedAssistant(); sess != nil {
+		if sess.WorkDir == p.Repo && sess.Assistant == p.Agent {
+			return sess, nil
+		}
+		closePreparedAssistant(sess, "another repo or agent was chosen")
+	}
+	sess, err := spawnSession(SessionParams{
+		UUID:        uuid.New().String(),
+		Assistant:   p.Agent,
+		Name:        assistantNamePrefix, // the agent adds the repo and branch
+		WorkDir:     p.Repo,
+		SessionMode: "chat",
+		Theme:       theme,
+
+		HomepageAssistant: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	sess.mu.Lock()
+	sess.preparedTimer = time.AfterFunc(preparedMaxWait, func() {
+		homepageSendMu.Lock() // not while its first message is on the way
+		defer homepageSendMu.Unlock()
+		if isPreparedAssistant(sess) {
+			closePreparedAssistant(sess, "nothing was sent")
+		}
+	})
+	sess.mu.Unlock()
+	return sess, nil
+}
+
+// closePreparedAssistant ends a session nobody has used, and leaves neither a
+// recording nor a chat log behind.
+func closePreparedAssistant(sess *Session, why string) {
+	log.Printf("Session %s: closing the unused assistant: %s", sess.UUID, why)
+	if err := markSessionEnding(sess.UUID); err != nil {
+		log.Printf("Session %s: unused assistant already ending: %v", sess.UUID, err)
+		return
+	}
+	go func() {
+		defer recoverGoroutine("close unused assistant " + sess.UUID)
+		if err := discardSessionChatLog(sess); err != nil {
+			log.Printf("Session %s: no chat log to discard: %v", sess.UUID, err)
+		}
+		if err := endSessionTeardown(sess.UUID); err != nil {
+			log.Printf("Session %s: unused assistant teardown failed: %v", sess.UUID, err)
+			return
+		}
+		if sess.RecordingUUID != "" {
+			time.Sleep(preparedCleanupDelay)
+			deleteRecordingFiles(sess.RecordingUUID)
+		}
+	}()
+}
+
+// preparedCleanupDelay lets the compression that teardown queues finish first;
+// it would otherwise write its .gz after the files are deleted.
+var preparedCleanupDelay = 2 * time.Second
 
 // assistantFirstMessage asks a new session to become the assistant. Claude runs
 // a slash command named in a chat message; other agents only see text, so they
@@ -122,27 +232,35 @@ type homepageSendRequest struct {
 	Text      string     `json:"text"`
 	Files     []chatFile `json:"files"`
 	Assistant string     `json:"assistant"`
-	Repo      string     `json:"repo"` // only for a new session; "" = default workspace
+	Repo      string     `json:"repo"`
 }
 
-// homepageRepoDir is the folder a new assistant session starts in. asked must
-// be exactly a path the server lists itself (GET /api/repos).
-func homepageRepoDir(asked string) (string, bool) {
-	if asked == "" || asked == workspaceDir {
-		return workspaceDir, true
-	}
-	for _, r := range localRepos() {
-		if r.Path == asked {
-			return asked, true
+// pickAssistantPair finds the working pair asked for; an empty repo or agent
+// means any, most recent first. The browser cannot name anything else.
+func pickAssistantPair(repo, agent string) (assistantPair, bool) {
+	for _, p := range assistantPairs.usable() {
+		if (repo == "" || p.Repo == repo) && (agent == "" || p.Agent == agent) {
+			return p, true
 		}
 	}
-	return "", false
+	return assistantPair{}, false
 }
+
+func homepageTheme(r *http.Request) string {
+	if c, err := r.Cookie("swe-swe-theme"); err == nil && (c.Value == "light" || c.Value == "dark") {
+		return c.Value
+	}
+	return ""
+}
+
+const pairGoneText = "that repo and agent cannot be used here; pick another"
 
 // handleHomepageAssistantAPI serves /api/homepage/assistant and below. All of
 // it is owner-only (see scopedPathAllowed).
 //
-//	GET  /api/homepage/assistant          the running assistant, or {}
+//	GET  /api/homepage/assistant          the running or prepared assistant, if any
+//	GET  /api/homepage/assistant/pairs    the repo + agent pairs to choose from
+//	POST /api/homepage/assistant/prepare  start a session before the first message
 //	POST /api/homepage/assistant          send a message, creating it if needed
 //	POST /api/homepage/assistant/starter  make sure the starter runs
 //	POST /api/homepage/assistant/input    type into the assistant's terminal
@@ -153,11 +271,18 @@ func handleHomepageAssistantAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	sub := strings.TrimPrefix(r.URL.Path, "/api/homepage/assistant")
 	if r.Method == http.MethodGet && sub == "" {
+		info := homepageAssistant{}
 		if sess := findAssistantSession(); sess != nil {
-			writeHomepageJSON(w, describeAssistant(sess))
-			return
+			info = describeAssistant(sess)
+		} else if sess := findPreparedAssistant(); sess != nil {
+			info = homepageAssistant{Prepared: true, Repo: sess.WorkDir, Agent: sess.Assistant}
 		}
-		writeHomepageJSON(w, homepageAssistant{})
+		info.Available = len(assistantPairs.usable()) > 0
+		writeHomepageJSON(w, info)
+		return
+	}
+	if r.Method == http.MethodGet && sub == "/pairs" {
+		writeHomepageJSON(w, map[string]any{"pairs": assistantPairChoices()})
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -174,6 +299,8 @@ func handleHomepageAssistantAPI(w http.ResponseWriter, r *http.Request) {
 	switch sub {
 	case "":
 		handleHomepageSend(w, r)
+	case "/prepare":
+		handleHomepagePrepare(w, r)
 	case "/starter":
 		if sess := findAssistantSession(); sess != nil {
 			writeHomepageJSON(w, describeAssistant(sess))
@@ -198,6 +325,32 @@ func writeHomepageJSON(w http.ResponseWriter, v any) {
 	json.NewEncoder(w).Encode(v)
 }
 
+// handleHomepagePrepare starts the session the first message will go to, while
+// the user is still writing it. With an assistant already running it does
+// nothing: that one gets the message.
+func handleHomepagePrepare(w http.ResponseWriter, r *http.Request) {
+	var req homepageSendRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
+		return
+	}
+	homepageSendMu.Lock()
+	defer homepageSendMu.Unlock()
+	if findAssistantSession() == nil {
+		pair, ok := pickAssistantPair(req.Repo, req.Assistant)
+		if !ok {
+			http.Error(w, pairGoneText, http.StatusBadRequest)
+			return
+		}
+		if _, err := prepareAssistant(pair, homepageTheme(r)); err != nil {
+			log.Printf("Homepage assistant session failed: %v", err)
+			http.Error(w, "could not start the assistant: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func handleHomepageSend(w http.ResponseWriter, r *http.Request) {
 	var req homepageSendRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -213,51 +366,34 @@ func handleHomepageSend(w http.ResponseWriter, r *http.Request) {
 	defer homepageSendMu.Unlock()
 
 	sess := findAssistantSession()
-	if sess != nil {
-		if _, err := pushChatMessageWithFiles(sess.AgentChatPort, req.Text, req.Files); err != nil {
-			log.Printf("Session %s: homepage message not delivered: %v", sess.UUID, err)
-			http.Error(w, "the assistant's chat did not answer: "+err.Error(), http.StatusBadGateway)
-			return
-		}
-		wakeAgentForPushedChat(sess, true)
-	} else {
-		agent := pickHomepageAssistant(req.Assistant)
-		if agent == "" {
-			http.Error(w, "no agent is installed", http.StatusServiceUnavailable)
-			return
-		}
-		workDir, ok := homepageRepoDir(req.Repo)
+	text := req.Text
+	if sess == nil {
+		pair, ok := pickAssistantPair(req.Repo, req.Assistant)
 		if !ok {
-			http.Error(w, "that repo is no longer on this machine; pick another", http.StatusBadRequest)
+			http.Error(w, pairGoneText, http.StatusBadRequest)
 			return
 		}
-		theme := ""
-		if c, err := r.Cookie("swe-swe-theme"); err == nil && (c.Value == "light" || c.Value == "dark") {
-			theme = c.Value
-		}
-		var res firstMessageResult
 		var err error
-		sess, res, err = startSessionWithFirstMessage(SessionParams{
-			UUID:        uuid.New().String(),
-			Assistant:   agent,
-			Name:        assistantNamePrefix, // the agent adds the repo and branch
-			WorkDir:     workDir,
-			SessionMode: "chat",
-			Theme:       theme,
-
-			HomepageAssistant: true,
-		}, assistantFirstMessage(agent, req.Text), req.Files...)
-		if err != nil {
+		if sess, err = prepareAssistant(pair, homepageTheme(r)); err != nil {
 			log.Printf("Homepage assistant session failed: %v", err)
 			http.Error(w, "could not start the assistant: "+err.Error(), http.StatusInternalServerError)
 			return
 		}
-		if !res.Delivered {
-			// The session is up, so sending again goes into it.
-			http.Error(w, "the assistant started but its chat did not answer: "+res.Error, http.StatusBadGateway)
-			return
-		}
+		text = assistantFirstMessage(pair.Agent, req.Text)
 	}
+	if _, err := pushChatMessageWithFiles(sess.AgentChatPort, text, req.Files); err != nil {
+		// A new session stays prepared, so sending again repeats this step.
+		log.Printf("Session %s: homepage message not delivered: %v", sess.UUID, err)
+		http.Error(w, "the assistant's chat did not answer: "+err.Error(), http.StatusBadGateway)
+		return
+	}
+	sess.mu.Lock()
+	if sess.preparedTimer != nil {
+		sess.preparedTimer.Stop()
+		sess.preparedTimer = nil
+	}
+	sess.mu.Unlock()
+	wakeAgentForPushedChat(sess, true)
 	// Its files have been taken over by the assistant's own chat.
 	homepageStarter.stop()
 	writeHomepageJSON(w, describeAssistant(sess))

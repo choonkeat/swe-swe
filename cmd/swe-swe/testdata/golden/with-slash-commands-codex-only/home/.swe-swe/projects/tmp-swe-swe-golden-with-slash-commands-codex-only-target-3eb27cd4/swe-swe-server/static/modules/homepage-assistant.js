@@ -1,14 +1,17 @@
 /**
- * Homepage assistant chat: what to show, and when.
+ * Homepage assistant: what the Assistant button and box show, and when.
  *
- *   starter   no assistant runs: agent-chat's text box, with no agent behind it
+ * The box, while open:
+ *   none      nothing loaded yet
+ *   opening   loading the text box or the chat
+ *   starter   agent-chat's text box, with no agent behind it
  *   starting  Send was pressed: the message stays visible, locked, in that box
  *   running   the assistant session's own chat
- *   down      the chat could not be reached; Retry
- *   hidden    nothing to show (also: an agent-chat without starter mode)
+ *   down      could not be loaded; Retry
  *
- * No session starts before Send. Nothing here touches the session list, so the
- * homepage works the same whatever state this is in.
+ * Writing in the text box starts a session quietly ("prepared"), so that the
+ * agent is ready by the time of Send. The draft itself stays in the text box.
+ * Nothing here touches the session list, which works whatever this does.
  *
  * All effects are injected; see ../homepage-assistant.js for the real ones.
  */
@@ -40,17 +43,6 @@ export function chatFrameUrl(info, pageUrl) {
     return u.href;
 }
 
-/**
- * The agent to preselect: the last one picked here if it is still installed,
- * else claude, else the first. Same default as pickHomepageAssistant.
- * @param {string[]} installed
- * @param {string|null} last
- */
-export function defaultAgent(installed, last) {
-    if (last && installed.includes(last)) return last;
-    return installed.includes('claude') ? 'claude' : installed[0] || '';
-}
-
 /** Only links into this swe-swe's own sessions may replace the homepage. */
 export function isSessionLink(href, pageUrl) {
     let u;
@@ -58,120 +50,270 @@ export function isSessionLink(href, pageUrl) {
     return u.origin === new URL(pageUrl).origin && /^\/(session|api\/fork)\//.test(u.pathname);
 }
 
+/** After a failed quiet start, how long before writing tries again. */
+export const PREPARE_RETRY_MS = 30000;
+
 /**
+ * The button's icon: '+' creates, down expands, up collapses.
+ * @param {{open: boolean, exists: boolean}} v
+ * @returns {'plus'|'down'|'up'}
+ */
+export function buttonIcon({ open, exists }) {
+    if (open) return 'up';
+    return exists ? 'down' : 'plus';
+}
+
+/**
+ * @typedef {{repo: string, agent: string}} Pair
  * @param {object} deps
- * @param {object} deps.api - get(), starter(), send({text, files}), input({uuid, action, text})
- * @param {object} deps.view - setState(state, info), loadFrame(info) -> Promise,
- *   post(message), setHeight(px), offer(info|null)
+ * @param {object} deps.api - get(), starter(), prepare(pair),
+ *   send({text, files, pair}), input({uuid, action, text})
+ * @param {object} deps.view -
+ *   render({state, info, open, exists, available, offer}),
+ *   loadFrame(info) -> Promise, post(message), setHeight(px),
+ *   showPair(pair), pair() -> Promise<Pair>, sessionsChanged(),
+ *   confirmEnd(uuid) -> Promise<boolean>: ask, and end it; false = not ended
  * @param {(url: string) => void} deps.navigate
  * @param {(url: string) => void} deps.openTab
  * @param {string} deps.pageUrl
+ * @param {() => number} [deps.now]
+ * @param {(fn: () => void, ms: number) => void} [deps.later]
  */
-export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl }) {
-    let state = 'hidden';
-    let info = null;
+export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl, now = Date.now, later = (fn, ms) => setTimeout(fn, ms) }) {
+    let state = 'none';
+    let open = false;
+    let available = false;
+    let running = null; // the assistant session
+    let loaded = null; // uuid of the chat in the frame
+    let offer = null; // an assistant started elsewhere while the text box is up
+    let prepared = false; // a session waits for the first message
+    let pair = null; // what `prepared` or `running` was started with
+    let preparing = false;
+    let retryAt = 0;
     let busy = false;
+    let ready = null; // resolves when the text box says it is ready
+    let era = 0; // a poll's answer from before a change is dropped
 
-    function set(next, nextInfo) {
-        state = next;
-        info = nextInfo || null;
-        view.setState(state, info);
+    function render() {
+        view.render({ state, info: running, open, exists: !!(running || prepared || offer), available, offer });
     }
 
-    async function showRunning(found) {
-        view.offer(null);
+    function set(next) {
+        state = next;
+        render();
+    }
+
+    function usePair(p) {
+        pair = { repo: p.repo, agent: p.agent };
+        view.showPair(pair);
+    }
+
+    function setRunning(found) {
+        running = found;
+        offer = null;
+        prepared = false;
+        era++;
+        usePair(found);
+    }
+
+    // Load what belongs in the open box.
+    async function showBox() {
+        if (busy || state === 'starting') return;
+        if (running ? state === 'running' && loaded === running.uuid : state === 'starter') return;
+        busy = true;
         try {
-            await view.loadFrame(found);
-            set('running', found);
+            set('opening');
+            if (!running) {
+                const found = await api.starter();
+                if (found.uuid) {
+                    setRunning(found);
+                } else {
+                    // An agent-chat without starter mode would load as a full
+                    // chat whose messages nobody reads. It never says ready.
+                    const said = new Promise((resolve, reject) => {
+                        ready = resolve;
+                        later(() => reject(new Error('the text box did not start')), 90000);
+                    });
+                    said.catch(() => {}); // loadFrame may fail first
+                    loaded = null;
+                    await view.loadFrame(found);
+                    await said;
+                }
+            }
+            if (running) {
+                const uuid = running.uuid;
+                await view.loadFrame(running);
+                loaded = uuid;
+            }
+            set(running ? 'running' : 'starter');
         } catch (e) {
-            set('down', found);
+            loaded = null;
+            set('down');
+        } finally {
+            busy = false;
+            ready = null;
         }
     }
 
-    async function start() {
-        if (busy) return;
-        busy = true;
+    /**
+     * Page load.
+     * @param {boolean|null} wantOpen - how the box was left, null if never used
+     */
+    async function start(wantOpen) {
+        let found;
+        try { found = await api.get(); } catch (e) { return; }
+        available = !!found.available;
+        if (found.uuid) {
+            setRunning(found);
+        } else if (found.prepared) {
+            prepared = true;
+            usePair(found);
+        }
+        open = available && !!(running || prepared) && wantOpen !== false;
+        render();
+        if (open) await showBox();
+    }
+
+    /** The Assistant button. */
+    async function toggle() {
+        open = !open;
+        render();
+        if (open) await showBox();
+    }
+
+    async function prepare() {
+        if (preparing) return;
+        preparing = true;
+        prepared = true;
+        era++;
+        render();
         try {
-            let found = await api.get();
-            if (!found.uuid) found = await api.starter();
-            if (found.uuid) {
-                await showRunning(found);
-            } else {
-                // Shown by 'agent-chat-starter-ready', not by the frame
-                // loading: an older agent-chat would load as a full chat whose
-                // messages nobody reads.
-                info = found;
-                await view.loadFrame(found);
+            // The choice can change while the session starts; follow it.
+            for (;;) {
+                const want = await view.pair();
+                await api.prepare(want);
+                const latest = await view.pair();
+                if (latest.repo === want.repo && latest.agent === want.agent) break;
             }
         } catch (e) {
-            set('hidden');
+            // Not worth a message: Send tries again and says what is wrong.
+            prepared = false;
+            retryAt = now() + PREPARE_RETRY_MS;
         } finally {
-            busy = false;
+            preparing = false;
+            era++;
+            render();
+        }
+    }
+
+    /** The user began to write: a letter, a file, or the mic. */
+    function onDraft() {
+        if (state !== 'starter' || prepared || offer || now() < retryAt) return undefined;
+        return prepare();
+    }
+
+    // The assistant was ended here or elsewhere: back to the empty text box.
+    async function ended() {
+        running = null;
+        loaded = null;
+        pair = null;
+        era++;
+        set('none');
+        view.sessionsChanged();
+        if (open) await showBox();
+    }
+
+    /** The box's End button. */
+    async function end() {
+        if (running && await view.confirmEnd(running.uuid)) await ended();
+    }
+
+    /** Another repo / model was picked. */
+    async function changePair(next) {
+        if (running) {
+            const old = pair;
+            if (next.repo === old.repo && next.agent === old.agent) return;
+            if (await view.confirmEnd(running.uuid)) await ended();
+            else if (running) view.showPair(old);
+        } else if (prepared && !preparing) {
+            await prepare();
         }
     }
 
     async function send(msg) {
-        set('starting', info);
+        set('starting');
         let found;
         try {
-            found = await api.send({ text: msg.text || '', files: msg.files || [] });
+            found = await api.send({ text: msg.text || '', files: msg.files || [], pair: await view.pair() });
         } catch (e) {
-            set('starter', info);
+            set('starter');
             view.post({ type: 'agent-chat-starter-failed', error: (e && e.message) || 'Could not start the assistant.' });
             return;
         }
         view.post({ type: 'agent-chat-starter-sent' });
-        await showRunning(found);
+        setRunning(found);
+        state = 'none';
+        view.sessionsChanged();
+        await showBox();
     }
 
     /** A message from the frame. The caller has checked who sent it. */
     function onMessage(d) {
-        if (!d || typeof d.type !== 'string') return;
+        if (!d || typeof d.type !== 'string') return undefined;
         if (state === 'running') {
             const toInput = INPUT_ACTIONS[d.type];
             if (toInput) {
-                api.input({ uuid: info.uuid, ...toInput(d) }).catch(() => set('down', info));
+                api.input({ uuid: running.uuid, ...toInput(d) }).catch(() => set('down'));
             } else if (d.type === 'agent-chat-open-link' && isSessionLink(d.url, pageUrl)) {
                 navigate(d.url);
             } else if (d.type === 'agent-chat-open-terminal') {
-                navigate(info.url);
+                navigate(running.url);
             } else if (d.type === 'agent-chat-open-preview' && /^https?:/i.test(d.url || '')) {
                 openTab(d.url);
             }
-            return;
+            return undefined;
         }
         if (d.type === 'agent-chat-starter-ready') {
-            if (state === 'hidden') set('starter', info);
+            if (ready) ready();
         } else if (d.type === 'agent-chat-starter-height') {
             view.setHeight(d.height);
         } else if (d.type === 'agent-chat-starter-send' && state === 'starter') {
             return send(d);
         }
+        return undefined;
     }
 
-    /** Notice an assistant that ended, or one started somewhere else. */
+    /** Notice what changed elsewhere: another tab, the agent, the clock. */
     async function poll() {
-        if (busy || state === 'starting' || state === 'hidden') return;
+        if (busy || preparing || state === 'starting') return;
+        const asked = era;
         let found;
         try { found = await api.get(); } catch (e) { return; }
-        if (busy || state === 'starting') return;
-        if (state === 'starter') {
+        if (busy || preparing || state === 'starting' || asked !== era) return;
+        available = !!found.available;
+        if (running && !found.uuid) {
+            prepared = !!found.prepared;
+            await ended();
+        } else if (found.uuid && state === 'starter' && open) {
             // Never swap the box away: it may hold a half-typed request.
-            view.offer(found.uuid ? found : null);
+            offer = found;
+        } else if (found.uuid && (!running || running.uuid !== found.uuid)) {
+            setRunning(found);
+            if (state !== 'down') state = 'none';
+            if (open) await showBox();
         } else if (!found.uuid) {
-            set('hidden');
-            await start();
-        } else if (found.uuid !== info.uuid) {
-            await showRunning(found);
+            offer = null;
+            prepared = !!found.prepared;
         }
+        render();
     }
 
-    return {
-        start,
-        poll,
-        onMessage,
-        show: showRunning,
-        retry: start,
-        state: () => state,
-    };
+    /** Take up the offer: show the assistant that was started elsewhere. */
+    async function showOffer() {
+        if (!offer) return;
+        setRunning(offer);
+        await showBox();
+    }
+
+    return { start, toggle, onDraft, changePair, end, poll, onMessage, showOffer, retry: showBox, state: () => state };
 }
