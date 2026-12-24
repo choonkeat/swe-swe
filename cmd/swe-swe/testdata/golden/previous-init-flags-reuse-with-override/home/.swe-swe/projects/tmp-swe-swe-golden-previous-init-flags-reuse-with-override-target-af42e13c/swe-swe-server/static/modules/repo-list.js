@@ -50,32 +50,24 @@ export function sortByRecency(repos, recency) {
 }
 
 /**
- * The Assistant box's repo menu. Value '' is the default workspace.
- * @param {object} data - the /api/repos reply
- * @param {Object<string, number>} recency
- * @returns {{value: string, label: string}[]}
+ * Rows of the Assistant box's repo / model menu, in the server's order (most
+ * recent reply first).
+ * @param {object[]} pairs - from GET /api/homepage/assistant/pairs
+ * @returns {{value: string, label: string, detail: string, repo: string, agent: string}[]}
  */
-export function repoOptions(data, recency) {
-    const rows = [{
-        value: '',
-        name: shortRepoName(data.workspaceRemoteURL, 'Default workspace'),
-        folder: 'default workspace',
-        branch: data.workspaceBranch,
-    }];
-    for (const r of sortByRecency(data.repos || [], recency)) {
-        rows.push({ value: r.path, name: shortRepoName(r.remoteURL, r.dirName), folder: r.dirName, branch: r.branch });
-    }
-    const count = {};
-    for (const r of rows) count[r.name] = (count[r.name] || 0) + 1;
+export function pairOptions(pairs) {
+    const last = (s) => s.split('/').pop();
+    const rows = (pairs || []).map((p) => ({ ...p, full: shortRepoName(p.remoteURL, p.dirName) }));
+    // The short name unless two repos would share it, then more of it.
+    const repos = new Map(rows.map((r) => [r.repo, r]));
+    const others = (r, name) => [...repos.values()].some((o) => o.repo !== r.repo && name(o) === name(r));
     return rows.map((r) => {
-        let label = r.name;
-        if (count[r.name] > 1) label += ' (' + r.folder + ')';
-        if (r.branch && r.branch !== 'main' && r.branch !== 'master') label += ' @ ' + r.branch;
-        return { value: r.value, label };
+        let name = last(r.full);
+        if (others(r, (o) => last(o.full))) name = r.full;
+        if (others(r, (o) => o.full)) name = r.full + ' (' + r.dirName + ')';
+        const branch = r.branch && r.branch !== 'main' && r.branch !== 'master' ? ' @ ' + r.branch : '';
+        return { value: pairValue(r), label: name + ' / ' + r.agentName, detail: r.full + branch, repo: r.repo, agent: r.agent };
     });
 }
 
-/** The last repo picked here if it is still listed, else the default workspace. */
-export function defaultRepo(options, last) {
-    return options.some((o) => o.value === last) ? last : '';
-}
+export const pairValue = (p) => p.agent + ' ' + p.repo;

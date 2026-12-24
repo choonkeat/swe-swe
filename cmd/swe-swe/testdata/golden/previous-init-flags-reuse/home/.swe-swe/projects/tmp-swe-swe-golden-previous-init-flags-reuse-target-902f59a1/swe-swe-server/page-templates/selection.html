@@ -390,12 +390,8 @@
             background: var(--bg-secondary);
         }
         .assistant-chat[hidden] {
-            /* Not display:none: the frame must load to say it is ready. */
-            display: block;
-            height: 0;
-            border: 0;
-            margin: 0;
-            visibility: hidden;
+            /* Its frame stays: a half-typed request survives. */
+            display: none;
         }
         .assistant-chat__bar {
             display: flex;
@@ -406,7 +402,6 @@
             border-bottom: 1px solid var(--border-primary);
         }
         .assistant-chat__status {
-            flex: 1;
             font-size: 13px;
             color: var(--text-secondary);
         }
@@ -432,88 +427,52 @@
             height: 14px;
             margin-left: 4px;
         }
-        .assistant-chat__btn--collapse {
-            display: inline-flex;
-            align-items: center;
-            justify-content: center;
-            position: relative;
-            width: 34px;
-            padding: 0;
-        }
-        .assistant-chat__btn--collapse svg {
-            width: 18px;
-            height: 18px;
-            margin: 0;
-        }
-        .assistant-chat__btn--collapse[aria-expanded="false"] svg {
-            transform: rotate(180deg);
-        }
         .assistant-chat__btn:hover {
             color: var(--text-bright);
         }
-        .assistant-chat__agent {
-            position: relative;
-            display: flex;
-            align-items: center;
-            gap: 4px;
+        .assistant-chat .assistant-chat__pair {
+            flex: 0 1 280px;
+            width: auto;
+            min-width: 0;
+            margin-right: auto; /* what follows goes to the right edge */
             font-size: 13px;
-            color: var(--text-secondary);
+            --combo-bg: transparent;
+            --combo-border: var(--border-primary);
+            --combo-radius: 6px;
+            --combo-input-padding: 4px 10px;
         }
-        /* The browser's own arrow differs per browser, so the menus get the
-           Collapse button's chevron: same drawing, size and distance from the
-           right edge. */
-        .assistant-chat__agent select {
-            appearance: none;
-            -webkit-appearance: none;
-            max-width: 280px;
-            padding-right: 30px;
+        .assistant-chat__pair::part(input-wrap) {
+            height: 30px;
+        }
+        .assistant-chat__pair::part(input) {
             text-overflow: ellipsis;
         }
-        .assistant-chat__agent::after {
-            --chevron: url("data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M5 8.5L12 15.5L19 8.5' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
-            content: "";
-            position: absolute;
-            right: 8px;
-            width: 18px;
-            height: 18px;
-            background: currentColor;
-            -webkit-mask: var(--chevron) center / contain no-repeat;
-            mask: var(--chevron) center / contain no-repeat;
-            pointer-events: none;
-        }
-        /* On a phone the bar has no room for the labels (the selects speak for
-           themselves), and the two menus get a row of their own: beside the
-           title and Collapse, the repo's name would not be readable. */
-        @media (max-width: 640px) {
-            .assistant-chat__agent-label {
-                display: none;
-            }
-            .assistant-chat__agent--repo {
-                order: 1;
-                flex: 1 1 60%;
-                min-width: 0;
-            }
-            .assistant-chat__agent--repo select {
-                width: 100%;
-                max-width: none;
-            }
-            .assistant-chat__agent--repo:not([hidden]) ~ .assistant-chat__agent {
-                order: 1;
-            }
-        }
-        .assistant-chat__agent[hidden],
+        .assistant-chat__status:empty,
         .assistant-chat__btn[hidden] {
             display: none;
+        }
+        /* On a phone the button above already says Assistant. */
+        @media (max-width: 640px) {
+            .assistant-chat__bar .section-header__title,
+            .assistant-chat__wide {
+                display: none;
+            }
+            .assistant-chat__bar {
+                padding: 10px 12px;
+            }
+            .assistant-chat .assistant-chat__pair {
+                flex: 1 1 150px;
+            }
         }
         .assistant-chat__body {
             position: relative;
             height: min(420px, 55vh);
         }
-        /* Collapsed keeps the frame loaded: expanding is instant and a
-           half-typed request survives. */
-        .assistant-chat[data-state="down"] .assistant-chat__body,
-        .assistant-chat--collapsed .assistant-chat__body {
-            height: 0 !important;
+        .assistant-chat__body--starter {
+            height: var(--starter-height, 80px);
+        }
+        .assistant-chat[data-state="down"] .assistant-chat__body {
+            height: 0;
             overflow: hidden;
         }
         .assistant-chat__frame {
@@ -522,58 +481,77 @@
             height: 100%;
             border: 0;
         }
-        .assistant-chat__frame--loading {
+        .assistant-chat__frame.assistant-chat__frame--loading {
             position: absolute;
             inset: 0;
             visibility: hidden;
         }
-        /* Wide screens, with the chat open: it takes the left two of three
-           columns. The third holds the Active Sessions header and two cards;
-           the other cards flow on below, three across. Styles only, on the
-           same elements: moving the frame would reload the chat. The 1100px is
-           where three cards fit; a 1024px iPad gets it in landscape only. */
+        /* Wide screens, with the box open: it takes the right two of three
+           columns, beside the first three cards; the other cards flow on
+           below, three across. Styles only, on the same elements: moving the
+           frame would reload the chat. The 1100px is where three cards fit; a
+           1024px iPad gets it in landscape only. */
         @supports selector(&) { /* else stacked: no nested styles, no split */
         @media (min-width: 1100px), (min-width: 1024px) and (orientation: landscape) {
-            .assistant-layout:has(> .assistant-chat[data-state="running"]:not(.assistant-chat--collapsed)) {
+            .assistant-layout:has(> .assistant-chat:not([hidden])) {
                 display: grid;
                 grid-template-columns: repeat(3, minmax(0, 1fr));
-                grid-template-rows: auto auto 1fr; /* header, card, card + slack */
+                grid-template-rows: auto auto auto 1fr; /* header, card, card, card + slack */
                 gap: 16px;
                 margin-bottom: 40px;
 
+                > .section-header {
+                    grid-column: 1 / -1;
+                    grid-row: 1;
+                    margin-bottom: 0;
+                }
                 > .assistant-chat {
-                    grid-column: 1 / 3;
-                    grid-row: 1 / 4;
+                    grid-column: 2 / 4;
+                    grid-row: 2 / 5;
                     display: flex;
                     flex-direction: column;
                     margin-bottom: 0;
+                    min-height: 604px; /* about three cards, when there are fewer */
+                    overflow: clip; /* hidden would stop the frame's sticky */
                 }
+                /* Three cards can be taller than the screen. The chat is then
+                   as tall as the screen allows and follows its bottom edge
+                   down to the end of the box, so the text box stays in view. */
                 .assistant-chat__body {
-                    flex: 1 0 auto;
+                    flex: 1 1 0;
+                    min-height: 0;
+                    height: auto;
+                    display: flex;
+                    flex-direction: column;
+                    justify-content: flex-end;
                 }
                 .assistant-chat__frame {
-                    position: absolute;
-                    inset: 0;
+                    flex: 0 1 max(240px, calc(100dvh - var(--chat-top, 250px)));
+                    height: auto;
+                    min-height: 0;
+                    position: sticky;
+                    bottom: 0;
+                }
+                .assistant-chat__body--starter .assistant-chat__frame {
+                    flex-basis: var(--starter-height, 80px);
                 }
                 > .sessions-section,
                 .sessions-list {
                     display: contents;
                 }
-                .section-header {
-                    grid-column: 3;
-                    grid-row: 1;
-                    margin-bottom: 0;
-                }
-                .section-header__icon {
-                    display: none; /* no room beside the title and button */
-                }
-                .section-header__title,
-                .btn-new-session {
-                    white-space: nowrap;
-                }
                 .session-card {
                     align-self: start;
                     min-width: 0;
+                }
+                /* Room for three buttons on one line. */
+                .session-card__actions {
+                    gap: 8px;
+                }
+                .btn-join,
+                .btn-preview,
+                .btn-end {
+                    padding-left: 10px;
+                    padding-right: 10px;
                 }
             }
         }
@@ -622,6 +600,53 @@
             border-radius: 12px;
         }
 
+        .section-header__buttons {
+            display: flex;
+            gap: 8px;
+        }
+        .section-header--sessions .section-header__title,
+        .section-header__buttons > button {
+            white-space: nowrap;
+        }
+
+        /* Assistant button: shows and hides the Assistant box */
+        .btn-assistant {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 8px;
+            padding: 9px 20px;
+            background: var(--accent-10);
+            color: var(--accent-light);
+            font: inherit;
+            font-size: 14px;
+            font-weight: 500;
+            border: 1px solid var(--accent-20);
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.2s ease;
+        }
+        .btn-assistant:hover,
+        .btn-assistant[aria-expanded="true"] {
+            background: var(--accent-20);
+            border-color: var(--accent-30);
+        }
+        .btn-assistant[hidden] {
+            display: none;
+        }
+        .btn-assistant svg {
+            width: 16px;
+            height: 16px;
+        }
+        .btn-assistant path {
+            display: none;
+        }
+        .btn-assistant[data-icon="plus"] .btn-assistant__plus,
+        .btn-assistant[data-icon="down"] .btn-assistant__down,
+        .btn-assistant[data-icon="up"] .btn-assistant__up {
+            display: inline;
+        }
+
         /* New Session button */
         .btn-new-session {
             display: inline-flex;
@@ -630,6 +655,7 @@
             padding: 10px 20px;
             background: var(--accent-gradient);
             color: var(--accent-text);
+            font-family: inherit;
             font-size: 14px;
             font-weight: 500;
             border: none;
@@ -677,6 +703,7 @@
             display: flex;
             align-items: flex-start;
             justify-content: space-between;
+            gap: 10px;
             margin-bottom: 12px;
         }
         .session-card__info {
@@ -938,6 +965,18 @@
             cursor: pointer;
             text-decoration: none;
             transition: all 0.2s ease;
+        }
+        /* One line high: where "Join Session" does not fit, "Session" wraps to a
+           second line and is cut off, which leaves "Join". */
+        .btn-join__label {
+            height: 1.5em;
+            line-height: 1.5;
+            overflow: hidden;
+            text-align: center;
+        }
+        .btn-join__label svg {
+            margin-right: 8px;
+            vertical-align: -3px;
         }
         .btn-join:hover {
             background: var(--accent-20);
@@ -2034,7 +2073,8 @@
             display: none !important;
         }
         /* combo-box theme */
-        .dialog combo-box {
+        .dialog combo-box,
+        .assistant-chat__pair {
             display: block;
             width: 100%;
             font-size: 14px;
@@ -2104,9 +2144,29 @@
             .section-header__title {
                 font-size: 18px;
             }
-            .btn-new-session {
+            /* Buttons, then the open Assistant, then the title right above
+               its list. */
+            .assistant-layout {
+                display: flex;
+                flex-direction: column;
+            }
+            .section-header--sessions {
+                display: contents;
+            }
+            .section-header__buttons {
+                order: -1;
                 width: 100%;
+                margin: 16px 0;
+            }
+            .section-header__buttons > button {
+                flex: 1;
                 justify-content: center;
+                padding-left: 8px;
+                padding-right: 8px;
+            }
+            .assistant-chat {
+                order: -1;
+                margin-bottom: 20px;
             }
 
             .session-card {
@@ -2140,16 +2200,17 @@
                 flex-wrap: wrap;
                 gap: 12px;
             }
+            /* Join on a row of its own; Preview and End share the next. */
             .session-card__actions {
-                flex-direction: column;
+                flex-wrap: wrap;
                 gap: 8px;
             }
-            .btn-join,
-            .btn-preview {
-                width: 100%;
+            .btn-join {
+                flex: 1 0 100%;
             }
+            .btn-preview,
             .btn-end {
-                width: 100%;
+                flex: 1;
                 text-align: center;
             }
 
@@ -2351,7 +2412,8 @@
             /* combo-box hides the native select and renders its own <input> in
                shadow DOM with `font: inherit`, so the host's font-size is what
                iOS actually measures. Pinning .dialog__select alone missed it. */
-            .dialog combo-box {
+            .dialog combo-box,
+            .assistant-chat .assistant-chat__pair {
                 font-size: 16px;
             }
             /* Touch targets: 32px icon buttons and 28-32px pill buttons are
@@ -2360,12 +2422,6 @@
             .btn-icon {
                 width: 44px;
                 height: 44px;
-            }
-            /* Looks like its neighbours; the 44px around it takes the tap. */
-            .assistant-chat__btn--collapse::after {
-                content: "";
-                position: absolute;
-                inset: -8px -6px;
             }
             .btn-view,
             .btn-view--restart {
@@ -2705,6 +2761,7 @@
                         <div class="end-dialog__option-title">Discard the log and end</div>
                         <div class="end-dialog__option-hint">Deletes this session's chat log, then ends. Shared assets are left alone.</div>
                     </button>
+                    <button class="end-dialog__option" id="end-dialog-cancel"><div class="end-dialog__option-title">Cancel</div></button>
                 </div>
             </div>
         </div>
@@ -2850,55 +2907,30 @@
         {{end}}
 
         <main class="main">
-            <!-- The Assistant and Active Sessions: stacked, or side by side on a
-                 wide screen (see the .assistant-layout styles). -->
+            <!-- One header, then the Assistant and Active Sessions: stacked, or
+                 side by side on a wide screen (see .assistant-layout). -->
             <div class="assistant-layout">
-            <!-- Assistant chat (homepage-assistant.js). Hidden until a chat is
-                 ready to show; the session list below never depends on it. -->
-            <section class="assistant-chat" id="homepage-assistant" aria-label="Assistant" hidden>
-                <div class="assistant-chat__bar">
-                    <h2 class="section-header__title">Assistant</h2>
-                    <span class="assistant-chat__status" data-assistant="status" role="status"></span>
-                    <!-- Which repo the first Send starts in. Shown like the
-                         agent menu below; filled from /api/repos. -->
-                    <label class="assistant-chat__agent assistant-chat__agent--repo" data-assistant="repo" hidden><span class="assistant-chat__agent-label">Repo:</span>
-                        <select class="assistant-chat__btn" data-assistant="repo-select" aria-label="Repo"></select>
-                    </label>
-                    <!-- Which agent the first Send starts. Shown only with the
-                         starter box, and only when there is a choice. -->
-                    <label class="assistant-chat__agent" data-assistant="agent" hidden><span class="assistant-chat__agent-label">Agent:</span>
-                        <select class="assistant-chat__btn" data-assistant="agent-select" aria-label="Agent">
-                            {{range .Agents}}<option value="{{.Assistant.Binary}}">{{.Assistant.Name}}</option>
-                            {{end}}
-                        </select>
-                    </label>
-                    <button type="button" class="assistant-chat__btn" data-assistant="offer" hidden>Assistant is running: show it</button>
-                    <button type="button" class="assistant-chat__btn" data-assistant="retry" hidden>Retry</button>
-                    <!-- The double arrow is POPOUT_ICON in terminal-ui.js: opens
-                         a new browser tab. -->
-                    <a class="assistant-chat__btn" data-assistant="open" target="_blank" rel="noopener" title="Open in new browser tab" hidden>Open session<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path d="M5 19L19 5M13 5H19V11M11 19H5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg></a>
-                    <!-- An up chevron; turned down by CSS while collapsed. -->
-                    <button type="button" class="assistant-chat__btn assistant-chat__btn--collapse" data-assistant="collapse" aria-expanded="true" aria-label="Collapse" title="Collapse"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                        <path d="M5 15.5L12 8.5L19 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                    </svg></button>
+            <div class="section-header section-header--sessions">
+                <div class="section-header__left">
+                    <svg class="section-header__icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                        <rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
+                        <rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
+                        <rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
+                        <rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
+                    </svg>
+                    <h2 class="section-header__title">Active Sessions</h2>
                 </div>
-                <div class="assistant-chat__body" data-assistant="body"></div>
-            </section>
-
-            <!-- Active Sessions Section -->
-            <section class="sessions-section">
-                <div class="section-header">
-                    <div class="section-header__left">
-                        <svg class="section-header__icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
-                            <rect x="3" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
-                            <rect x="14" y="3" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
-                            <rect x="3" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
-                            <rect x="14" y="14" width="7" height="7" rx="1" stroke="currentColor" stroke-width="2"/>
+                <div class="section-header__buttons">
+                    <!-- Icon and label by homepage-assistant.js: + creates, a
+                         down chevron expands, an up chevron collapses. -->
+                    <button type="button" class="btn-assistant" id="btn-assistant" data-icon="plus" aria-expanded="false" aria-controls="homepage-assistant"{{if not .AssistantAvailable}} hidden{{end}}>
+                        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                            <path class="btn-assistant__plus" d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                            <path class="btn-assistant__down" d="M5 8.5L12 15.5L19 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path class="btn-assistant__up" d="M5 15.5L12 8.5L19 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
-                        <h2 class="section-header__title">Active Sessions</h2>
-                    </div>
+                        Assistant
+                    </button>
                     <button class="btn-new-session" id="btn-new-session" data-uuid="{{.NewUUID}}" data-debug="{{.Debug}}">
                         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
@@ -2906,7 +2938,29 @@
                         New Session
                     </button>
                 </div>
+            </div>
+            <!-- Assistant chat (homepage-assistant.js), shown and hidden by the
+                 Assistant button; the session list never depends on it. -->
+            <section class="assistant-chat" id="homepage-assistant" aria-label="Assistant" hidden>
+                <div class="assistant-chat__bar">
+                    <h2 class="section-header__title">Assistant</h2>
+                    <span class="assistant-chat__status" data-assistant="status" role="status"></span>
+                    <!-- Repo / model. Rows: GET /api/homepage/assistant/pairs. -->
+                    <combo-box class="assistant-chat__pair" data-assistant="pair" aria-label="Repo and model" placeholder="Repo / model"></combo-box>
+                    <button type="button" class="assistant-chat__btn" data-assistant="offer" hidden>Assistant is running: show it</button>
+                    <button type="button" class="assistant-chat__btn" data-assistant="retry" hidden>Retry</button>
+                    <!-- The double arrow is POPOUT_ICON in terminal-ui.js: opens
+                         a new browser tab. -->
+                    <a class="assistant-chat__btn" data-assistant="open" target="_blank" rel="noopener" title="Open in new browser tab" hidden>Open<span class="assistant-chat__wide">&nbsp;session</span><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path d="M5 19L19 5M13 5H19V11M11 19H5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg></a>
+                    <button type="button" class="assistant-chat__btn" data-assistant="end" hidden>End</button>
+                </div>
+                <div class="assistant-chat__body" data-assistant="body"></div>
+            </section>
 
+            <!-- Active Sessions Section -->
+            <section class="sessions-section">
                 <div class="sessions-list">
                     {{range .ActiveSessions}}
                     <div class="session-card{{if .Ending}} session-card--ending{{else if .EndRequested}} session-card--committing{{end}}" data-session-uuid="{{.UUID}}">
@@ -2949,14 +3003,11 @@
                         <div class="session-card__actions">
                             <span class="session-card__ending-label">Ending...</span>
                             <a href="/session/{{.UUID}}?{{.Query.Encode}}" class="btn-join"{{if .EndRequested}} title="The agent is scrubbing and committing this session's chat log; it ends itself when that lands."{{end}}>
-                                <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                                <!-- Icon and words in one line box: see .btn-join__label. -->
+                                <span class="btn-join__label"><svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                                     <rect x="2" y="3" width="20" height="14" rx="2" stroke="currentColor" stroke-width="2"/>
                                     <path d="M8 21H16M12 17V21" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
-                                </svg>
-                                <!-- One flex child, not two: .btn-join has an
-                                     8px gap for its icon, and a bare sibling
-                                     span put that gap before "Ending" too. -->
-                                <span>Join <span class="btn-join__ending-word">Ending </span>Session</span>
+                                </svg>Join <span class="btn-join__ending-word">Ending </span>Session</span>
                             </a>
                             <a class="btn-preview" target="_blank" rel="noopener" title="Open this session's running app in a new tab" hidden>
                                 Preview
