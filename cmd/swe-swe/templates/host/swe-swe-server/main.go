@@ -635,6 +635,12 @@ type Session struct {
 	// HomepageAssistant: started by the homepage chat box, which keeps showing
 	// it even if the agent renames the session. Set once, at creation.
 	HomepageAssistant bool
+	// preparedTimer is set while a homepage assistant waits for its first
+	// message, and closes it if none comes. Guarded by mu.
+	preparedTimer *time.Timer
+	// retired: an assistant the user has ended. It keeps running while it
+	// commits its chat log, but is not the assistant any more. Guarded by mu.
+	retired bool
 	ChatLogPath     string             // AGENT_CHAT_EVENT_LOG path for this session (chat mode only)
 	AgentSessionID  string             // agent-side conversation id (e.g. Claude .jsonl stem); captured at spawn for /api/fork
 	// Preview vhost host-demux state (see preview_vhost.go / ADR-0045).
@@ -2715,9 +2721,13 @@ func main() {
 				pid           int // root PID for memory tracking
 			}
 			var summaryInputs []sessionSummaryInput
+			inAssistantBox := hiddenFromSessionList()
 
 			sessionsMu.RLock()
 			for _, sess := range sessions {
+				if inAssistantBox[sess.UUID] {
+					continue
+				}
 				// Skip sessions where process has exited
 				if sess.Cmd.ProcessState != nil {
 					continue
@@ -2886,6 +2896,7 @@ func main() {
 				HasSSLCert           bool
 				Debug                bool
 				DefaultRepoUrl       string
+				AssistantAvailable   bool
 				Version              string
 				VersionNumber        string
 			}{
@@ -2902,6 +2913,7 @@ func main() {
 				HasSSLCert:           hasSSLCert == nil,
 				Debug:                debugMode,
 				DefaultRepoUrl:       defaultRepoUrl,
+				AssistantAvailable:   len(assistantPairs.usable()) > 0,
 				Version:              Version + " (" + GitCommit + ")",
 				// bare version, for the npm update check in homepage-main.js
 				VersionNumber: Version,
@@ -4142,6 +4154,9 @@ func renameSession(sess *Session, name string) error {
 		}
 	}
 	sess.mu.Lock()
+	if sess.retired && strings.HasPrefix(name, assistantNamePrefix) {
+		name = retiredNamePrefix + name // must not look like the current one
+	}
 	sess.Name = name
 	if sess.Metadata != nil {
 		sess.Metadata.Name = name
@@ -4890,6 +4905,7 @@ func sessionReaper() {
 	defer ticker.Stop()
 
 	for range ticker.C {
+		assistantPairs.noteLive()
 		// Two-phase: collect exited sessions under the lock, then call
 		// Close() outside it.  killSessionProcessGroup can block for up
 		// to 3 seconds (SIGTERM grace), and holding sessionsMu that long
@@ -8869,9 +8885,11 @@ func markSessionEnding(sessionUUID string) error {
 	for _, child := range children {
 		child.markEnding()
 	}
+	assistantPairs.noteLive() // its last replies, while its chat log is known
 	if !session.markEnding() {
 		return errAlreadyEnding
 	}
+	retireAssistant(session)
 	return nil
 }
 
@@ -9637,6 +9655,7 @@ func handleSessionEndAPI(w http.ResponseWriter, r *http.Request) {
 		// Presentation only -- see endRequested. Set after the request lands so a
 		// failed hand-off leaves the card looking untouched.
 		session.markEndRequested()
+		retireAssistant(session)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(map[string]string{"mode": "commit"})

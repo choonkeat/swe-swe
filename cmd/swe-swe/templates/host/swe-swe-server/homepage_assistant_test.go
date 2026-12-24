@@ -87,6 +87,7 @@ func TestFindAssistantSession(t *testing.T) {
 }
 
 func TestHomepageAssistantGetStartsNothing(t *testing.T) {
+	workingPairs(t)
 	homepageSessions(t)
 	swapSpawnSession(t, func(SessionParams) (*Session, error) {
 		t.Error("GET created a session")
@@ -112,6 +113,7 @@ func TestHomepageAssistantGetStartsNothing(t *testing.T) {
 // delivered: the first starts it, the second goes into its chat.
 func TestHomepageAssistantConcurrentSendsShareOneSession(t *testing.T) {
 	onlyAssistants(t, "claude")
+	workingPairs(t, assistantPair{Repo: workspaceDir, Agent: "claude"})
 	homepageSessions(t)
 	var mu sync.Mutex
 	var texts []string
@@ -194,11 +196,12 @@ func TestHomepageAssistantForwardsFiles(t *testing.T) {
 
 func TestHomepageAssistantRejects(t *testing.T) {
 	onlyAssistants(t)
+	workingPairs(t, assistantPair{Repo: workspaceDir, Agent: "claude"})
 	homepageSessions(t)
 	if w := homepageReq("POST", "/api/homepage/assistant", `{"text":" "}`); w.Code != 400 {
 		t.Errorf("empty message = %d", w.Code)
 	}
-	if w := homepageReq("POST", "/api/homepage/assistant", `{"text":"hi"}`); w.Code != 503 {
+	if w := homepageReq("POST", "/api/homepage/assistant", `{"text":"hi"}`); w.Code != 400 {
 		t.Errorf("no agent installed = %d", w.Code)
 	}
 	r := httptest.NewRequest("POST", "/api/homepage/assistant", strings.NewReader(`{"text":"hi"}`))
@@ -230,19 +233,6 @@ func TestAssistantFirstMessage(t *testing.T) {
 	}
 	if got := assistantFirstMessage("claude", "hi"); got != "/swe-swe:assistant-mode hi" {
 		t.Errorf("claude = %q", got)
-	}
-}
-
-func TestPickHomepageAssistant(t *testing.T) {
-	onlyAssistants(t, "codex", "claude")
-	for ask, want := range map[string]string{"": "claude", "codex": "codex", "nope": "claude", "shell": "claude"} {
-		if got := pickHomepageAssistant(ask); got != want {
-			t.Errorf("pick(%q) = %q, want %q", ask, got, want)
-		}
-	}
-	onlyAssistants(t, "codex")
-	if got := pickHomepageAssistant(""); got != "codex" {
-		t.Errorf("without claude = %q", got)
 	}
 }
 
@@ -379,57 +369,6 @@ func homepageRepos(t *testing.T) (workspace, repo string) {
 		t.Fatal(err)
 	}
 	return workspace, repo
-}
-
-func TestHomepageAssistantStartsInThePickedRepo(t *testing.T) {
-	workspace, repo := homepageRepos(t)
-	onlyAssistants(t, "claude")
-	stubChatPush(t, func(string) (string, error) { return "", nil })
-	swapOrchestrator(t, func(int, string, any) (string, error) { return `{"waiting":true}`, nil })
-	var dirs []string
-	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
-		dirs = append(dirs, p.WorkDir)
-		if p.Branch != "" {
-			t.Errorf("branch = %q, want the checkout as it is", p.Branch)
-		}
-		return assistantSession(p.UUID, p.Name), nil
-	})
-	for _, c := range []struct{ body, want string }{
-		{`{"text":"hi"}`, workspace},
-		{`{"text":"hi","repo":""}`, workspace},
-		{`{"text":"hi","repo":"` + workspace + `"}`, workspace},
-		{`{"text":"hi","repo":"` + repo + `"}`, repo},
-	} {
-		homepageSessions(t)
-		dirs = nil
-		if w := homepageReq("POST", "/api/homepage/assistant", c.body); w.Code != 200 {
-			t.Errorf("%s = %d %s", c.body, w.Code, w.Body)
-		}
-		if len(dirs) != 1 || dirs[0] != c.want {
-			t.Errorf("%s started in %q, want %q", c.body, dirs, c.want)
-		}
-	}
-}
-
-// The browser picks from the server's list; it never names a folder of its own.
-func TestHomepageAssistantRefusesUnlistedRepo(t *testing.T) {
-	_, repo := homepageRepos(t)
-	onlyAssistants(t, "claude")
-	homepageSessions(t)
-	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
-		t.Errorf("started a session in %q", p.WorkDir)
-		return nil, errors.New("no")
-	})
-	base := filepath.Dir(repo)
-	for _, path := range []string{
-		"/", "/etc", "workspace", base, repo + "/", repo + "/.git", repo + "/../workspace",
-		filepath.Join(base, "worktrees", "x"), filepath.Join(filepath.Dir(base), "gone", "workspace"),
-	} {
-		body, _ := json.Marshal(map[string]string{"text": "hi", "repo": path})
-		if w := homepageReq("POST", "/api/homepage/assistant", string(body)); w.Code != 400 {
-			t.Errorf("repo %q = %d, want 400", path, w.Code)
-		}
-	}
 }
 
 // The running assistant keeps its repo; a page that still has another one
