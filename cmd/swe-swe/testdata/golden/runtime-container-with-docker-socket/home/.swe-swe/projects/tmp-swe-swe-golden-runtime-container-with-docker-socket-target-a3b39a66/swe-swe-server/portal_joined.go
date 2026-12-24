@@ -46,6 +46,7 @@ type joinedSession struct {
 	paneServers []*http.Server
 
 	children map[string]bool // Terminal panes seen; guarded by portal.mu
+	box      string          // info.Box, kept current; guarded by portal.mu
 }
 
 var (
@@ -147,8 +148,23 @@ func (p *portal) dropGoneLocked() {
 	for id, j := range p.joined {
 		if s, ok := shared[id]; boxes[j.info.BoxID] && (!ok || s.BoxID != j.info.BoxID) {
 			delete(p.joined, id)
-			p.gone[id] = j.info
+			was := j.info
+			was.Box = j.box
+			p.gone[id] = was
 			go releaseJoined(j, "it ended or is not shared any more")
+		}
+	}
+}
+
+// renameJoinedLocked picks up new names of the boxes sessions are open from.
+func (p *portal) renameJoinedLocked() {
+	if len(p.joined) == 0 {
+		return
+	}
+	_, shared := p.listedLocked()
+	for id, j := range p.joined {
+		if s, ok := shared[id]; ok && s.BoxID == j.info.BoxID {
+			j.box = s.Box
 		}
 	}
 }
@@ -202,7 +218,7 @@ func (p *portal) joinSession(ctx context.Context, s portalSession) (*joinedSessi
 		return j, nil
 	}
 
-	j = &joinedSession{info: s, children: map[string]bool{}}
+	j = &joinedSession{info: s, box: s.Box, children: map[string]bool{}}
 	var err error
 	if j.page, err = p.fetchSessionPage(ctx, s); err != nil {
 		return nil, err
@@ -338,7 +354,13 @@ func (p *portal) newJoinedProxy(s portalSession) *httputil.ReverseProxy {
 			if r.Context().Err() == nil {
 				log.Printf("team portal: %s on %q: %v", r.URL.Path, s.Box, err)
 			}
-			http.Error(w, "Cannot reach "+s.Box+" through the team portal", http.StatusBadGateway)
+			p.mu.Lock()
+			box := s.Box
+			if j := p.joined[s.UUID]; j != nil {
+				box = j.box
+			}
+			p.mu.Unlock()
+			http.Error(w, "Cannot reach "+box+" through the team portal", http.StatusBadGateway)
 		},
 	}
 }
@@ -514,6 +536,9 @@ func (p *portal) serveJoinedPage(w http.ResponseWriter, r *http.Request, j *join
 		}
 	}
 	d := j.page
+	p.mu.Lock()
+	d.TeamBox = j.box
+	p.mu.Unlock()
 	if id != j.info.UUID { // its Terminal pane
 		d.UUID, d.Assistant, d.AssistantName, d.SessionMode = id, "shell", "Terminal", "terminal"
 	}

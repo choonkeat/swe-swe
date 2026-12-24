@@ -133,6 +133,9 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 	list := cleanPortalSessions(ctl.Sessions)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if name := cleanPortalName(ctl.Name); name != "" {
+		l.peer.Name = name
+	}
 	if p.state.Role == portalHost {
 		if len(list) > portalMaxShared {
 			list = list[:portalMaxShared]
@@ -142,6 +145,7 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 		}
 	}
 	l.sessions, l.boxes, l.listed = list, ctl.Boxes, true
+	p.renameJoinedLocked()
 	p.dropGoneLocked()
 	p.changedLocked()
 }
@@ -150,7 +154,7 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 // sessions, the host everybody's and which boxes those are. That tells a
 // session that ended from one whose box is away.
 func (p *portal) outgoingLocked() tunnelControl {
-	out := tunnelControl{Op: "sessions", Sessions: slices.Clone(p.own)}
+	out := tunnelControl{Op: "sessions", Name: p.state.nameOrDefault(), Sessions: slices.Clone(p.own)}
 	if p.state.Role == portalHost {
 		out.Boxes = []string{p.state.BoxID}
 		for id, l := range p.links {
@@ -178,12 +182,12 @@ func (p *portal) sendLists(l *portalLink, done <-chan struct{}) {
 	var sent tunnelControl
 	for {
 		p.mu.Lock()
-		list, changed, ready := p.outgoingLocked(), p.changed, p.ownListed
+		list, changed, ready, name := p.outgoingLocked(), p.changed, p.ownListed, l.peer.Name
 		p.mu.Unlock()
 		// Not before our own sessions were read: an empty list means "ended".
 		if ready && !reflect.DeepEqual(list, sent) {
 			if err := l.mux.writeControl(list); err != nil {
-				log.Printf("team portal: could not send the session list to %q: %v", l.peer.Name, err)
+				log.Printf("team portal: could not send the session list to %q: %v", name, err)
 				l.mux.close()
 				return
 			}
@@ -214,7 +218,9 @@ func (p *portal) teamSessionsLocked() []teamSession {
 	}
 	for id, j := range p.joined {
 		if _, ok := shared[id]; !ok {
-			all = append(all, j.info)
+			s := j.info
+			s.Box = j.box
+			all = append(all, s)
 		}
 	}
 	sortPortalSessions(all)

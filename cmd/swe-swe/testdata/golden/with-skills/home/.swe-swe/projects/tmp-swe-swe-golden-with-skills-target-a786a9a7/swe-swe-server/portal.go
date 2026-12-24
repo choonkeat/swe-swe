@@ -14,7 +14,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"sort"
 	"strings"
 	"sync"
@@ -130,7 +129,15 @@ func (p *portal) startLocked() {
 }
 
 func (p *portal) self(st portalState) portalPeer {
-	return portalPeer{BoxID: st.BoxID, Name: st.Name, Version: p.opts.version, Protocol: portalProtocol}
+	return portalPeer{BoxID: st.BoxID, Name: st.nameOrDefault(), Version: p.opts.version, Protocol: portalProtocol}
+}
+
+// currentSelf is how this box introduces itself now: it may have been renamed
+// since the link was started.
+func (p *portal) currentSelf() portalPeer {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.self(p.state)
 }
 
 // change saves the new role, then drops the links that belonged to the old one.
@@ -146,9 +153,6 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	}
 	if name = cleanPortalName(name); name != "" {
 		st.Name = name
-	}
-	if st.Name == "" {
-		st.Name, _ = os.Hostname()
 	}
 	edit(&st)
 	if err := savePortalState(p.path, st); err != nil {
@@ -180,6 +184,39 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	for _, j := range oldJoined {
 		releaseJoined(j, "the portal was left or changed")
 	}
+	return nil
+}
+
+var (
+	errPortalIsOff  = errors.New("no team portal is set up on this machine")
+	errPortalNoName = errors.New("the name is empty")
+)
+
+// rename changes this box's name while the portal is on. The new name travels
+// with the session list (outgoingLocked), so every link stays up.
+func (p *portal) rename(name string) error {
+	if name = cleanPortalName(name); name == "" {
+		return errPortalNoName
+	}
+	p.changeMu.Lock()
+	defer p.changeMu.Unlock()
+	p.mu.Lock()
+	st := p.state
+	p.mu.Unlock()
+	if st.Role == portalOff {
+		return errPortalIsOff
+	}
+	st.Name = name
+	if err := savePortalState(p.path, st); err != nil {
+		return err
+	}
+	p.mu.Lock()
+	p.state = st
+	for i := range p.own {
+		p.own[i].Box = name
+	}
+	p.changedLocked()
+	p.mu.Unlock()
 	return nil
 }
 
@@ -236,12 +273,14 @@ type portalBoxStatus struct {
 }
 
 type portalStatus struct {
-	Role     portalRole `json:"role"`
-	Name     string     `json:"name,omitempty"`
-	Hostname string     `json:"hostname,omitempty"`
-	Address  string     `json:"address,omitempty"`
-	Version  string     `json:"version"`
-	Protocol int        `json:"protocol"`
+	Role portalRole `json:"role"`
+	Name string     `json:"name,omitempty"`
+	// DefaultName is what the team sees if no name is typed.
+	DefaultName string `json:"default_name,omitempty"`
+	Hostname    string `json:"hostname,omitempty"`
+	Address     string `json:"address,omitempty"`
+	Version     string `json:"version"`
+	Protocol    int    `json:"protocol"`
 	// JoinLink contains the team key. Host only.
 	JoinLink string `json:"join_link,omitempty"`
 	// Status and Error describe a joined box's link to the host.
@@ -257,7 +296,7 @@ func (p *portal) status() portalStatus {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := portalStatus{
-		Role: p.state.Role, Name: p.state.Name, Address: p.state.Address,
+		Role: p.state.Role, Name: p.state.Name, DefaultName: p.state.nameOrDefault(), Address: p.state.Address,
 		Hostname: portalHostname(p.state.Address),
 		Version:  p.opts.version, Protocol: portalProtocol,
 		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(),
@@ -286,6 +325,7 @@ func (p *portal) status() portalStatus {
 //	GET  /api/portal                               -> portalStatus
 //	POST /api/portal/host  {"address", "name"}     -> portalStatus
 //	POST /api/portal/join  {"link", "name"}        -> portalStatus
+//	POST /api/portal/name  {"name"}                -> portalStatus, renamed
 //	POST /api/portal/leave                         -> portalStatus
 //	POST /api/portal/regenerate                    -> portalStatus, new link
 //
@@ -317,7 +357,7 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body struct{ Address, Link, Name string }
-	if action == "host" || action == "join" {
+	if action == "host" || action == "join" || action == "name" {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
 			fail(http.StatusBadRequest, errors.New("invalid JSON body"))
 			return
@@ -348,6 +388,16 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		err = p.join(address, key, body.Name)
+	case "name":
+		err = p.rename(body.Name)
+		if errors.Is(err, errPortalNoName) {
+			fail(http.StatusBadRequest, err)
+			return
+		}
+		if errors.Is(err, errPortalIsOff) {
+			fail(http.StatusConflict, err)
+			return
+		}
 	case "leave":
 		err = p.leave()
 	case "regenerate":

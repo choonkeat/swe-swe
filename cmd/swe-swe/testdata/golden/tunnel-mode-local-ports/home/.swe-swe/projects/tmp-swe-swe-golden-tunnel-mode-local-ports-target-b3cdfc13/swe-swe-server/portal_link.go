@@ -120,6 +120,8 @@ func cleanPortalName(s string) string {
 
 // portalLink is one live connection.
 type portalLink struct {
+	// peer.Name can change while the link is up: guarded by portal.mu once the
+	// mux runs, and only written from its read loop.
 	peer  portalPeer
 	since time.Time
 	mux   *tunnelMux

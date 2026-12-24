@@ -37,7 +37,6 @@ type portalMemberLink struct {
 	portal  *portal
 	address string
 	key     string
-	self    portalPeer
 	opts    portalOptions
 	cancel  context.CancelFunc
 
@@ -49,7 +48,7 @@ type portalMemberLink struct {
 
 func startPortalMember(p *portal, st portalState) *portalMemberLink {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &portalMemberLink{portal: p, address: st.Address, key: st.Key, self: p.self(st), opts: p.opts, cancel: cancel, status: portalConnecting}
+	m := &portalMemberLink{portal: p, address: st.Address, key: st.Key, opts: p.opts, cancel: cancel, status: portalConnecting}
 	go func() {
 		defer recoverGoroutine("team portal member")
 		m.run(ctx)
@@ -121,7 +120,7 @@ func (m *portalMemberLink) connectOnce(ctx context.Context) error {
 	// Leaving closes the connection, wherever it has got to.
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
-	host, err := conn.handshake(m.self)
+	host, err := conn.handshake(m.portal.currentSelf())
 	if err != nil {
 		return err
 	}

@@ -26,6 +26,25 @@ export function addressWarning(address) {
     return '';
 }
 
+/**
+ * The name typed on the login page, '' if none. A session page opened without
+ * one makes up "User1234" (generateRandomUsername in terminal-ui.js) and keeps
+ * it in the same place; that names nobody.
+ */
+export function loginName(stored) {
+    const name = String(stored || '').trim();
+    return /^User\d{1,4}$/.test(name) ? '' : name;
+}
+
+/** Under the name field: what the team sees when that is not what it says. */
+export function nameHint(typed, st) {
+    if (!st || !st.default_name) return '';
+    const name = String(typed || '').trim();
+    if (st.role === 'off') return name ? '' : 'If you leave this empty, your team sees "' + st.default_name + '".';
+    if (name === st.default_name) return '';
+    return 'Your team sees "' + st.default_name + '" now. ' + (name ? 'Press Save name to change it.' : 'Type a new name to change it.');
+}
+
 /** One line on how the portal is doing, for Settings. */
 export function portalSummary(st) {
     if (!st || st.role === 'off') return '';

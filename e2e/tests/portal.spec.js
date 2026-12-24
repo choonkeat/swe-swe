@@ -95,6 +95,19 @@ test.afterAll(async () => {
   for (const page of [hub, owner, guest]) await page?.context().close();
 });
 
+test('the machine name starts as the login name', async () => {
+  await owner.goto('/');
+  await owner.locator('#settings-btn').click();
+  const name = owner.locator('#portal-name');
+  await expect(owner.locator('#portal-name-hint')).toContainText('your team sees "owner"'); // its hostname
+  for (const [stored, shown] of [['Ann', 'Ann'], ['User1234', '']]) {
+    await owner.evaluate((n) => localStorage.setItem('swe-swe-username', n), stored);
+    await owner.reload();
+    await expect(name).toHaveValue(shown);
+  }
+  await owner.evaluate(() => localStorage.removeItem('swe-swe-username'));
+});
+
 test('host, join and share', async () => {
   const { join_link: link } = await post(hub, '/api/portal/host', { address: process.env.E2E_PORTAL_ADDRESS, name: 'Hub' });
   for (const [page, name] of [[owner, "Owner's laptop"], [guest, "Guest's laptop"]]) {
@@ -107,6 +120,24 @@ test('host, join and share', async () => {
   await expect(guest.locator('#team-sessions-list')).toContainText(`Nobody on ${HUB} is sharing`);
   await share(true);
   await expect(card()).toContainText("On Owner's laptop", { timeout: 15_000 });
+});
+
+test('renaming a machine keeps everyone connected', async () => {
+  const since = async () => (await (await owner.request.get('/api/portal')).json()).boxes[0].since;
+  const before = await since();
+  await owner.goto('/');
+  await owner.locator('#settings-btn').click();
+  const name = owner.locator('#portal-name');
+  await expect(name).toHaveValue("Owner's laptop");
+  for (const next of ['Renamed box', "Owner's laptop"]) {
+    await name.fill(next);
+    await owner.locator('#portal-rename').click();
+    await expect(owner.locator('#portal-status')).toHaveText('Name saved.');
+    await expect(card()).toContainText('On ' + next, { timeout: 15_000 });
+  }
+  expect(await since()).toBe(before);
+  await owner.goBack();
+  await owner.locator('.terminal-ui__terminal').waitFor();
 });
 
 test('the guest types in the terminal and chats', async () => {

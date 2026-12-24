@@ -80,6 +80,9 @@ type tunnelControl struct {
 	Bytes  int    `json:"bytes,omitempty"`
 	// Sessions is the "sessions" op: see portal_share.go.
 	Sessions []portalSession `json:"sessions,omitempty"`
+	// Name, on the "sessions" op, is the sender's current name: it can change
+	// after the introduction. Absent from boxes that predate renaming.
+	Name string `json:"name,omitempty"`
 	// Boxes, from the host: whose sessions the list covers.
 	Boxes []string `json:"boxes,omitempty"`
 }

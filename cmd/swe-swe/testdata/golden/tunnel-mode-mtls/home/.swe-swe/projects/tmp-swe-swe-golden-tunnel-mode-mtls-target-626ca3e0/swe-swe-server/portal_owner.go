@@ -88,8 +88,11 @@ func (p *portal) handleStream(from *portalLink, s *tunnelStream, target string) 
 	p.mu.Lock()
 	mine := target == p.state.BoxID && p.state.Role != portalOff
 	var next *portalLink
+	var nextName string
 	if p.state.Role == portalHost {
-		next = p.links[target]
+		if next = p.links[target]; next != nil {
+			nextName = next.peer.Name
+		}
 	}
 	p.mu.Unlock()
 	switch {
@@ -102,7 +105,7 @@ func (p *portal) handleStream(from *portalLink, s *tunnelStream, target string) 
 	case next != nil && next != from:
 		out, err := next.mux.openTarget(target)
 		if err != nil {
-			log.Printf("team portal: cannot pass a stream on to %q: %v", next.peer.Name, err)
+			log.Printf("team portal: cannot pass a stream on to %q: %v", nextName, err)
 			s.Close()
 			return
 		}
