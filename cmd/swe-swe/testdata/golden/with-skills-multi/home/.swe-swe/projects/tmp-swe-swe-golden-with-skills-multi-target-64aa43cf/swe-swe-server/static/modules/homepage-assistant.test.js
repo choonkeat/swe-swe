@@ -19,7 +19,7 @@ const SEND = { type: 'agent-chat-starter-send', text: 'fix login', files: [{ pat
 
 // A fake world: `found` is what the server answers, calls records what happened.
 function world(found = NONE) {
-    const calls = { loaded: [], posts: [], sends: [], inputs: [], went: [], prepares: [], asked: [], shown: [], tabs: [], starters: 0, listed: 0 };
+    const calls = { loaded: [], posts: [], sends: [], commands: [], inputs: [], went: [], prepares: [], asked: [], shown: [], tabs: [], starters: 0, listed: 0 };
     const w = { calls, found, sendResult: RUNNING, picked: A, confirm: true, time: 0, last: null, starterSpeaks: true, timers: [] };
     w.a = createHomepageAssistant({
         pageUrl: PAGE,
@@ -29,6 +29,7 @@ function world(found = NONE) {
             prepare: async (p) => { calls.prepares.push(p); await w.slowPrepare; if (w.prepareFails) throw new Error('x'); },
             send: async (m) => { calls.sends.push(m); if (w.sendResult instanceof Error) throw w.sendResult; return w.sendResult; },
             input: async (m) => { calls.inputs.push(m); },
+            complete: async (m) => { calls.commands.push(m); if (w.commandsFail) throw new Error('gone'); return [{ v: m.pair.agent }]; },
         },
         view: {
             render: (v) => { w.last = v; },
@@ -322,4 +323,20 @@ test('frame addresses', () => {
     // Without it agent-chat leaves file names as plain text.
     assert.equal(r.searchParams.get('files_url'), PAGE + 'proxy/a1/files/');
     assert.equal(s.searchParams.get('files_url'), null, 'no session, no files');
+});
+
+test("'/' in the text box lists the commands of the pair in the menu", async () => {
+    const w = await started(NONE);
+    await w.a.toggle();
+    const ask = (id) => w.a.onMessage({ type: 'agent-chat-starter-complete', id, trigger: '/', query: 'se' });
+    await ask(1);
+    await w.pick(B);
+    assert.deepEqual(w.calls.posts.at(-1), { type: 'agent-chat-starter-completions-changed' });
+    await ask(2);
+    assert.deepEqual(w.calls.commands, [{ pair: A, trigger: '/', query: 'se' }, { pair: B, trigger: '/', query: 'se' }]);
+    assert.deepEqual(w.calls.posts.at(-1), { type: 'agent-chat-starter-completions', id: 2, results: [{ v: 'codex' }] });
+    w.commandsFail = true;
+    await ask(3);
+    assert.deepEqual(w.calls.posts.at(-1), { type: 'agent-chat-starter-completions', id: 3, error: 'gone' });
+    assert.deepEqual(w.calls.prepares, [], 'listing commands starts nothing');
 });

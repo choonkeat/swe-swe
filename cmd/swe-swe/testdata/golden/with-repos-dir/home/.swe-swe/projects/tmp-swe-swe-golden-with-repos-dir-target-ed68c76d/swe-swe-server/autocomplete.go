@@ -66,7 +66,17 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	systemDir, ext := slashCommandDirForAgent(sess.Assistant, sess.AssistantConfig.SlashCmdFormat)
+	items := commandCompletions(sess.Assistant, sess.AssistantConfig.SlashCmdFormat, sess.WorkDir, req.Query)
+
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(autocompleteResponse{Results: items})
+}
+
+// commandCompletions lists the slash commands and skills an agent has in
+// workDir, best match for query first. It needs no session: the homepage's
+// Assistant box asks before one exists.
+func commandCompletions(assistant string, format SlashCommandFormat, workDir, query string) []autocompleteItem {
+	systemDir, ext := slashCommandDirForAgent(assistant, format)
 
 	// Self-heal project/worktree command projections before discovery. This keeps
 	// Pi sessions compatible with existing projects that only have Claude-style
@@ -74,7 +84,7 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 	// Only runs when the agent has a slash command convention -- skills do not
 	// need projection (they live in a single canonical store).
 	if systemDir != "" || ext != "" {
-		ensureProjectSlashCommandProjections(sess.WorkDir)
+		ensureProjectSlashCommandProjections(workDir)
 	}
 
 	// Collect commands from project-level and system-level directories.
@@ -90,7 +100,7 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 		dir  string
 	}
 	var all []sourced
-	projectDir := projectCommandDir(sess.Assistant, sess.WorkDir)
+	projectDir := projectCommandDir(assistant, workDir)
 	if projectDir != "" && projectDir != systemDir {
 		for _, item := range discoverSlashCommands(projectDir, ext) {
 			all = append(all, sourced{item, projectDir})
@@ -116,8 +126,8 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 			displayDir := s.dir
 			if home != "" && strings.HasPrefix(displayDir, home) {
 				displayDir = "~" + displayDir[len(home):]
-			} else if sess.WorkDir != "" && strings.HasPrefix(displayDir, sess.WorkDir+"/") {
-				displayDir = displayDir[len(sess.WorkDir)+1:]
+			} else if workDir != "" && strings.HasPrefix(displayDir, workDir+"/") {
+				displayDir = displayDir[len(workDir)+1:]
 			}
 			if item.H != "" {
 				item.H = item.H + " -- " + displayDir
@@ -138,7 +148,7 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 	// collides with a slash command are still emitted -- the [skill] hint
 	// prefix differentiates.
 	seenSkills := make(map[string]bool)
-	for _, d := range skillCandidateDirsProject(sess.WorkDir) {
+	for _, d := range skillCandidateDirsProject(workDir) {
 		for _, item := range discoverSkills(d) {
 			if seenSkills[item.V] {
 				continue
@@ -157,14 +167,12 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	items = filterAutocomplete(items, req.Query)
-	sortAutocomplete(items, req.Query)
+	items = filterAutocomplete(items, query)
+	sortAutocomplete(items, query)
 	if items == nil {
 		items = []autocompleteItem{}
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(autocompleteResponse{Results: items})
+	return items
 }
 
 // slashCommandDirForAgent returns the system-level slash command directory and

@@ -471,6 +471,18 @@
         .assistant-chat__body--starter {
             height: var(--starter-height, 80px);
         }
+        /* The text box's list (/, @, :) opens above it, over whatever is there,
+           so the text box itself does not move. */
+        .assistant-chat[data-list-open] {
+            overflow: visible;
+        }
+        .assistant-chat__body--starter .assistant-chat__frame {
+            position: absolute;
+            bottom: 0;
+            z-index: 5;
+            height: calc(var(--starter-height, 80px) + var(--starter-list, 0px));
+            border-radius: 0 0 11px 11px;
+        }
         .assistant-chat[data-state="down"] .assistant-chat__body {
             height: 0;
             overflow: hidden;
@@ -533,7 +545,9 @@
                     bottom: 0;
                 }
                 .assistant-chat__body--starter .assistant-chat__frame {
-                    flex-basis: var(--starter-height, 80px);
+                    position: sticky;
+                    height: auto;
+                    flex-basis: calc(var(--starter-height, 80px) + var(--starter-list, 0px));
                 }
                 > .sessions-section,
                 .sessions-list {

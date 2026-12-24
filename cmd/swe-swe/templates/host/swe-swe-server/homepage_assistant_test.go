@@ -211,7 +211,7 @@ func TestHomepageAssistantRejects(t *testing.T) {
 	if w.Code != 415 {
 		t.Errorf("text/plain = %d", w.Code)
 	}
-	for _, p := range []string{"/api/homepage/assistant", "/api/homepage/assistant/input", "/proxy/starter/agentchat/"} {
+	for _, p := range []string{"/api/homepage/assistant", "/api/homepage/assistant/input", "/api/homepage/assistant/complete", "/proxy/starter/agentchat/"} {
 		if scopedPathAllowed("guest-session", p) {
 			t.Errorf("shared-session guest may reach %s", p)
 		}
@@ -414,5 +414,61 @@ func TestReposAPIReportsCheckedOutBranch(t *testing.T) {
 	git(repo, "checkout", "-q", "--detach")
 	if _, r := get(); r != "detached HEAD" {
 		t.Errorf("detached = %q", r)
+	}
+}
+
+// "/" before a session exists: the same list a session of that pair gives, and
+// nothing is started for it.
+func TestHomepageCommandsMatchASession(t *testing.T) {
+	workspace, repo := homepageRepos(t)
+	t.Setenv("HOME", t.TempDir())
+	write := func(path string) {
+		t.Helper()
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("---\ndescription: d\n---\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(filepath.Join(workspace, ".claude", "commands", "in-workspace.md"))
+	write(filepath.Join(workspace, ".opencode", "command", "for-opencode.md"))
+	write(filepath.Join(repo, ".claude", "commands", "in-repo.md"))
+	write(filepath.Join(os.Getenv("HOME"), ".claude", "commands", "swe-swe", "setup.md"))
+	onlyAssistants(t, "claude", "opencode")
+	workingPairs(t, assistantPair{Repo: workspace, Agent: "claude"}, assistantPair{Repo: workspace, Agent: "opencode"}, assistantPair{Repo: repo, Agent: "claude"})
+	orig := starterCommand
+	starterCommand = func() *exec.Cmd { t.Error("started the starter"); return exec.Command("false") }
+	t.Cleanup(func() { starterCommand = orig })
+
+	for _, c := range []struct{ repo, agent, want string }{
+		{workspace, "claude", "in-workspace,swe-swe:setup"},
+		{workspace, "opencode", "for-opencode"},
+		{repo, "claude", "in-repo,swe-swe:setup"},
+	} {
+		homepageSessions(t)
+		body, _ := json.Marshal(map[string]string{"repo": c.repo, "assistant": c.agent, "trigger": "/"})
+		w := homepageReq("POST", "/api/homepage/assistant/complete", string(body))
+		var got autocompleteResponse
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || strings.Join(itemVs(got.Results), ",") != c.want {
+			t.Errorf("%s %s = %d %s, want %s", c.repo, c.agent, w.Code, w.Body, c.want)
+		}
+		if len(allSessions()) != 0 {
+			t.Error("listing commands started a session")
+		}
+
+		sess := assistantSession("s1", "Work")
+		sess.WorkDir, sess.Assistant = c.repo, c.agent
+		homepageSessions(t, sess)
+		registerTestSessionKey(t, "s1", testAPIKey)
+		r := httptest.NewRequest("POST", "/api/autocomplete/s1?key="+testAPIKey, strings.NewReader(`{"query":""}`))
+		inSession := httptest.NewRecorder()
+		handleAutocompleteAPI(inSession, r)
+		if inSession.Body.String() != w.Body.String() {
+			t.Errorf("%s %s: a session lists %s, the homepage %s", c.repo, c.agent, inSession.Body, w.Body)
+		}
+	}
+	if w := homepageReq("POST", "/api/homepage/assistant/complete", `{"repo":"/etc","assistant":"claude","trigger":"@"}`); w.Code != 400 {
+		t.Errorf("a folder that is not offered = %d", w.Code)
 	}
 }
