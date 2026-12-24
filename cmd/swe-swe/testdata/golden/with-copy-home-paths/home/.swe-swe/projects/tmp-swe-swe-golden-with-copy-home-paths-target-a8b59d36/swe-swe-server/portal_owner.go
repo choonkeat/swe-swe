@@ -50,7 +50,10 @@ func (portalAddr) Network() string { return "portal" }
 func (portalAddr) String() string  { return "team-portal" }
 
 // portalStreamConn is a stream as net/http wants it.
-type portalStreamConn struct{ *tunnelStream }
+type portalStreamConn struct {
+	*tunnelStream
+	link *portalLink // on the owner's side: the link it came over
+}
 
 func (portalStreamConn) LocalAddr() net.Addr  { return portalAddr{} }
 func (portalStreamConn) RemoteAddr() net.Addr { return portalAddr{} }
@@ -77,7 +80,11 @@ func (p *portal) newOwnerServer() *http.Server {
 		ReadHeaderTimeout: 30 * time.Second,
 		IdleTimeout:       2 * time.Minute,
 		ConnContext: func(ctx context.Context, c net.Conn) context.Context {
-			return context.WithValue(ctx, portalConnKey{}, c)
+			ctx = context.WithValue(ctx, portalConnKey{}, c)
+			if c, ok := c.(portalStreamConn); ok && c.link != nil {
+				ctx = context.WithValue(ctx, chatSenderKey{}, func() string { return p.senderName(c) })
+			}
+			return ctx
 		},
 	}
 }
@@ -98,12 +105,12 @@ func (p *portal) handleStream(from *portalLink, s *tunnelStream, target string) 
 	switch {
 	case mine:
 		// Serve returns once it has the connection, which it goes on serving.
-		if err := p.ownerServer.Serve(&oneConnListener{conn: portalStreamConn{s}}); err != nil && err != io.EOF {
+		if err := p.ownerServer.Serve(&oneConnListener{conn: portalStreamConn{s, from}}); err != nil && err != io.EOF {
 			log.Printf("team portal: cannot serve a stream: %v", err)
 			s.Close()
 		}
 	case next != nil && next != from:
-		out, err := next.mux.openTarget(target)
+		out, err := next.mux.open(tunnelControl{Target: target, From: from.peer.BoxID})
 		if err != nil {
 			log.Printf("team portal: cannot pass a stream on to %q: %v", nextName, err)
 			s.Close()

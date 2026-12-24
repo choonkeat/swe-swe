@@ -8,6 +8,8 @@ set -euo pipefail
 # Usage: ./scripts/e2e-portal.sh [playwright-args...]
 #
 # E2E_PORTAL_IMAGE=<image>  use this image instead of building one
+# E2E_AGENT_CHAT_BIN=<file> use this linux/amd64 agent-chat, which must know
+#                           sender names, instead of the published one
 # E2E_PORTAL_KEEP=1         leave the containers running afterwards
 #
 # Removes only what it created: its containers and networks. The image stays,
@@ -87,6 +89,11 @@ box guest "$NAME-guest" "$GUEST_PORT" \
     -e SWE_PREVIEW_PORTS=3500-3504 -e SWE_AGENT_CHAT_PORTS=4500-4504 -e SWE_PUBLIC_PORTS=5500-5504 \
     -e SWE_CDP_PORTS=6500-6504 -e SWE_VNC_PORTS=7500-7504 \
     -p 23500-23504:23500-23504 -p 24500-24504:24500-24504 -p 27500-27504:27500-27504 -p 29500-29504:29500-29504
+
+if [[ -n "${E2E_AGENT_CHAT_BIN:-}" ]]; then
+    docker cp -q "$E2E_AGENT_CHAT_BIN" "$NAME-owner:/tmp/agent-chat"
+    docker exec -u 0 "$NAME-owner" chmod 755 /tmp/agent-chat
+fi
 
 for port in "$HUB_PORT" "$OWNER_PORT" "$GUEST_PORT"; do
     for i in $(seq 1 60); do

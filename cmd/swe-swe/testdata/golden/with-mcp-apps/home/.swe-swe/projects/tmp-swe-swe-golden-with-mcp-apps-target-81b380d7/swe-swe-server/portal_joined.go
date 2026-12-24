@@ -105,7 +105,7 @@ func (p *portal) dialBox(boxID string) (net.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return portalStreamConn{s}, nil
+	return portalStreamConn{tunnelStream: s}, nil
 }
 
 // listedLocked says which boxes' lists we currently hold, and what is on them.

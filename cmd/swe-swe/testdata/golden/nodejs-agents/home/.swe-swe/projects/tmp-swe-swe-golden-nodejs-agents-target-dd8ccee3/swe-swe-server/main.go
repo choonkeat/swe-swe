@@ -2076,6 +2076,11 @@ func agentChatProxyHandler(target *url.URL) http.Handler {
 		// Mark responses so browser probes can detect our proxy.
 		w.Header().Set("X-Agent-Reverse-Proxy", "1")
 
+		if chatSender(r.Context()) != nil && unlabelledChatPath(r.URL.Path) {
+			http.NotFound(w, r)
+			return
+		}
+
 		// WebSocket upgrade detection: relay raw bytes instead of HTTP proxy
 		if strings.EqualFold(r.Header.Get("Upgrade"), "websocket") {
 			handleWebSocketRelay(w, r, target)
@@ -2206,9 +2211,10 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 	// Dial backend FIRST -- if it's down we can still return HTTP 502
 	backendWsURL := fmt.Sprintf("ws://%s%s", target.Host, r.URL.RequestURI())
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
-	backendConn, _, err := dialer.Dial(backendWsURL, nil)
+	sender := newSenderTeller(r.Context())
+	backendConn, _, err := dialer.Dial(backendWsURL, sender.header())
 	if err != nil && isUpstreamNotListening(err) && waitForUpstream(r.Context(), target.Host, agentChatUpstreamHold) {
-		backendConn, _, err = dialer.Dial(backendWsURL, nil)
+		backendConn, _, err = dialer.Dial(backendWsURL, sender.header())
 	}
 	if err != nil {
 		log.Printf("Agent chat proxy: WebSocket backend dial error: %v", err)
@@ -2247,6 +2253,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 		defer recoverGoroutine("WebSocket relay client->backend")
 		for {
 			mt, msg, err := clientConn.ReadMessage()
+			if err == nil {
+				err = sender.tell(backendConn)
+			}
 			if err != nil {
 				errc <- err
 				return

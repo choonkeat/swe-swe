@@ -127,6 +127,7 @@ type portalLink struct {
 	mux   *tunnelMux
 	// sessions is the last list the other end sent. Guarded by portal.mu.
 	sessions []portalSession
-	listed   bool     // a list has arrived
-	boxes    []string // from the host: the boxes it covers
+	listed   bool              // a list has arrived
+	boxes    []string          // from the host: the boxes it covers
+	names    map[string]string // from the host: see tunnelControl.Names
 }

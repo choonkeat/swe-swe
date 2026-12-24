@@ -321,6 +321,9 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 			t.Fatal(err)
 		}
 		cw.WriteMessage(websocket.TextMessage, []byte("hi"))
+		until(t, cw, "the sender's name", func(_ int, b []byte) bool {
+			return strings.HasPrefix(string(b), "echo {") && strings.Contains(string(b), `"name":"Ben"`)
+		})
 		until(t, cw, "chat echo", func(_ int, b []byte) bool { return string(b) == "echo hi" })
 		resp, err := rig.client.Post(base+"/upload", "application/octet-stream", bytes.NewReader(make([]byte, 3<<20)))
 		if err != nil {

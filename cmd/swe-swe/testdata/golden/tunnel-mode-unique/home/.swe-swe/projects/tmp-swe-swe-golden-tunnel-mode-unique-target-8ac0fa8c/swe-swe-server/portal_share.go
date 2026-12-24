@@ -144,7 +144,7 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 			list[i].ownedBy(l.peer)
 		}
 	}
-	l.sessions, l.boxes, l.listed = list, ctl.Boxes, true
+	l.sessions, l.boxes, l.names, l.listed = list, ctl.Boxes, ctl.Names, true
 	p.renameJoinedLocked()
 	p.dropGoneLocked()
 	p.changedLocked()
@@ -157,7 +157,9 @@ func (p *portal) outgoingLocked() tunnelControl {
 	out := tunnelControl{Op: "sessions", Name: p.state.nameOrDefault(), Sessions: slices.Clone(p.own)}
 	if p.state.Role == portalHost {
 		out.Boxes = []string{p.state.BoxID}
+		out.Names = map[string]string{p.state.BoxID: out.Name}
 		for id, l := range p.links {
+			out.Names[id] = l.peer.Name
 			if l.listed {
 				out.Boxes = append(out.Boxes, id)
 				out.Sessions = append(out.Sessions, l.sessions...)

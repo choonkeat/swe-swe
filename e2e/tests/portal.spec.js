@@ -146,7 +146,8 @@ test('the guest types in the terminal and chats', async () => {
   await expect(notice()).toBeHidden(); // same version everywhere
 
   // An agent starts its chat server itself; here the shell stands in for it.
-  await type(guest, '(sleep 3600 | swe-npx -y @choonkeat/agent-chat >/dev/null 2>&1) &');
+  const local = process.env.E2E_AGENT_CHAT_BIN;
+  await type(guest, `(sleep 3600 | ${local ? '/tmp/agent-chat' : 'swe-npx -y @choonkeat/agent-chat'} >/dev/null 2>&1) &`);
   const [guestChat, ownerChat] = [guest, owner].map((p) => p.frameLocator('.terminal-ui__agent-chat-iframe'));
   await expect(guestChat.locator('#chat-input')).toBeVisible({ timeout: 90_000 });
   await guestChat.locator('#chat-input').fill('hello from the guest');
@@ -155,6 +156,31 @@ test('the guest types in the terminal and chats', async () => {
   // The owner's server tells an idle agent about the message by typing in its
   // terminal, which is a shell here. Let that finish before typing more.
   await expect.poll(() => terminalText(owner)).toContain('command not found');
+
+  if (!local) return; // the published agent-chat may not show names yet
+  const bubble = (chat, text) => chat.locator('.bubble.user', { hasText: text });
+  const says = async (chat, text) => {
+    await chat.locator('#chat-input').fill(text);
+    await chat.locator('#chat-input').press('Enter');
+    for (const c of [guestChat, ownerChat]) await expect(bubble(c, text)).toBeVisible();
+  };
+  const from = async (text, label) => {
+    for (const c of [guestChat, ownerChat]) await expect(bubble(c, text).locator('.bubble-from')).toHaveText(label ? [label] : []);
+  };
+  await from('hello from the guest', "from Guest's laptop");
+  await says(ownerChat, 'typed by the owner');
+  await from('typed by the owner', null);
+  await post(guest, '/api/portal/name', { name: 'Spare laptop' });
+  await expect(async () => {
+    const text = `renamed ${Date.now()}`; // the name takes a moment to get there
+    await says(guestChat, text);
+    await expect(bubble(ownerChat, text).locator('.bubble-from')).toHaveText('from Spare laptop', { timeout: 1000 });
+  }).toPass();
+  await from('hello from the guest', "from Guest's laptop");
+  await post(guest, '/api/portal/name', { name: "Guest's laptop" });
+  for (const [page, width] of [[owner, 1280], [guest, 390]]) {
+    await page.screenshot({ path: test.info().outputPath(`chat-${width}.png`) });
+  }
 });
 
 test('Preview and Files show the owner\'s', async () => {
