@@ -19,7 +19,7 @@ const SEND = { type: 'agent-chat-starter-send', text: 'fix login', files: [{ pat
 
 // A fake world: `found` is what the server answers, calls records what happened.
 function world(found = NONE) {
-    const calls = { loaded: [], posts: [], sends: [], inputs: [], went: [], prepares: [], asked: [], shown: [], starters: 0, listed: 0 };
+    const calls = { loaded: [], posts: [], sends: [], inputs: [], went: [], prepares: [], asked: [], shown: [], tabs: [], starters: 0, listed: 0 };
     const w = { calls, found, sendResult: RUNNING, picked: A, confirm: true, time: 0, last: null, starterSpeaks: true, timers: [] };
     w.a = createHomepageAssistant({
         pageUrl: PAGE,
@@ -45,7 +45,7 @@ function world(found = NONE) {
             confirmEnd: async (uuid) => { calls.asked.push(uuid); if (w.confirm) w.found = NONE; return w.confirm; },
         },
         navigate: (u) => calls.went.push(u),
-        openTab: () => {},
+        openTab: (u) => calls.tabs.push(u),
         now: () => w.time,
         later: (fn) => w.timers.push(fn),
     });
@@ -289,6 +289,27 @@ test('only session links replace the homepage', async () => {
     assert.equal(isSessionLink('/session/x', PAGE), true);
 });
 
+test('a file link opens that file of the running session in a new tab', async () => {
+    const w = await opened(RUNNING);
+    for (const path of ['docs/a b.md', 'src/', '_md-serve-resolve?name=plan']) {
+        w.a.onMessage({ type: 'agent-chat-open-files', path });
+    }
+    assert.deepStrictEqual(w.calls.tabs, [
+        PAGE + 'proxy/a1/files/docs/a%20b.md?pretty=1',
+        PAGE + 'proxy/a1/files/src/?pretty=1&listing=1',
+        PAGE + 'proxy/a1/files/_md-serve-resolve?name=plan&pretty=1',
+    ]);
+    assert.deepStrictEqual(w.calls.went, [], 'the homepage stays');
+});
+
+test('a file link cannot lead out of the session\'s files', async () => {
+    const w = await opened(RUNNING);
+    for (const path of ['../../../api/fork/x', '%2e%2e/agentchat/', '', undefined, 7]) {
+        w.a.onMessage({ type: 'agent-chat-open-files', path });
+    }
+    assert.deepStrictEqual(w.calls.tabs, []);
+});
+
 test('frame addresses', () => {
     const s = new URL(chatFrameUrl(STARTER, PAGE));
     assert.equal(s.pathname, STARTER.chatPath);
@@ -298,4 +319,7 @@ test('frame addresses', () => {
     assert.equal(r.searchParams.get('starter'), null);
     assert.equal(r.searchParams.get('links'), 'parent');
     assert.equal(r.searchParams.get('fork_session'), 'a1');
+    // Without it agent-chat leaves file names as plain text.
+    assert.equal(r.searchParams.get('files_url'), PAGE + 'proxy/a1/files/');
+    assert.equal(s.searchParams.get('files_url'), null, 'no session, no files');
 });
