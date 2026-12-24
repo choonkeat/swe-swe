@@ -178,8 +178,8 @@ test('the guest types in the terminal and chats', async () => {
   }).toPass();
   await from('hello from the guest', "from Guest's laptop");
   await post(guest, '/api/portal/name', { name: "Guest's laptop" });
-  for (const [page, width] of [[owner, 1280], [guest, 390]]) {
-    await page.screenshot({ path: test.info().outputPath(`chat-${width}.png`) });
+  for (const [page, who] of [[owner, 'owner'], [guest, 'guest']]) {
+    await page.screenshot({ path: test.info().outputPath(`chat-${who}.png`) });
   }
 });
 
