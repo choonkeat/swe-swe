@@ -428,10 +428,28 @@
             font-size: 13px;
             color: var(--text-secondary);
         }
-        /* On a phone the bar has no room for it; the select names the agent. */
+        .assistant-chat__agent select {
+            max-width: 280px;
+            text-overflow: ellipsis;
+        }
+        /* On a phone the bar has no room for the labels (the selects speak for
+           themselves), and the two menus get a row of their own: beside the
+           title and Collapse, the repo's name would not be readable. */
         @media (max-width: 640px) {
             .assistant-chat__agent-label {
                 display: none;
+            }
+            .assistant-chat__agent--repo {
+                order: 1;
+                flex: 1 1 60%;
+                min-width: 0;
+            }
+            .assistant-chat__agent--repo select {
+                width: 100%;
+                max-width: none;
+            }
+            .assistant-chat__agent--repo:not([hidden]) ~ .assistant-chat__agent {
+                order: 1;
             }
         }
         .assistant-chat__agent[hidden],
@@ -2732,6 +2750,11 @@
                 <div class="assistant-chat__bar">
                     <h2 class="section-header__title">Assistant</h2>
                     <span class="assistant-chat__status" data-assistant="status" role="status"></span>
+                    <!-- Which repo the first Send starts in. Shown like the
+                         agent menu below; filled from /api/repos. -->
+                    <label class="assistant-chat__agent assistant-chat__agent--repo" data-assistant="repo" hidden><span class="assistant-chat__agent-label">Repo:</span>
+                        <select class="assistant-chat__btn" data-assistant="repo-select" aria-label="Repo"></select>
+                    </label>
                     <!-- Which agent the first Send starts. Shown only with the
                          starter box, and only when there is a choice. -->
                     <label class="assistant-chat__agent" data-assistant="agent" hidden><span class="assistant-chat__agent-label">Agent:</span>
@@ -2964,9 +2987,11 @@
         import { parseCloneHost } from '/modules/clone-cred-host.js';
         import * as branchCards from '/modules/branch-cards.js';
         import { pickCloneSigningFingerprint } from '/modules/cred-autosend.js';
+        import * as repoList from '/modules/repo-list.js';
         window.parseCloneHost = parseCloneHost;
         window.pickCloneSigningFingerprint = pickCloneSigningFingerprint;
         window.branchCards = branchCards;
+        window.repoList = repoList;
     </script>
     <script src="/combo-box.js"></script>
     <script src="/end-session.js"></script>

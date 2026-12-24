@@ -38,22 +38,6 @@
     var branchCardsSections = document.getElementById('branch-cards-sections');
     var extraArgsInput = document.getElementById('new-session-extra-args');
 
-    // Derive a short "org/repo" label from a git remote URL for the Where
-    // dropdown's primary line (the full URL rides along as the detail line).
-    // Handles scp-style (git@host:org/repo.git) and URL-style
-    // (https://host/org/repo.git) remotes; falls back to `fallback` (dirName).
-    function shortRepoName(url, fallback) {
-        if (!url) return fallback || url;
-        var s = url.trim().replace(/\.git$/, '');
-        s = s.replace(/^[a-z][a-z0-9+.-]*:\/\//i, ''); // drop scheme://
-        s = s.replace(/^[^@\/]+@/, '');                 // drop user@
-        var path = s.replace(/^[^\/:]+[:\/]/, '');       // drop host and first separator
-        var parts = path.split('/').filter(Boolean);
-        if (parts.length >= 2) return parts.slice(-2).join('/');
-        if (parts.length === 1) return parts[0];
-        return fallback || url;
-    }
-
     // The static "Leave blank for default branch" placeholder, captured before
     // any prefill overrides it so reset can restore it. A recording's "+ New"
     // swaps in a branch-specific hint (see applyPendingPrefill).
@@ -160,40 +144,6 @@
         } catch (e) {
             console.error('Failed to save repo history:', e);
         }
-    }
-
-    // Per-device "last used" recency for the Where dropdown. A map of repo
-    // path -> last-used epoch ms, kept in localStorage (per-device, not
-    // synced). fetchAndPopulateRepos sorts the dynamic options by this so the
-    // repo you touched most recently floats to the top; never-used repos keep
-    // the server's alphabetical order.
-    var REPO_RECENCY_KEY = 'swe-swe-repo-recency';
-    var REPO_RECENCY_MAX = 50; // cap so the map can't grow unbounded
-
-    function loadRepoRecency() {
-        try {
-            return JSON.parse(localStorage.getItem(REPO_RECENCY_KEY) || '{}') || {};
-        } catch (e) {
-            return {};
-        }
-    }
-
-    function recordRepoUsage(repoPath) {
-        if (!repoPath) return;
-        try {
-            var rec = loadRepoRecency();
-            rec[repoPath] = Date.now();
-            // Trim to the most-recent REPO_RECENCY_MAX entries so stale paths
-            // (repos long since deleted) don't accumulate forever.
-            var keys = Object.keys(rec);
-            if (keys.length > REPO_RECENCY_MAX) {
-                keys.sort(function(a, b) { return rec[b] - rec[a]; });
-                var trimmed = {};
-                keys.slice(0, REPO_RECENCY_MAX).forEach(function(k) { trimmed[k] = rec[k]; });
-                rec = trimmed;
-            }
-            localStorage.setItem(REPO_RECENCY_KEY, JSON.stringify(rec));
-        } catch (e) {}
     }
 
     // Sync current <select> options to the where combo-box (excluding disabled placeholder)
@@ -447,14 +397,10 @@
                 // Insert dynamic options before "Clone external repository..."
                 var cloneOption = modeSelect.querySelector('option[value="clone"]');
 
-                // Order by per-device recency: most-recently-used first.
-                // Array.prototype.sort is stable, so repos with no recorded
-                // usage (recency 0) keep the server's alphabetical order.
-                var recency = loadRepoRecency();
-                var repos = data.repos.slice();
-                repos.sort(function(a, b) {
-                    return (recency[b.path] || 0) - (recency[a.path] || 0);
-                });
+                // Most recently used on this device first; the rules live in
+                // static/modules/repo-list.js (window.repoList).
+                var repoList = window.repoList;
+                var repos = repoList.sortByRecency(data.repos, repoList.loadRecency());
 
                 repos.forEach(function(repo) {
                     var option = document.createElement('option');
@@ -462,7 +408,7 @@
                     option.dataset.dynamic = 'true';
                     if (repo.remoteURL) {
                         // Primary line = short org/repo; detail line = full URL.
-                        option.textContent = shortRepoName(repo.remoteURL, repo.dirName);
+                        option.textContent = repoList.shortRepoName(repo.remoteURL, repo.dirName);
                         option.dataset.detail = repo.remoteURL;
                     } else {
                         option.textContent = repo.dirName;
@@ -1866,7 +1812,7 @@
         // Record this repo as most-recently-used so it sorts to the top of the
         // Where dropdown next time (per-device recency). repoPath is the
         // resolved local path, matching the dynamic option's value.
-        recordRepoUsage(dialogState.repoPath);
+        window.repoList.recordUsage(dialogState.repoPath);
         var params = buildSessionParams(sessionMode);
         var form = document.createElement('form');
         form.method = 'POST';

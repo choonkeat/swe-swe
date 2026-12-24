@@ -5,6 +5,7 @@
 ### Features
 
 - **Team portal**: see the sessions your teammates share and work in them from your own swe-swe; set it up under Settings > Team portal.
+- **Pick the repo for the homepage Assistant**: a menu next to the agent choice starts it in any repo on this machine and remembers your pick.
 
 ## v2.46.0 - Edit in Place
 

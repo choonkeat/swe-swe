@@ -57,7 +57,10 @@ Sessions start and end between turns, so re-run these on every request:
 - **Resume** -- an ended session on this topic: link `/api/fork/<recordingUUID>`
   (claude/codex chat sessions only; otherwise use New with that log as context).
 - **New** -- nothing relevant exists, or the user wants a fresh start:
-  1. Pick the repo (`/workspace` or `/repos/<name>/workspace`). If unclear, ask.
+  1. Pick the repo (`/workspace` or `/repos/<name>/workspace`): the one the
+     request names. If it names none, use the repo this session runs in -- the
+     user chose it -- and say which in your reply. Ask only when the request
+     names a repo you cannot match to one.
   2. Write the first message: the goal in the user's words, plus pointers to the
      logs, plans and commits you found. End it with: "When done or blocked,
      send a one-line status to the session that sent this message."
