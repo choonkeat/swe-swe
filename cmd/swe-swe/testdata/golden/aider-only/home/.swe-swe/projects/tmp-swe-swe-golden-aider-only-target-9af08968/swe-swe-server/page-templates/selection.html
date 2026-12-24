@@ -421,6 +421,12 @@
             text-decoration: none;
             cursor: pointer;
         }
+        .assistant-chat__btn svg {
+            width: 14px;
+            height: 14px;
+            margin-left: 4px;
+            vertical-align: -2px;
+        }
         .assistant-chat__btn:hover {
             color: var(--text-bright);
         }
@@ -2819,7 +2825,11 @@
                     </label>
                     <button type="button" class="assistant-chat__btn" data-assistant="offer" hidden>Assistant is running: show it</button>
                     <button type="button" class="assistant-chat__btn" data-assistant="retry" hidden>Retry</button>
-                    <a class="assistant-chat__btn" data-assistant="open" hidden>Open session</a>
+                    <!-- The double arrow is POPOUT_ICON in terminal-ui.js: opens
+                         a new browser tab. -->
+                    <a class="assistant-chat__btn" data-assistant="open" target="_blank" rel="noopener" title="Open in new browser tab" hidden>Open session<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <path d="M5 19L19 5M13 5H19V11M11 19H5V13" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                    </svg></a>
                     <button type="button" class="assistant-chat__btn" data-assistant="collapse" aria-expanded="true">Collapse</button>
                 </div>
                 <div class="assistant-chat__body" data-assistant="body"></div>

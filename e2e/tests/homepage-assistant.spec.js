@@ -223,3 +223,24 @@ test.describe('beside the sessions', () => {
     expect((await rect(cards(page).first())).x).toBeGreaterThan(chat.x + chat.width);
   });
 });
+
+test.describe('Open session', () => {
+  test('opens a new browser tab, says so with the double arrow, and fits a phone', async ({ page, context }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await stub(page, { found: RUNNING });
+    await context.route('**/session/stub**', (r) => r.fulfill({ contentType: 'text/html', body: 'the session' }));
+    await page.goto('/');
+    const link = page.locator('[data-assistant="open"]');
+    await expect(link).toBeVisible(EXPECT);
+    await expect(link).toHaveText('Open session');
+    await expect(link).toHaveAttribute('rel', 'noopener');
+    await expect(link.locator('svg')).toBeVisible();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+    const title = await rect(box(page).locator('h2'));
+    const collapse = await rect(page.locator('[data-assistant="collapse"]'));
+    expect(Math.abs(title.y + title.height / 2 - collapse.y - collapse.height / 2), 'one row').toBeLessThan(5);
+    const [tab] = await Promise.all([context.waitForEvent('page'), link.click()]);
+    await expect(tab.locator('body')).toHaveText('the session', EXPECT);
+    await expect(box(page), 'the homepage stays').toBeVisible();
+  });
+});
