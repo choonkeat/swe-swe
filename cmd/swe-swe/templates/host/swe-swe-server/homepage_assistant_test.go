@@ -38,6 +38,17 @@ func assistantSession(uuid, name string) *Session {
 	return &Session{UUID: uuid, Name: name, Assistant: "claude", SessionMode: "chat", AgentChatPort: 4001, CreatedAt: time.Now()}
 }
 
+// runningAssistant is the only live session, and the Assistant.
+func runningAssistant(t *testing.T, sess *Session) {
+	t.Helper()
+	homepageSessions(t, sess)
+	homepageSendMu.Lock()
+	defer homepageSendMu.Unlock()
+	if holder, err := claimAssistantRole(sess); err != nil || holder != sess {
+		t.Fatalf("claim = %v, %v", holder, err)
+	}
+}
+
 func onlyAssistants(t *testing.T, binaries ...string) {
 	t.Helper()
 	orig := availableAssistants
@@ -58,34 +69,6 @@ func homepageReq(method, path, body string) *httptest.ResponseRecorder {
 	return w
 }
 
-func TestFindAssistantSession(t *testing.T) {
-	ending := assistantSession("ending", "Assistant a/b@main")
-	ending.ending = true
-	child := assistantSession("child", "Assistant (Terminal)")
-	child.ParentUUID = "x"
-	terminal := assistantSession("term", "Assistant term")
-	terminal.SessionMode = "terminal"
-	homepageSessions(t, ending, child, terminal, assistantSession("other", "My Assistant work"))
-	if s := findAssistantSession(); s != nil {
-		t.Fatalf("found %s, want none", s.UUID)
-	}
-
-	// Agents rename their session; the homepage's own must not get lost by it.
-	renamed := assistantSession("renamed", "Login page fix")
-	renamed.HomepageAssistant = true
-	homepageSessions(t, renamed)
-	if s := findAssistantSession(); s == nil || s.UUID != "renamed" {
-		t.Fatalf("found %+v, want the homepage's renamed session", s)
-	}
-
-	older, newer := assistantSession("older", "Assistant"), assistantSession("newer", "Assistant a/b@main")
-	older.CreatedAt = newer.CreatedAt.Add(-time.Hour)
-	homepageSessions(t, older, newer)
-	if s := findAssistantSession(); s == nil || s.UUID != "newer" {
-		t.Fatalf("found %+v, want the newest", s)
-	}
-}
-
 func TestHomepageAssistantGetStartsNothing(t *testing.T) {
 	workingPairs(t)
 	homepageSessions(t)
@@ -100,7 +83,7 @@ func TestHomepageAssistantGetStartsNothing(t *testing.T) {
 	if w := homepageReq("GET", "/api/homepage/assistant", ""); w.Code != 200 || strings.TrimSpace(w.Body.String()) != "{}" {
 		t.Errorf("= %d %q", w.Code, w.Body)
 	}
-	homepageSessions(t, assistantSession("a1", "Assistant"))
+	runningAssistant(t, assistantSession("a1", "Assistant"))
 	w := homepageReq("GET", "/api/homepage/assistant", "")
 	var got homepageAssistant
 	json.Unmarshal(w.Body.Bytes(), &got)
@@ -161,7 +144,7 @@ func TestHomepageAssistantConcurrentSendsShareOneSession(t *testing.T) {
 }
 
 func TestHomepageAssistantForwardsFiles(t *testing.T) {
-	homepageSessions(t, assistantSession("a1", "Assistant"))
+	runningAssistant(t, assistantSession("a1", "Assistant"))
 	var calls []map[string]any
 	refuse := false
 	stubChatPush(t, func(string) (string, error) { return "", nil })
@@ -248,11 +231,8 @@ func TestHomepageAssistantInput(t *testing.T) {
 		{`{"uuid":"U","action":"permission","text":"1"}`, "1\r"},
 	} {
 		sess, collect := nudgeSession(t)
-		sess.Name, sess.SessionMode = "Assistant", "chat"
-		homepageSessions(t, sess)
-		sessionsMu.Lock()
-		sessions = map[string]*Session{"U": sess}
-		sessionsMu.Unlock()
+		sess.UUID, sess.SessionMode, sess.AgentChatPort = "U", "chat", 1
+		runningAssistant(t, sess)
 		if w := homepageReq("POST", "/api/homepage/assistant/input", c.body); w.Code != 204 {
 			t.Errorf("%s = %d %s", c.body, w.Code, w.Body)
 		}
@@ -307,7 +287,7 @@ func TestStarterIsSharedRestartedAndStopped(t *testing.T) {
 	}
 	// With an assistant running there is nothing to start.
 	homepageStarter.stop()
-	homepageSessions(t, assistantSession("a1", "Assistant"))
+	runningAssistant(t, assistantSession("a1", "Assistant"))
 	if w := homepageReq("POST", "/api/homepage/assistant/starter", "{}"); !strings.Contains(w.Body.String(), "/proxy/a1/") || starts != 2 {
 		t.Errorf("= %s, starts %d", w.Body, starts)
 	}
@@ -375,7 +355,7 @@ func homepageRepos(t *testing.T) (workspace, repo string) {
 // picked (or a deleted one) can go on talking to it.
 func TestHomepageAssistantRunningIgnoresRepo(t *testing.T) {
 	homepageRepos(t)
-	homepageSessions(t, assistantSession("a1", "Assistant"))
+	runningAssistant(t, assistantSession("a1", "Assistant"))
 	stubChatPush(t, func(string) (string, error) { return "", nil })
 	swapOrchestrator(t, func(int, string, any) (string, error) { return `{"waiting":true}`, nil })
 	if w := homepageReq("POST", "/api/homepage/assistant", `{"text":"hi","repo":"/gone"}`); w.Code != 200 {

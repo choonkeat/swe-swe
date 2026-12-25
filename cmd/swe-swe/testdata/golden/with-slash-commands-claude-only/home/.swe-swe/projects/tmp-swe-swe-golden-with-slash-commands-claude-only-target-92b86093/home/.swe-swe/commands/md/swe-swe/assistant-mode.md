@@ -11,19 +11,26 @@ routing loop below right after setup.
 
 ## Setup (once)
 
-### 1. Only one assistant at a time
+### 1. Claim the Assistant role
 
-Call `mcp__swe-swe__list_sessions`. If ANOTHER session (not this one) has a name
-starting with `Assistant`, do NOT switch into the mode. Reply with a link to it
-(see "Link formats") and stop:
+Call `mcp__swe-swe__claim_assistant_role`. The server lets one session hold it.
 
-    Assistant mode is already running: [Open Assistant](<join link>)
+- `claimed: true` -- this session is the Assistant (also if it already was). Go on.
+- `claimed: false` -- another session is. Do NOT switch into the mode. Reply with
+  a link to it, using `assistant.url`, and stop:
+
+      Assistant mode is already running: [Open Assistant](<assistant.url>)
+
+- An error -- tell the user what it says, and stop.
+- No such tool -- this server is older than this command. Call
+  `mcp__swe-swe__list_sessions` instead: if ANOTHER session's name starts with
+  `Assistant`, reply with a link to it (see "Link formats") and stop.
 
 ### 2. Name this session
 
 Call `mcp__swe-swe__set_session_name` (no `uuid`) with
 `Assistant {owner}/{repo}@{branch}` (repo/branch as in
-`/swe-swe:session-title-set`). The `Assistant` prefix is how step 1 finds it.
+`/swe-swe:session-title-set`). The name is only for people to read.
 
 ### 3. Tell the user it is ready
 

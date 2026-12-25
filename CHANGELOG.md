@@ -11,6 +11,7 @@
 - **The homepage Assistant always takes the full width**, and opening it puts the cursor in its text box.
 - **`/`, `@` and `:` in the homepage Assistant box** list the commands and files of the repo you picked, and emoji, before a session starts (needs agent-chat 0.27.0 or later).
 - **`/swe-swe:assistant-mode` starts new work that changes files in its own worktree**, so sessions do not edit the same checkout.
+- **There is only ever one Assistant**: the server records which session it is, so a session merely named "Assistant ..." no longer takes over the homepage box, and starting a second one links to the first.
 - **"Agent stuck?" offers Look and Nudge** in sessions and the homepage Assistant, and a nudge that cannot reach the agent says so (needs agent-chat 0.28.0 or later).
 
 ## v2.46.0 - Edit in Place

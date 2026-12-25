@@ -632,15 +632,9 @@ type Session struct {
 	// restarted on its own (see mcpLessFleet.restart).
 	McpLessFleet *mcpLessFleet
 	SessionMode     string             // "terminal" or "chat"
-	// HomepageAssistant: started by the homepage chat box, which keeps showing
-	// it even if the agent renames the session. Set once, at creation.
-	HomepageAssistant bool
 	// preparedTimer is set while a homepage assistant waits for its first
 	// message, and closes it if none comes. Guarded by mu.
 	preparedTimer *time.Timer
-	// retired: an assistant the user has ended. It keeps running while it
-	// commits its chat log, but is not the assistant any more. Guarded by mu.
-	retired bool
 	ChatLogPath     string             // AGENT_CHAT_EVENT_LOG path for this session (chat mode only)
 	AgentSessionID  string             // agent-side conversation id (e.g. Claude .jsonl stem); captured at spawn for /api/fork
 	// Preview vhost host-demux state (see preview_vhost.go / ADR-0045).
@@ -687,7 +681,8 @@ type Session struct {
 	// agent still needs its tools and working tree, so the session stays
 	// joinable and every teardown check must keep saying no. This exists only
 	// so the homepage can say the session is on its way out instead of
-	// rendering it identical to a live one. Guarded by mu.
+	// rendering it identical to a live one, and so that an Assistant asked to
+	// end frees its role at once (canBeAssistant). Guarded by mu.
 	endRequested bool
 }
 
@@ -4163,9 +4158,6 @@ func renameSession(sess *Session, name string) error {
 		}
 	}
 	sess.mu.Lock()
-	if sess.retired && strings.HasPrefix(name, assistantNamePrefix) {
-		name = retiredNamePrefix + name // must not look like the current one
-	}
 	sess.Name = name
 	if sess.Metadata != nil {
 		sess.Metadata.Name = name
@@ -5535,7 +5527,8 @@ type SessionParams struct {
 	// session only: it replaces whatever the store holds (even when blank)
 	// and is pinned against the browser's automatic re-send of its saved blob.
 	EnvOnce bool
-	// HomepageAssistant: see Session.HomepageAssistant.
+	// HomepageAssistant: started by the homepage chat box, so not shared with
+	// the team. It gets the role with its first message (assistant_role.go).
 	HomepageAssistant bool
 	// ShareAnswer is the dialog's "Shared on {hostname}" checkbox: "1", "0", or
 	// "" when nobody was asked. See portal.shareNewSession.
@@ -6018,8 +6011,6 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		RecordingPrefix: recPrefix,
 		ParentUUID:      p.ParentUUID,
 		OriginUUID:      p.OriginUUID,
-
-		HomepageAssistant: p.HomepageAssistant,
 
 		PreviewPort:     previewPort,
 		AgentChatPort:   acPort,
@@ -8878,7 +8869,6 @@ func markSessionEnding(sessionUUID string) error {
 	if !session.markEnding() {
 		return errAlreadyEnding
 	}
-	retireAssistant(session)
 	return nil
 }
 
@@ -9644,7 +9634,6 @@ func handleSessionEndAPI(w http.ResponseWriter, r *http.Request) {
 		// Presentation only -- see endRequested. Set after the request lands so a
 		// failed hand-off leaves the card looking untouched.
 		session.markEndRequested()
-		retireAssistant(session)
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusAccepted)
 		json.NewEncoder(w).Encode(map[string]string{"mode": "commit"})
@@ -10531,6 +10520,8 @@ type mcpSessionInfo struct {
 	Busy          *bool  `json:"busy,omitempty"`
 	Ending        bool   `json:"ending,omitempty"`
 	OriginUUID    string `json:"originUUID,omitempty"`
+	// HoldsAssistantRole marks the one Assistant; Assistant above is the agent.
+	HoldsAssistantRole bool `json:"holdsAssistantRole,omitempty"`
 }
 
 // listSessionsSnapshot builds the list_sessions payload. Never returns nil, so
@@ -10538,6 +10529,7 @@ type mcpSessionInfo struct {
 func listSessionsSnapshot() []mcpSessionInfo {
 	result := []mcpSessionInfo{}
 	var agentSessionIDs []string
+	holder := findAssistantSession() // takes the locks below itself
 	sessionsMu.RLock()
 	for _, sess := range sessions {
 		if sess.Cmd.ProcessState != nil {
@@ -10561,6 +10553,8 @@ func listSessionsSnapshot() []mcpSessionInfo {
 			// deadlocks the moment a writer is queued between the two RLocks.
 			Ending:     sess.ending,
 			OriginUUID: sess.OriginUUID,
+
+			HoldsAssistantRole: sess == holder,
 		})
 		agentSessionIDs = append(agentSessionIDs, sess.AgentSessionID)
 		sess.mu.RUnlock()
@@ -10625,7 +10619,7 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 	// list_sessions
 	mcp.AddTool(server, &mcp.Tool{
 		Name:        "list_sessions",
-		Description: "List all active agent sessions on this box. address is the session's fully qualified <unique>/<uuid> (bare uuid when this box has no tunnel unique); pass it to any session-addressed tool. busy=true means the agent is mid-work on an unresolved tool call (ending or forking it would truncate in-flight work); busy absent means unknown (agent has no tail classifier or no session id captured). ending=true means the session is being torn down: it can no longer be joined and will vanish from this list once cleanup finishes. recordingUUID feeds /api/fork/<recordingUUID>, which keeps working after the session ends -- post those as resume links before a planned shutdown.",
+		Description: "List all active agent sessions on this box. address is the session's fully qualified <unique>/<uuid> (bare uuid when this box has no tunnel unique); pass it to any session-addressed tool. busy=true means the agent is mid-work on an unresolved tool call (ending or forking it would truncate in-flight work); busy absent means unknown (agent has no tail classifier or no session id captured). ending=true means the session is being torn down: it can no longer be joined and will vanish from this list once cleanup finishes. recordingUUID feeds /api/fork/<recordingUUID>, which keeps working after the session ends -- post those as resume links before a planned shutdown. holdsAssistantRole=true marks the one session that is the user's Assistant; names say nothing about it.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		data, _ := json.Marshal(listSessionsSnapshot())
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
@@ -10729,6 +10723,19 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 		sess.mu.RUnlock()
 		info := map[string]string{"uuid": targetUUID, "name": newName}
 		data, _ := json.Marshal(info)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+	})
+
+	// claim_assistant_role
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "claim_assistant_role",
+		Description: "ONLY for /swe-swe:assistant-mode, when the user runs it: makes the calling session the user's one Assistant, which the homepage shows in its Assistant box. Never call it for any other task. claimed=true: this session is the Assistant (also when it already was). claimed=false: another session is, nothing changed, and assistant.url links to it.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		result, err := claimAssistantTool(callerSessionFromContext(ctx))
+		if err != nil {
+			return nil, nil, err
+		}
+		data, _ := json.Marshal(result)
 		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
 	})
 
