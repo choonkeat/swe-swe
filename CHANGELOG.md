@@ -10,6 +10,7 @@
 - **Pick the repo for the homepage Assistant**: a menu next to the agent choice starts it in any repo on this machine and remembers your pick.
 - **The homepage Assistant always takes the full width**, and opening it puts the cursor in its text box.
 - **`/`, `@` and `:` in the homepage Assistant box** list the commands and files of the repo you picked, and emoji, before a session starts (needs agent-chat 0.27.0 or later).
+- **`/swe-swe:assistant-mode` starts new work that changes files in its own worktree**, so sessions do not edit the same checkout.
 
 ## v2.46.0 - Edit in Place
 
