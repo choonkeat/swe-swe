@@ -15,7 +15,7 @@ const STARTER_PAGE = `<body style="margin:0"><textarea id="chat-input"></textare
   parent.postMessage({type:'agent-chat-starter-height', height:80}, '*');
   send.onclick = () => parent.postMessage({type:'agent-chat-starter-send', text:document.getElementById('chat-input').value}, '*');
 </script>`;
-const CHAT_PAGE = '<body style="margin:0;height:100vh;position:relative"><textarea id="draft" style="position:absolute;bottom:0;height:40px"></textarea>';
+const CHAT_PAGE = '<body style="margin:0;height:100vh;position:relative"><textarea id="chat-input" style="position:absolute;bottom:0;height:40px"></textarea>';
 
 test.setTimeout(60_000);
 const EXPECT = { timeout: 10_000 };
@@ -129,19 +129,93 @@ test.describe('the button', () => {
   test('a running Assistant is a down chevron while hidden, also after a reload', async ({ page }) => {
     const w = await open(page, RUNNING);
     await icon(page, 'up', true);
-    await chat(page).locator('#draft').fill('half a thought');
+    await chat(page).locator('#chat-input').fill('half a thought');
     await button(page).click();
     await icon(page, 'down', false);
     await expect(button(page)).toHaveAccessibleName('Expand Assistant');
     await expect(box(page)).toBeHidden();
     await button(page).click();
-    await expect(chat(page).locator('#draft')).toHaveValue('half a thought');
+    await expect(chat(page).locator('#chat-input')).toHaveValue('half a thought');
     expect(w.chatLoads).toBe(1);
     await button(page).click();
     await page.reload();
     await icon(page, 'down', false);
     await button(page).click();
     await state(page, 'running');
+  });
+});
+
+test.describe('opening puts the cursor in the text box', () => {
+  const input = (page) => chat(page).locator('#chat-input');
+  // Real keys, as they go wherever the browser has its focus.
+  const types = async (page, text) => {
+    await expect(input(page)).toBeFocused(EXPECT);
+    await page.keyboard.type(text);
+    await expect(input(page)).toHaveValue(text);
+  };
+  // As agent-chat does: disabled until it has connected.
+  const slowChat = (page, ms) => page.route('**/proxy/stub/agentchat/**', (r) => r.fulfill({
+    contentType: 'text/html',
+    body: `<textarea id="chat-input" disabled></textarea><script>setTimeout(() => { document.getElementById('chat-input').disabled = false; }, ${ms})</script>`,
+  }));
+  const reloadClosed = async (page) => {
+    await button(page).click();
+    await icon(page, 'down', false);
+    await page.reload();
+    await icon(page, 'down', false);
+  };
+
+  test('before the first message, after Send, and when opened again', async ({ page }) => {
+    await open(page);
+    await types(page, 'hello');
+    // Send from the keyboard, so the cursor is in the frame as with Enter.
+    await page.keyboard.press('Tab');
+    await chat(page).locator('#send').press('Enter');
+    await state(page, 'running');
+    await types(page, 'more');
+    await button(page).click();
+    await expect(box(page)).toBeHidden();
+    await button(page).click();
+    await expect(input(page)).toBeFocused();
+  });
+
+  test('a running one, once it has connected; not on a page load', async ({ page }) => {
+    await open(page, RUNNING);
+    await page.waitForTimeout(300);
+    await expect(input(page)).not.toBeFocused();
+    await slowChat(page, 700);
+    await reloadClosed(page);
+    await button(page).click();
+    await types(page, 'hi');
+  });
+
+  test('not when the user has gone to another field meanwhile', async ({ page }) => {
+    await open(page, RUNNING);
+    await slowChat(page, 1500);
+    await reloadClosed(page);
+    await button(page).click();
+    await state(page, 'running');
+    await comboInput(page).click();
+    await expect(input(page)).toBeEnabled(EXPECT);
+    await page.waitForTimeout(200);
+    await expect(input(page)).not.toBeFocused();
+    await expect(comboInput(page)).toBeFocused();
+  });
+
+  test.describe('on a touch screen', () => {
+    test.use({ hasTouch: true, isMobile: true });
+    test('a field has the focus during the tap, and its letters move over', async ({ page }) => {
+      await open(page, RUNNING);
+      await slowChat(page, 1500);
+      await reloadClosed(page);
+      await button(page).evaluate((b) => b.click());
+      expect(await page.evaluate(() => document.activeElement.className)).toBe('assistant-chat__keyboard');
+      await page.keyboard.type('early ');
+      await expect(input(page)).toBeFocused(EXPECT);
+      await page.keyboard.type('bird');
+      await expect(input(page)).toHaveValue('early bird');
+      await expect(page.locator('.assistant-chat__keyboard')).toHaveCount(0);
+    });
   });
 });
 
@@ -273,80 +347,31 @@ test.describe('repo / model', () => {
 test.describe('layout', () => {
   for (const [name, w, h] of [['iPad landscape', 1180, 750], ['small iPad landscape', 1024, 700], ['desktop', 1440, 900]]) {
     for (const found of [RUNNING, NONE]) {
-      test(`${name}, ${found.uuid ? 'running' : 'first message'}: right two thirds, as tall as three cards`, async ({ page }) => {
-        await open(page, found, [w, h]);
-        for (const n of [1, 2, 3, 4, 7]) {
-          await page.evaluate(() => window.scrollTo(0, 0));
+      test(`${name}, ${found.uuid ? 'running' : 'first message'}: full width with any number of cards, which follow below`, async ({ page }) => {
+        const loads = await open(page, found, [w, h]);
+        const draft = chat(page).locator('#chat-input');
+        await draft.fill('half a thought');
+        for (const n of [0, 1, 3, 7]) {
           await setCards(page, n);
+          await page.evaluate(() => window.scrollTo(0, 0));
           const at = `${n} cards`;
-          const b = await rect(box(page));
-          const layout = await rect(page.locator('.assistant-layout'));
-          expect(b.width / layout.width, at).toBeGreaterThan(0.63);
-          expect(b.width / layout.width, at).toBeLessThan(0.68);
-          expect(Math.abs(b.x + b.width - layout.x - layout.width), 'at the right edge').toBeLessThan(2);
-          const title = await rect(page.getByRole('heading', { name: 'Active Sessions' }));
-          for (const x of [title, await rect(button(page)), await rect(newSession(page))]) {
-            expect(x.y + x.height, 'one header row above both sides').toBeLessThan(b.y);
-            expect(x.height).toBeLessThan(50);
+          const [b, layout, f] = await Promise.all([box(page), page.locator('.assistant-layout'), page.locator('.assistant-chat__frame')].map(rect));
+          expect(b.width, at).toBeCloseTo(layout.width, 0);
+          expect(f.width, at).toBeGreaterThan(b.width - 4);
+          expect(f.y + f.height, `${at}: the text box is on the screen`).toBeLessThanOrEqual(h);
+          if (found.uuid) expect(f.height, at).toBeGreaterThan(400);
+          else expect(f.height, at).toBe(80);
+          for (const x of [page.getByRole('heading', { name: 'Active Sessions' }), button(page), newSession(page)]) {
+            const r = await rect(x);
+            expect(r.y + r.height, 'one header row above').toBeLessThan(b.y);
           }
-          expect(b.height, at).toBeGreaterThan(550);
-          for (let i = 0; i < n; i++) {
-            const c = await rect(cards(page).nth(i));
-            expect(c.height, 'cards are not stretched').toBeLessThan(230);
-            if (i < 3) expect(c.x + c.width, `card ${i} is beside the box`).toBeLessThan(b.x);
-            else {
-              expect(c.y, `card ${i} is below the box`).toBeGreaterThan(b.y + b.height);
-              expect(Math.round((c.x - layout.x) / (layout.width / 3)), 'in reading order').toBe((i - 3) % 3);
-            }
-            if (i === 2) expect(Math.abs(c.y + c.height - b.y - b.height), `${at}: bottoms line up`).toBeLessThan(2);
-          }
-          const frame = page.locator('.assistant-chat__frame');
-          const f = await rect(frame);
-          expect(f.y + f.height, `${at}: the text box is on the screen`).toBeLessThanOrEqual(h + 1);
-          await page.evaluate(() => document.getElementById('homepage-assistant').scrollIntoView({ block: 'end' }));
-          const [b2, f2] = [await rect(box(page)), await rect(frame)];
-          expect(Math.abs(b2.y + b2.height - f2.y - f2.height), 'scrolled down, it ends the box').toBeLessThan(3);
+          for (let i = 0; i < n; i++) expect((await rect(cards(page).nth(i))).y, `card ${i}`).toBeGreaterThan(b.y + b.height);
           expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
         }
+        await expect(draft).toHaveValue('half a thought');
+        expect(loads.chatLoads + loads.starterLoads).toBe(1);
       });
     }
-  }
-
-  for (const found of [RUNNING, NONE]) {
-    test(`${found.uuid ? 'running' : 'first message'}: full width without other sessions, and the switch keeps a draft`, async ({ page }) => {
-      const w = await open(page, found, [1440, 900]);
-      const draft = chat(page).locator('textarea');
-      await setCards(page, 0);
-      await draft.fill('half a thought');
-      const share = async () => (await rect(box(page))).width / (await rect(page.locator('.assistant-layout'))).width;
-      const full = async (at) => {
-        await expect.poll(share, at).toBeCloseTo(1, 2);
-        const [b, f] = [await rect(box(page)), await rect(page.locator('.assistant-chat__frame'))];
-        expect(b.height, at).toBeGreaterThan(550);
-        expect(f.width, at).toBeGreaterThan(b.width - 4);
-        expect(f.y + f.height, `${at}: the text box is on the screen`).toBeLessThanOrEqual(901);
-        expect(await page.evaluate(() => document.documentElement.scrollWidth), at).toBeLessThanOrEqual(1440);
-      };
-      await full('no cards');
-      await setCards(page, 2);
-      await expect.poll(share, 'two cards').toBeCloseTo(0.67, 1);
-      await cards(page).first().evaluate((c) => c.remove());
-      await expect.poll(share, 'one card left').toBeCloseTo(0.67, 1);
-      await cards(page).first().evaluate((c) => { c.hidden = true; });
-      await full('only a hidden card');
-      await cards(page).first().evaluate((c) => c.remove());
-      await full('the last one ended');
-      // A team card is in its own section: it does not count.
-      await page.evaluate(() => {
-        document.getElementById('team-sessions').hidden = false;
-        document.getElementById('team-sessions-list').innerHTML = '<div class="session-card team-session">Theirs</div>';
-      });
-      await full('a team session');
-      const [b, team] = [await rect(box(page)), await rect(page.locator('#team-sessions'))];
-      expect(team.y).toBeGreaterThanOrEqual(b.y + b.height);
-      await expect(draft).toHaveValue('half a thought');
-      expect(w.chatLoads + w.starterLoads).toBe(1);
-    });
   }
 
   test('phone: buttons, box, title, list; the bar on one line', async ({ page }) => {
@@ -396,7 +421,7 @@ test.describe('layout', () => {
 
   test('changing the layout keeps the chat and a half-typed message', async ({ page }) => {
     const w = await open(page, RUNNING, [1180, 750]);
-    const draft = chat(page).locator('#draft');
+    const draft = chat(page).locator('#chat-input');
     await draft.fill('half a thought');
     await page.setViewportSize({ width: 390, height: 844 });
     await page.setViewportSize({ width: 1180, height: 750 });
