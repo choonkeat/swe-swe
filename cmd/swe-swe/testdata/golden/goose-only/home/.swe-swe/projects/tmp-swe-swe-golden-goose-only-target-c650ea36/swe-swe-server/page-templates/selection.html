@@ -17,6 +17,7 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="/styles/theme.css">
+    <link rel="stylesheet" href="/styles/settings-panel.css">
     <link rel="stylesheet" href="/styles/settings-gear.css">
     <style>
         :root {
@@ -989,35 +990,9 @@
             background: rgba(239, 68, 68, 0.1);
         }
 
-        /* Log out button in the settings dialog: accent-colored so the red
-           danger styling stays reserved for the shutdown button below it. */
-        .settings-logout-btn {
-            display: block;
-            width: 100%;
-            padding: 10px 16px;
-            box-sizing: border-box;
-            text-align: center;
-            text-decoration: none;
-            background: transparent;
-            color: var(--accent-primary);
-            font-size: 14px;
-            font-weight: 500;
-            border: 1px solid var(--accent-primary);
-            border-radius: 8px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-        .settings-logout-btn:hover {
-            color: var(--accent-text);
-            background: var(--accent-primary);
-        }
-
+        /* One height for every section, or the list moves when you pick one. */
+        #settings-dialog-overlay .settings-panel__content { height: min(100%, 540px); }
         /* Homepage Settings: tunnel secrets + session environment panes */
-        .settings-env__hint {
-            font-size: 12px;
-            color: var(--text-muted);
-            margin: 0 0 8px;
-        }
         .settings-env__textarea {
             font-family: Menlo, Monaco, "Courier New", monospace;
             font-size: 12px;
@@ -1071,9 +1046,10 @@
             color: var(--text-secondary);
             margin: 10px 0 4px;
         }
+        .portal__you { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-primary); margin-bottom: 14px; }
         .portal__row { display: flex; gap: 8px; }
-        .portal__row .dialog__input { flex: 1; min-width: 0; }
-        .portal__summary { font-size: 13px; color: var(--text-secondary); margin: 0 0 8px; word-break: break-word; }
+        .portal__row .settings-panel__input { flex: 1; min-width: 0; }
+        .portal__summary { font-size: 13px; color: var(--text-secondary); margin: 10px 0 8px; word-break: break-word; }
         .portal__hint { font-size: 12px; color: var(--text-secondary); margin: 6px 0 12px; word-break: break-word; }
         .portal__warning { font-size: 12px; color: #ef4444; margin: 6px 0 0; }
         #portal-host-tools { margin-bottom: 8px; }
@@ -1103,32 +1079,6 @@
             font-size: 12px;
             color: var(--text-muted);
         }
-        /* Shut down server button in the settings dialog */
-        .settings-shutdown-btn {
-            display: block;
-            width: 100%;
-            padding: 10px 16px;
-            box-sizing: border-box;
-            text-align: center;
-            background: transparent;
-            color: #ef4444;
-            font-size: 14px;
-            font-weight: 500;
-            font-family: inherit;
-            border: 1px solid #ef4444;
-            border-radius: 8px;
-            cursor: pointer;
-            transition: all 0.2s ease;
-        }
-        .settings-shutdown-btn:hover {
-            color: #fff;
-            background: #ef4444;
-        }
-        .settings-shutdown-btn:disabled {
-            opacity: 0.6;
-            cursor: default;
-        }
-
         /* Loading state for action buttons (Join Session, End, etc.) */
         .btn-join.is-loading,
         .btn-end.is-loading,
@@ -2420,8 +2370,6 @@
             .branch-card__btn,
             .dialog__advanced-summary,
             .color-picker__reset,
-            .settings-logout-btn,
-            .settings-shutdown-btn,
             .settings-panel__theme-btn {
                 min-height: 44px;
             }
@@ -2691,7 +2639,6 @@
         </div>
     </div>
 
-    <!-- Settings dialog -->
     <!-- End-session dialog. Only shown when the session has an uncommitted
          chat log; otherwise ending stays a plain confirm. -->
     <div class="dialog-overlay" id="end-session-dialog-overlay">
@@ -2728,120 +2675,155 @@
         </div>
     </div>
 
-    <div class="dialog-overlay" id="settings-dialog-overlay">
-        <div class="dialog" style="max-width: 640px;">
-            <div class="dialog__header">
-                <div class="dialog__title">Settings</div>
-                <button class="dialog__close" id="settings-close">&times;</button>
-            </div>
-            <div class="dialog__field">
-                <label class="dialog__label">Appearance</label>
-                <div class="settings-panel__theme-toggle" id="settings-theme-toggle" style="display:flex; gap:0; background:var(--bg-primary); border:1px solid var(--border-primary); border-radius:8px; overflow:hidden;">
-                    <button class="settings-panel__theme-btn" data-mode="light" style="flex:1; padding:8px 12px; font-size:13px; font-family:inherit; background:transparent; color:var(--text-secondary); border:none; cursor:pointer; transition:background 0.2s, color 0.2s;">Light</button>
-                    <button class="settings-panel__theme-btn" data-mode="dark" style="flex:1; padding:8px 12px; font-size:13px; font-family:inherit; background:transparent; color:var(--text-secondary); border:none; border-left:1px solid var(--border-primary); border-right:1px solid var(--border-primary); cursor:pointer; transition:background 0.2s, color 0.2s;">Dark</button>
-                    <button class="settings-panel__theme-btn" data-mode="system" style="flex:1; padding:8px 12px; font-size:13px; font-family:inherit; background:transparent; color:var(--text-secondary); border:none; cursor:pointer; transition:background 0.2s, color 0.2s;">System</button>
-                </div>
-            </div>
-            <div class="dialog__field">
-                <label class="dialog__label">Server Theme Color</label>
-                <p style="font-size: 12px; color: var(--text-muted); margin-bottom: 12px;">
-                    Choose a primary color for this server to help distinguish it from others.
-                </p>
-                <div class="color-picker">
-                    <div class="color-picker__presets" id="color-presets">
-                        <!-- Preset colors populated by JS -->
-                    </div>
-                    <div class="color-picker__custom">
-                        <input type="color" class="color-picker__input" id="color-input" value="#7c3aed">
-                        <input type="text" class="color-picker__hex" id="color-hex" value="#7c3aed" placeholder="#7c3aed">
-                        <button class="color-picker__reset" id="color-reset">Reset</button>
-                    </div>
-                </div>
-            </div>
-            <div class="dialog__field">
-                <label class="dialog__label">Account</label>
-                <a class="settings-logout-btn" href="/swe-swe-auth/logout">Log out</a>
-            </div>
-            <div class="dialog__field">
-                <label class="dialog__label">Tunnel secrets</label>
-                <p class="settings-env__hint">Server process only. <strong>Never given to sessions.</strong> Applying starts (or restarts) the swe-swe-tunnel client; the settings gear takes the colour of its state, and the public address appears here.</p>
-                <div class="tunnel-url" id="server-tunnel-url" hidden>
-                    <span class="tunnel-url__state" id="server-tunnel-state"></span>
-                    <a class="tunnel-url__link" id="server-tunnel-link" href="#" target="_blank" rel="noopener"></a>
-                    <button type="button" class="settings-env__btn" id="server-tunnel-copy" hidden>Copy</button>
-                    <span class="tunnel-url__detail" id="server-tunnel-detail" hidden></span>
-                </div>
-                <div class="settings-env" id="server-tunnel-pane" data-kind="tunnel">
-                    <div class="settings-env__saved" hidden>
-                        <span class="settings-env__saved-text"></span>
-                        <button type="button" class="settings-env__btn settings-env__edit">Edit</button>
-                        <button type="button" class="settings-env__btn settings-env__forget">Forget</button>
-                    </div>
-                    <textarea class="dialog__input settings-env__textarea" rows="4" placeholder="SWE_TUNNEL_SERVER_URL=https://tunnel.example.com&#10;SWE_TUNNEL_UNIQUE=my-box&#10;SWE_TUNNEL_IDENTITY_KEY=&lt;base64 -w0 &lt; identity.key&gt;" spellcheck="false" autocomplete="off"></textarea>
-                    <label class="settings-env__remember"><input type="checkbox" class="settings-env__remember-box"> Remember on this device (this browser, this address only)</label>
-                    <button type="button" class="settings-env__btn settings-env__apply">Apply</button>
-                    <div class="settings-env__status" aria-live="polite"></div>
-                </div>
-            </div>
-            <div class="dialog__field" id="portal-pane">
-                <label class="dialog__label">Team portal</label>
-                <p class="settings-env__hint">See sessions your teammates share from their own swe-swe. One machine hosts; the others join with its link. Everyone who joins has full control of the shared sessions.</p>
-                <label class="portal__label" for="portal-name">This machine's name, as your team sees it</label>
-                <div class="portal__row">
-                    <input type="text" class="dialog__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's machine" aria-describedby="portal-name-hint">
-                    <button type="button" class="settings-env__btn" id="portal-rename" hidden>Save name</button>
-                </div>
-                <p class="portal__hint" id="portal-name-hint" hidden></p>
-                <div id="portal-off">
-                    <label class="portal__label" for="portal-join-link">Join a portal: paste the link you were sent</label>
-                    <div class="portal__row">
-                        <input type="text" class="dialog__input" id="portal-join-link" autocomplete="off" spellcheck="false" placeholder="https://.../swe-swe-portal/connect#...">
-                        <button type="button" class="settings-env__btn" id="portal-join">Join</button>
-                    </div>
-                    <label class="portal__label" for="portal-address">Or host one: the address your team uses to open this machine</label>
-                    <div class="portal__row">
-                        <input type="text" class="dialog__input" id="portal-address" autocomplete="off" spellcheck="false">
-                        <button type="button" class="settings-env__btn" id="portal-host">Host</button>
-                    </div>
-                    <p class="portal__warning" id="portal-address-warning" hidden></p>
-                </div>
-                <div id="portal-on" hidden>
-                    <p class="portal__summary" id="portal-summary" aria-live="polite"></p>
-                    <div id="portal-host-tools" hidden>
-                        <label class="portal__label" for="portal-link">Join link. Anyone who has it can join.</label>
-                        <div class="portal__row">
-                            <input type="text" class="dialog__input" id="portal-link" readonly>
-                            <button type="button" class="settings-env__btn" id="portal-copy">Copy link</button>
+    <!-- Settings: which section shows is homepage-settings.js. -->
+    <div class="settings-panel" id="settings-dialog-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" hidden>
+        <div class="settings-panel__backdrop"></div>
+        <div class="settings-panel__content">
+            <header class="settings-panel__header">
+                <span id="settings-panel-title">Settings</span>
+                <button class="settings-panel__close" id="settings-close" type="button" aria-label="Close settings">&times;</button>
+            </header>
+            <div class="settings-panel__body">
+                <nav class="settings-panel__nav" role="tablist" aria-label="Settings sections">
+                    <span class="settings-panel__nav-section">You</span>
+                    <button class="settings-panel__nav-item settings-panel__nav-item--active" role="tab" type="button" data-tab="profile" aria-selected="true">
+                        <span class="settings-panel__nav-label">Profile</span>
+                    </button>
+                    <button class="settings-panel__nav-item" role="tab" type="button" data-tab="appearance" aria-selected="false">
+                        <span class="settings-panel__nav-label">Appearance</span>
+                    </button>
+                    <span class="settings-panel__nav-section">Team</span>
+                    <button class="settings-panel__nav-item" role="tab" type="button" data-tab="team" aria-selected="false">
+                        <span class="settings-panel__nav-label">Team portal</span>
+                    </button>
+                    <span class="settings-panel__nav-section">This server</span>
+                    <button class="settings-panel__nav-item" role="tab" type="button" data-tab="tunnel" aria-selected="false">
+                        <span class="settings-panel__nav-label">Tunnel secrets</span>
+                    </button>
+                    <button class="settings-panel__nav-item" role="tab" type="button" data-tab="env" aria-selected="false">
+                        <span class="settings-panel__nav-label">Environment variables</span>
+                    </button>
+                </nav>
+                <div class="settings-panel__pane-host">
+                    <section class="settings-panel__pane settings-panel__pane--active" data-pane="profile" role="tabpanel">
+                        <h3 class="settings-panel__pane-title">Profile</h3>
+                        <p class="settings-panel__pane-sub">Shown with your messages in chats you share with teammates. Kept in this browser and used in every session.</p>
+                        <div id="profile-editor"></div>
+                    </section>
+                    <section class="settings-panel__pane" data-pane="appearance" role="tabpanel" hidden>
+                        <h3 class="settings-panel__pane-title">Appearance</h3>
+                        <p class="settings-panel__pane-sub">The color helps you tell this server from others. Changes apply right away.</p>
+                        <div class="settings-panel__field-row">
+                            <span class="settings-panel__label">Theme</span>
+                            <div class="settings-panel__theme-toggle" id="settings-theme-toggle">
+                                <button class="settings-panel__theme-btn" type="button" data-mode="light">Light</button>
+                                <button class="settings-panel__theme-btn" type="button" data-mode="dark">Dark</button>
+                                <button class="settings-panel__theme-btn" type="button" data-mode="system">System</button>
+                            </div>
                         </div>
-                        <button type="button" class="settings-env__btn" id="portal-regenerate">Regenerate link</button>
-                    </div>
-                    <button type="button" class="settings-env__btn" id="portal-leave">Leave portal</button>
+                        <div class="settings-panel__field-row">
+                            <span class="settings-panel__label">Server color</span>
+                            <div class="color-picker">
+                                <div class="color-picker__presets" id="color-presets">
+                                    <!-- Preset colors populated by JS -->
+                                </div>
+                                <div class="color-picker__custom">
+                                    <input type="color" class="color-picker__input" id="color-input" value="#7c3aed">
+                                    <input type="text" class="color-picker__hex" id="color-hex" value="#7c3aed" placeholder="#7c3aed">
+                                    <button class="color-picker__reset" id="color-reset">Reset</button>
+                                </div>
+                            </div>
+                        </div>
+                    </section>
+                    <section class="settings-panel__pane" data-pane="team" role="tabpanel" id="portal-pane" hidden>
+                        <h3 class="settings-panel__pane-title">Team portal</h3>
+                        <p class="settings-panel__pane-sub">See sessions your teammates share from their own swe-swe. One machine hosts; the others join with its link. Everyone who joins has full control of the shared sessions.</p>
+                            <div class="portal__you" id="portal-you" hidden>
+                                <span class="settings-panel__avatar" id="portal-you-icon" aria-hidden="true"></span>
+                                <span id="portal-you-name"></span>
+                                <button type="button" class="settings-panel__btn settings-panel__btn--secondary" data-tab="profile" id="portal-you-change">Change</button>
+                            </div>
+                            <div id="portal-ask-name" hidden>
+                                <label class="portal__label" for="portal-your-name">Your name, as your team sees it</label>
+                                <input type="text" class="settings-panel__input" id="portal-your-name" maxlength="16" autocomplete="off" placeholder="e.g. Ann">
+                            </div>
+                            <label class="portal__label" for="portal-name">This machine's name, as your team sees it</label>
+                            <div class="portal__row">
+                                <input type="text" class="settings-panel__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's machine" aria-describedby="portal-name-hint">
+                                <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-rename" hidden>Save name</button>
+                            </div>
+                            <p class="portal__hint" id="portal-name-hint" hidden></p>
+                            <div id="portal-off">
+                                <label class="portal__label" for="portal-join-link">Join a portal: paste the link you were sent</label>
+                                <div class="portal__row">
+                                    <input type="text" class="settings-panel__input" id="portal-join-link" autocomplete="off" spellcheck="false" placeholder="https://.../swe-swe-portal/connect#...">
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-join">Join</button>
+                                </div>
+                                <label class="portal__label" for="portal-address">Or host one: the address your team uses to open this machine</label>
+                                <div class="portal__row">
+                                    <input type="text" class="settings-panel__input" id="portal-address" autocomplete="off" spellcheck="false">
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-host">Host</button>
+                                </div>
+                                <p class="portal__warning" id="portal-address-warning" hidden></p>
+                            </div>
+                            <div id="portal-on" hidden>
+                                <p class="portal__summary" id="portal-summary" aria-live="polite"></p>
+                                <div id="portal-host-tools" hidden>
+                                    <label class="portal__label" for="portal-link">Join link. Anyone who has it can join.</label>
+                                    <div class="portal__row">
+                                        <input type="text" class="settings-panel__input" id="portal-link" readonly>
+                                        <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-copy">Copy link</button>
+                                    </div>
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-regenerate">Regenerate link</button>
+                                </div>
+                                <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-leave">Leave portal</button>
+                            </div>
+                            <div class="settings-env__status" id="portal-status" aria-live="polite"></div>
+                    </section>
+                    <section class="settings-panel__pane" data-pane="tunnel" role="tabpanel" hidden>
+                        <h3 class="settings-panel__pane-title">Tunnel secrets</h3>
+                        <p class="settings-panel__pane-sub">Server process only. <strong>Never given to sessions.</strong> Applying starts (or restarts) the swe-swe-tunnel client; the settings gear takes the color of its state, and the public address appears here.</p>
+                            <div class="tunnel-url" id="server-tunnel-url" hidden>
+                                <span class="tunnel-url__state" id="server-tunnel-state"></span>
+                                <a class="tunnel-url__link" id="server-tunnel-link" href="#" target="_blank" rel="noopener"></a>
+                                <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="server-tunnel-copy" hidden>Copy</button>
+                                <span class="tunnel-url__detail" id="server-tunnel-detail" hidden></span>
+                            </div>
+                            <div class="settings-env" id="server-tunnel-pane" data-kind="tunnel">
+                                <div class="settings-env__saved" hidden>
+                                    <span class="settings-env__saved-text"></span>
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary settings-env__edit">Edit</button>
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary settings-env__forget">Forget</button>
+                                </div>
+                                <textarea class="settings-panel__input settings-panel__input--multiline settings-env__textarea" rows="4" placeholder="SWE_TUNNEL_SERVER_URL=https://tunnel.example.com&#10;SWE_TUNNEL_UNIQUE=my-box&#10;SWE_TUNNEL_IDENTITY_KEY=&lt;base64 -w0 &lt; identity.key&gt;" spellcheck="false" autocomplete="off"></textarea>
+                                <label class="settings-env__remember"><input type="checkbox" class="settings-env__remember-box"> Remember on this device (this browser, this address only)</label>
+                                <button type="button" class="settings-panel__btn settings-panel__btn--primary settings-env__apply">Apply</button>
+                                <div class="settings-env__status" aria-live="polite"></div>
+                            </div>
+                    </section>
+                    <section class="settings-panel__pane" data-pane="env" role="tabpanel" hidden>
+                        <h3 class="settings-panel__pane-title">Environment variables</h3>
+                        <p class="settings-panel__pane-sub"><strong>Every new session inherits these.</strong> One KEY=VALUE per line, # comments and $VAR expansion. SWE_TUNNEL_* and swe-swe's own keys are refused here. Running sessions are unaffected.</p>
+                            <div class="settings-env" id="server-env-pane" data-kind="env">
+                                <div class="settings-env__saved" hidden>
+                                    <span class="settings-env__saved-text"></span>
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary settings-env__edit">Edit</button>
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary settings-env__forget">Forget</button>
+                                </div>
+                                <textarea class="settings-panel__input settings-panel__input--multiline settings-env__textarea" rows="4" placeholder="OPENAI_API_KEY=sk-...&#10;DATABASE_URL=postgres://app:$DB_PASSWORD@db/prod" spellcheck="false" autocomplete="off"></textarea>
+                                <label class="settings-env__remember"><input type="checkbox" class="settings-env__remember-box"> Remember on this device (this browser, this address only)</label>
+                                <button type="button" class="settings-panel__btn settings-panel__btn--primary settings-env__apply">Apply</button>
+                                <div class="settings-env__status" aria-live="polite"></div>
+                            </div>
+                    </section>
                 </div>
-                <div class="settings-env__status" id="portal-status" aria-live="polite"></div>
             </div>
-            <div class="dialog__field">
-                <label class="dialog__label">Session environment</label>
-                <p class="settings-env__hint"><strong>Every new session inherits these.</strong> One KEY=VALUE per line, # comments and $VAR expansion. SWE_TUNNEL_* and swe-swe's own keys are refused here. Running sessions are unaffected.</p>
-                <div class="settings-env" id="server-env-pane" data-kind="env">
-                    <div class="settings-env__saved" hidden>
-                        <span class="settings-env__saved-text"></span>
-                        <button type="button" class="settings-env__btn settings-env__edit">Edit</button>
-                        <button type="button" class="settings-env__btn settings-env__forget">Forget</button>
-                    </div>
-                    <textarea class="dialog__input settings-env__textarea" rows="4" placeholder="OPENAI_API_KEY=sk-...&#10;DATABASE_URL=postgres://app:$DB_PASSWORD@db/prod" spellcheck="false" autocomplete="off"></textarea>
-                    <label class="settings-env__remember"><input type="checkbox" class="settings-env__remember-box"> Remember on this device (this browser, this address only)</label>
-                    <button type="button" class="settings-env__btn settings-env__apply">Apply</button>
-                    <div class="settings-env__status" aria-live="polite"></div>
-                </div>
-            </div>
-            <div class="dialog__field">
-                <label class="dialog__label">Server</label>
-                <button class="settings-shutdown-btn" id="server-shutdown-btn" type="button">Shut down server</button>
-                <p style="font-size: 12px; color: var(--text-muted); margin-top: 8px; margin-bottom: 0;">
-                    Ends all active sessions and stops swe-swe. Under a container
-                    restart policy the server comes back up fresh instead.
-                </p>
-            </div>
+            <footer class="settings-panel__footer">
+                <button class="settings-panel__end-link" id="server-shutdown-btn" type="button">Shut down server</button>
+                <a class="settings-panel__logout-link" id="settings-logout" href="/swe-swe-auth/logout">Log out</a>
+                <div class="settings-panel__footer-meta"></div>
+                <button class="settings-panel__btn settings-panel__btn--secondary settings-panel__footer-close" type="button">Close</button>
+            </footer>
         </div>
     </div>
 
@@ -3140,6 +3122,7 @@
     <script type="module" src="/portal.js"></script>
     <script type="module" src="/theme-mode.js"></script>
     <script type="module" src="/homepage-theme.js"></script>
+    <script type="module" src="/homepage-settings.js"></script>
     <script type="module" src="/update-check.js"></script>
     <script type="module" src="/whats-new.js"></script>
     <script type="module" src="/homepage-assistant.js"></script>

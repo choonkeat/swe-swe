@@ -101,8 +101,7 @@ test.afterAll(async () => {
 });
 
 test('the machine name starts from the login name', async () => {
-  await owner.goto('/');
-  await owner.locator('#settings-btn').click();
+  await owner.goto('/#settings/team');
   const name = owner.locator('#portal-name');
   await expect(owner.locator('#portal-name-hint')).toContainText('your team sees "owner"'); // its hostname
   for (const [stored, shown] of [['Ann', "Ann's machine"], ['User1234', '']]) {
@@ -110,6 +109,17 @@ test('the machine name starts from the login name', async () => {
     await owner.reload();
     await expect(name).toHaveValue(shown);
   }
+  // Without a name, joining asks for one before it tries the link.
+  await owner.goto('/#settings/team');
+  const status = owner.locator('#portal-status');
+  await owner.locator('#portal-join-link').fill('not a link');
+  await owner.locator('#portal-join').click();
+  await expect(status).toHaveText('Type your name first.');
+  await owner.locator('#portal-your-name').fill('Ann');
+  await expect(name).toHaveValue("Ann's machine");
+  await owner.locator('#portal-join').click();
+  await expect(status).toContainText('Not done');
+  await expect(owner.locator('#portal-you-name')).toHaveText('Your team sees you as Ann');
   await owner.evaluate(() => localStorage.removeItem('swe-swe-username'));
 });
 
@@ -130,8 +140,7 @@ test('host, join and share', async () => {
 test('renaming a machine keeps everyone connected', async () => {
   const since = async () => (await (await owner.request.get('/api/portal')).json()).boxes[0].since;
   const before = await since();
-  await owner.goto('/');
-  await owner.locator('#settings-btn').click();
+  await owner.goto('/#settings/team');
   const name = owner.locator('#portal-name');
   await expect(name).toHaveValue("Owner's laptop");
   for (const next of ['Renamed box', "Owner's laptop"]) {
@@ -186,14 +195,18 @@ test('the guest types in the terminal and chats', async () => {
   await from('hello from the guest', guestChat, await guest.evaluate(() => localStorage.getItem('swe-swe-username')));
 
   const profile = async (page, name, pick) => {
-    await ask(page).getByRole('button', { name: 'Set your name' }).click();
-    await page.locator('#settings-username').fill(name);
-    await pick(page);
-    await page.locator('#settings-profile-save').click();
-    await expect(page.locator('#settings-profile-status')).toHaveText('Saved.');
-    await page.screenshot({ path: test.info().outputPath(`profile-${name}.png`) });
-    await page.keyboard.press('Escape');
-    await expect(page.locator('.settings-panel')).toBeHidden();
+    // It opens the homepage's Settings beside the session, which follows.
+    const [home] = await Promise.all([
+      page.context().waitForEvent('page'),
+      ask(page).getByRole('button', { name: 'Set your name' }).click(),
+    ]);
+    await home.locator('#settings-username').fill(name);
+    await pick(home);
+    await home.locator('#settings-profile-save').click();
+    await expect(home.locator('#settings-profile-status')).toHaveText('Saved.');
+    await home.screenshot({ path: test.info().outputPath(`profile-${name}.png`) });
+    await home.close();
+    await page.bringToFront();
     await expect(ask(page)).toBeHidden();
   };
   await profile(owner, 'Ben', async (page) => {
@@ -250,8 +263,10 @@ test('Preview and Files show the owner\'s', async () => {
   // The guest's own published port, not the path form.
   expect(await preview.getAttribute('src')).toMatch(/:235\d\d\//);
 
-  const files = await pane(guest, 'files');
-  await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 60_000 });
+  await expect(async () => {
+    const files = await pane(guest, 'files'); // again: Preview can still come to the front
+    await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 5000 });
+  }).toPass({ timeout: 60_000 });
 });
 
 test('Agent View shows the owner\'s browser', async () => {

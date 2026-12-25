@@ -3254,7 +3254,9 @@ func main() {
 			if exists {
 				sessionWorkDir = existingSession.WorkDir
 			}
-			renderSessionPage(w, newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists))
+			page := newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists)
+			page.LinkGuest = requestCookieScope(r) != ""
+			renderSessionPage(w, page)
 			return
 		}
 

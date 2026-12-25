@@ -1,7 +1,8 @@
 import { formatDuration, formatFileSize, escapeHtml, escapeFilename } from './modules/util.js';
 import { validateUsername, validateSessionName } from './modules/validation.js';
 import { deriveShellUUID } from './modules/uuid.js';
-import { EMOJI, ICON_KEY, LETTER_COLORS, firstEmoji, iconKind, isMadeUpName, readProfile, shrinkPhoto } from './modules/profile.js';
+import { ICON_KEY, isMadeUpName, readProfile } from './modules/profile.js';
+import { drawAvatar, mountProfileEditor } from './modules/profile-editor.js';
 import { getBaseUrl, buildShellUrl, buildPreviewUrl, buildProxyUrl, buildAgentChatUrl, setAgentChatSessionParams, buildFilesUrl, buildFilesPathUrl, buildFilesHomeUrl, buildVNCUrl, buildPortBasedVNCUrl, buildSubdomainVNCUrl, buildVNCViewerUrl, buildPortBasedPreviewUrl, buildPortBasedAgentChatUrl, buildPortBasedFilesUrl, buildPortBasedProxyUrl, buildSubdomainPreviewUrl, buildSubdomainAgentChatUrl, buildSubdomainFilesUrl, accessedViaTunnel, getDebugQueryString, logicalToVhostLabel, buildVhostPreviewUrl, parseLogicalInput } from './modules/url-builder.js';
 import { makeProbe, proxyCandidates, resolveProxyBase } from './modules/proxy-base.js';
 import { agentViewKnown, agentViewLive, agentViewUnavailablePath, filesPaneKnown, previewRevealAction } from './modules/pane-availability.js';
@@ -842,7 +843,10 @@ class TerminalUI extends HTMLElement {
                         <div class="settings-panel__body">
                             <nav class="settings-panel__nav" role="tablist" aria-label="Settings sections">
                                 <span class="settings-panel__nav-section">Workspace</span>
-                                <button class="settings-panel__nav-item settings-panel__nav-item--active" role="tab" data-tab="profile" aria-selected="true">
+                                <button class="settings-panel__nav-item settings-panel__nav-item--active" role="tab" data-tab="session" aria-selected="true">
+                                    <span class="settings-panel__nav-label">Session</span>
+                                </button>
+                                <button class="settings-panel__nav-item" role="tab" data-tab="profile" aria-selected="false" ${this._linkGuest() ? '' : 'hidden'}>
                                     <span class="settings-panel__nav-label">Profile</span>
                                 </button>
                                 <button class="settings-panel__nav-item" role="tab" data-tab="appearance" aria-selected="false">
@@ -868,28 +872,23 @@ class TerminalUI extends HTMLElement {
                                 </button>
                             </nav>
                             <div class="settings-panel__pane-host">
-                                <!-- PROFILE -->
-                                <section class="settings-panel__pane settings-panel__pane--active" data-pane="profile" role="tabpanel">
+                                <!-- PROFILE: only for a share-link guest; everybody else has it
+                                     on the homepage, which a guest cannot open. -->
+                                <section class="settings-panel__pane" data-pane="profile" role="tabpanel" hidden>
                                     <h3 class="settings-panel__pane-title">Profile</h3>
-                                    <p class="settings-panel__pane-sub">How you and this session are identified inside this workspace.</p>
+                                    <p class="settings-panel__pane-sub">Shown with your messages in chats shared with teammates. Kept in this browser.</p>
+                                    <div id="profile-editor"></div>
+                                </section>
+                                <!-- SESSION -->
+                                <section class="settings-panel__pane settings-panel__pane--active" data-pane="session" role="tabpanel">
+                                    <h3 class="settings-panel__pane-title">Session</h3>
+                                    <p class="settings-panel__pane-sub">How this session, and you in it, are shown.</p>
                                     <div class="settings-panel__field-row">
-                                        <label class="settings-panel__label" for="settings-username">Username</label>
-                                        <input type="text" id="settings-username" class="settings-panel__input" placeholder="Enter your name" maxlength="16">
-                                    </div>
-                                    <div class="settings-panel__field-row">
-                                        <span class="settings-panel__label" id="settings-icon-label">Icon</span>
-                                        <div class="settings-panel__icon" role="group" aria-labelledby="settings-icon-label">
-                                            <div class="settings-panel__icon-row">
-                                                <span class="settings-panel__avatar" id="settings-icon-preview" aria-hidden="true"></span>
-                                                <div class="settings-panel__theme-toggle" id="settings-icon-kind">
-                                                    <button class="settings-panel__theme-btn" data-kind="letter" type="button">Letter</button>
-                                                    <button class="settings-panel__theme-btn" data-kind="emoji" type="button">Emoji</button>
-                                                    <button class="settings-panel__theme-btn" data-kind="photo" type="button">Photo</button>
-                                                </div>
-                                            </div>
-                                            <div class="settings-panel__icon-row" id="settings-icon-choices"></div>
-                                            <input type="file" id="settings-icon-file" accept="image/*" hidden>
-                                            <p class="settings-panel__hint settings-panel__hint--inline">Shown with your username in chats you share with teammates.</p>
+                                        <span class="settings-panel__label">You</span>
+                                        <div class="settings-panel__icon-row">
+                                            <span class="settings-panel__avatar" id="settings-you-icon" aria-hidden="true"></span>
+                                            <span class="settings-panel__you-name" id="settings-you-name"></span>
+                                            <button class="settings-panel__btn settings-panel__btn--secondary" id="settings-you-change" type="button">Change name and icon</button>
                                         </div>
                                     </div>
                                     <div class="settings-panel__field-row">
@@ -907,9 +906,9 @@ class TerminalUI extends HTMLElement {
                                         </div>
                                     </div>
                                     <div class="settings-panel__pane-footer">
-                                        <span class="settings-panel__pane-status" id="settings-profile-status">Unsaved changes are discarded on close</span>
-                                        <button class="settings-panel__btn settings-panel__btn--secondary" id="settings-profile-revert" type="button">Revert</button>
-                                        <button class="settings-panel__btn settings-panel__btn--primary" id="settings-profile-save" type="button">Save</button>
+                                        <span class="settings-panel__pane-status" id="settings-session-status">Unsaved changes are discarded on close</span>
+                                        <button class="settings-panel__btn settings-panel__btn--secondary" id="settings-session-revert" type="button">Revert</button>
+                                        <button class="settings-panel__btn settings-panel__btn--primary" id="settings-session-save" type="button">Save</button>
                                     </div>
                                 </section>
 
@@ -3001,13 +3000,13 @@ class TerminalUI extends HTMLElement {
         // Populate inputs with current values before showing
         this.populateSettingsPanel();
 
-        // Snapshot Profile + Appearance state so close-without-save reverts.
+        // Snapshot Session + Appearance state so close-without-save reverts.
         // Theme/color apply live during the session for preview, but we
         // restore both visual + storage on revert.
         this._settingsSnapshot = this._snapshotSettings();
 
-        // Default to the Profile pane each time the modal opens.
-        this._switchSettingsTab('profile');
+        // Default to the Session pane each time the modal opens.
+        this._switchSettingsTab('session');
 
         panel.removeAttribute('hidden');
         statusBar.setAttribute('aria-expanded', 'true');
@@ -3025,9 +3024,9 @@ class TerminalUI extends HTMLElement {
         const statusBar = this.querySelector('.terminal-ui__status-bar');
         if (!panel) return;
 
-        // Discard unsaved Profile + Appearance changes by reverting to
+        // Discard unsaved Session + Appearance changes by reverting to
         // the snapshot taken when the panel opened.
-        this._revertProfile({ silent: true });
+        this._revertSession({ silent: true });
         this._revertAppearance({ silent: true });
         this._settingsSnapshot = null;
 
@@ -3095,28 +3094,21 @@ class TerminalUI extends HTMLElement {
             });
         });
 
-        // Profile pane: Save / Revert buttons. Username + session name
-        // changes only commit on Save; close-without-save reverts.
-        const profileSave = panel.querySelector('#settings-profile-save');
-        if (profileSave) {
-            profileSave.addEventListener('click', () => this._saveProfile());
-        }
-        const profileRevert = panel.querySelector('#settings-profile-revert');
-        if (profileRevert) {
-            profileRevert.addEventListener('click', () => this._revertProfile());
-        }
-        this._setUpIconPicker(panel);
-        ['#settings-username', '#settings-session'].forEach(sel => {
-            const el = panel.querySelector(sel);
-            if (el) {
-                el.addEventListener('input', () => {
-                    const status = panel.querySelector('#settings-profile-status');
-                    if (!status) return;
-                    status.textContent = 'Unsaved changes are discarded on close';
-                    status.removeAttribute('data-state');
-                });
-            }
+        // Session pane: a new name only commits on Save; close reverts it.
+        panel.querySelector('#settings-session-save').addEventListener('click', () => this._saveSession());
+        panel.querySelector('#settings-session-revert').addEventListener('click', () => this._revertSession());
+        panel.querySelector('#settings-session').addEventListener('input', () => {
+            const status = panel.querySelector('#settings-session-status');
+            status.textContent = 'Unsaved changes are discarded on close';
+            status.removeAttribute('data-state');
         });
+        panel.querySelector('#settings-you-change').addEventListener('click', () => this._editProfile());
+        if (this._linkGuest()) {
+            this._profileEditor = mountProfileEditor(panel.querySelector('#profile-editor'), (name) => {
+                this.setUsername(name);
+                this._profileChanged(); // the icon may be all that changed
+            });
+        }
 
         // Theme mode toggle (light/dark/system) -- live preview only
         this.setupThemeToggle();
@@ -3685,137 +3677,35 @@ class TerminalUI extends HTMLElement {
         const panel = this.querySelector('.settings-panel');
         if (!panel) return null;
         return {
-            username: this.currentUserName || '',
             sessionName: this.sessionName || '',
             themeMode: window.sweSweTheme?.getStoredMode?.() || 'system',
             color: window.sweSweTheme?.getCurrentColor?.() || '#7c3aed',
         };
     }
 
-    // --- Profile icon ---
-    // this._icon is what the open panel shows; it is stored on Save.
+    // --- Who you are ---
 
-    _storedIcon() {
-        try { return localStorage.getItem(ICON_KEY) || ''; } catch (e) { return ''; }
+    // Somebody who came by a share link has only this session, no homepage.
+    _linkGuest() {
+        return this.hasAttribute('data-link-guest');
     }
 
-    _setUpIconPicker(panel) {
-        panel.querySelectorAll('#settings-icon-kind button').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                this._iconTab = btn.dataset.kind;
-                const stored = this._storedIcon();
-                // Back to what was saved, if it is of this kind.
-                if (iconKind(stored) === this._iconTab) this._icon = stored;
-                else if (this._iconTab === 'emoji') this._icon = EMOJI[0];
-                else if (this._iconTab === 'letter') this._icon = LETTER_COLORS[0];
-                this._drawIconPicker();
-                this._profileEdited();
-            });
-        });
-        panel.querySelector('#settings-username').addEventListener('input', () => this._drawIconPreview());
-        const file = panel.querySelector('#settings-icon-file');
-        file.addEventListener('change', async () => {
-            const picked = file.files[0];
-            file.value = ''; // so the same file can be picked again
-            if (!picked) return;
-            try {
-                this._icon = await shrinkPhoto(picked);
-                this._drawIconPicker();
-                this._profileEdited();
-            } catch (err) {
-                this._profileEdited('Cannot use that picture. Try a JPEG or PNG.', 'err');
-            }
-        });
-    }
-
-    _profileEdited(text = 'Unsaved changes are discarded on close', state = '') {
-        const status = this.querySelector('#settings-profile-status');
-        if (!status) return;
-        status.textContent = text;
-        if (state) status.setAttribute('data-state', state);
-        else status.removeAttribute('data-state');
-    }
-
-    _resetIconPicker() {
-        this._icon = this._storedIcon();
-        this._iconTab = iconKind(this._icon);
-        this._drawIconPicker();
-    }
-
-    _drawIconPreview() {
-        const el = this.querySelector('#settings-icon-preview');
-        if (!el) return;
-        const icon = this._icon || '';
-        const kind = iconKind(icon);
-        el.replaceChildren();
-        el.style.background = kind === 'letter' ? (icon || LETTER_COLORS[0]) : '';
-        el.classList.toggle('settings-panel__avatar--emoji', kind === 'emoji');
-        if (kind === 'photo') {
-            const img = document.createElement('img');
-            img.alt = '';
-            img.src = icon;
-            el.append(img);
-        } else {
-            const name = this.querySelector('#settings-username').value.trim();
-            el.textContent = kind === 'emoji' ? icon : (name[0] || '?').toUpperCase();
-        }
-    }
-
-    _drawIconPicker() {
-        this._drawIconPreview();
-        this.querySelectorAll('#settings-icon-kind button').forEach((btn) => {
-            const on = btn.dataset.kind === this._iconTab;
-            btn.classList.toggle('selected', on);
-            btn.setAttribute('aria-pressed', String(on));
-        });
-        const box = this.querySelector('#settings-icon-choices');
-        if (!box) return;
-        box.replaceChildren();
-        if (this._iconTab === 'photo') {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'settings-panel__btn settings-panel__btn--secondary';
-            btn.textContent = iconKind(this._icon) === 'photo' ? 'Change photo' : 'Choose a photo';
-            btn.addEventListener('click', () => this.querySelector('#settings-icon-file').click());
-            box.append(btn);
+    // The homepage's Settings has your name and icon. It opens beside the
+    // session, which hears of the change through the storage event.
+    _editProfile() {
+        if (!this._linkGuest()) {
+            window.open('/#settings/profile', '_blank', 'noopener');
             return;
         }
-        const emoji = this._iconTab === 'emoji';
-        for (const value of emoji ? EMOJI : LETTER_COLORS) {
-            const btn = document.createElement('button');
-            btn.type = 'button';
-            btn.className = 'settings-panel__icon-choice';
-            btn.setAttribute('aria-pressed', String(value === (this._icon || LETTER_COLORS[0])));
-            if (emoji) {
-                btn.textContent = value;
-            } else {
-                btn.style.background = value;
-                btn.setAttribute('aria-label', 'Color ' + value);
-            }
-            btn.addEventListener('click', () => {
-                this._icon = value;
-                this._drawIconPicker();
-                this._profileEdited();
-            });
-            box.append(btn);
-        }
-        if (emoji) {
-            const own = document.createElement('input');
-            own.type = 'text';
-            own.className = 'settings-panel__input settings-panel__icon-own';
-            own.placeholder = 'Any emoji';
-            own.setAttribute('aria-label', 'Any emoji');
-            own.value = EMOJI.includes(this._icon) ? '' : this._icon;
-            own.addEventListener('input', () => {
-                const e = firstEmoji(own.value);
-                if (!e) return;
-                this._icon = e;
-                box.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === e)));
-                this._drawIconPreview();
-                this._profileEdited();
-            });
-            box.append(own);
-        }
+        if (!this.isSettingsPanelOpen()) this.openSettingsPanel();
+        this._switchSettingsTab('profile');
+        this.querySelector('#settings-username').focus();
+    }
+
+    _profileChanged() {
+        drawAvatar(this.querySelector('#settings-you-icon'), this.currentUserName || '');
+        this.querySelector('#settings-you-name').textContent = this.currentUserName || '';
+        this._sendChatProfile();
     }
 
     // Hand username and icon to the chat, which shows them once the chat is
@@ -3842,12 +3732,7 @@ class TerminalUI extends HTMLElement {
         }
         el.querySelector('span').textContent = 'Teammates see you as ' + this.currentUserName + '.';
         const [set, close] = el.querySelectorAll('button');
-        set.onclick = () => {
-            this.openSettingsPanel();
-            const input = this.querySelector('#settings-username');
-            input.focus();
-            input.select();
-        };
+        set.onclick = () => this._editProfile();
         close.onclick = () => {
             sessionStorage.setItem(closed, '1');
             el.hidden = true;
@@ -3855,25 +3740,11 @@ class TerminalUI extends HTMLElement {
         el.hidden = false;
     }
 
-    _saveProfile() {
+    _saveSession() {
         const panel = this.querySelector('.settings-panel');
         if (!panel) return;
-        const status = panel.querySelector('#settings-profile-status');
-        const usernameInput = panel.querySelector('#settings-username');
-        const sessionInput = panel.querySelector('#settings-session');
-
-        // Validate username + session name before committing either.
-        const usernameVal = (usernameInput?.value || '').trim();
-        const sessionVal = (sessionInput?.value || '').trim();
-        const userValid = validateUsername(usernameVal);
-        const sessValid = validateSessionName(sessionVal);
-        if (!userValid.valid) {
-            if (status) {
-                status.textContent = 'Username: ' + (userValid.error || 'invalid');
-                status.setAttribute('data-state', 'err');
-            }
-            return;
-        }
+        const status = panel.querySelector('#settings-session-status');
+        const sessValid = validateSessionName((panel.querySelector('#settings-session')?.value || '').trim());
         if (!sessValid.valid) {
             if (status) {
                 status.textContent = 'Session name: ' + (sessValid.error || 'invalid');
@@ -3882,18 +3753,6 @@ class TerminalUI extends HTMLElement {
             return;
         }
 
-        if (this._icon !== this._storedIcon()) {
-            try {
-                localStorage.setItem(ICON_KEY, this._icon);
-            } catch (e) {
-                this._profileEdited('This browser would not keep the icon: ' + e.message, 'err');
-                return;
-            }
-            this._sendChatProfile();
-        }
-        if (userValid.name !== this.currentUserName) {
-            this.setUsername(userValid.name);
-        }
         // The server has no reply for a rename; it rebroadcasts the session
         // status with the new name. Say "Saved." only once that arrives --
         // it used to say so straight away even when the rename was dropped.
@@ -3911,7 +3770,6 @@ class TerminalUI extends HTMLElement {
 
         // Update snapshot so a subsequent close doesn't revert what we just saved.
         if (this._settingsSnapshot) {
-            this._settingsSnapshot.username = userValid.name;
             this._settingsSnapshot.sessionName = sessValid.name;
         }
 
@@ -4049,16 +3907,13 @@ class TerminalUI extends HTMLElement {
             });
     }
 
-    _revertProfile({ silent = false } = {}) {
+    _revertSession({ silent = false } = {}) {
         const panel = this.querySelector('.settings-panel');
         if (!panel || !this._settingsSnapshot) return;
-        const usernameInput = panel.querySelector('#settings-username');
         const sessionInput = panel.querySelector('#settings-session');
-        if (usernameInput) usernameInput.value = this._settingsSnapshot.username || '';
-        this._resetIconPicker();
         if (sessionInput) sessionInput.value = this._settingsSnapshot.sessionName || '';
         if (!silent) {
-            const status = panel.querySelector('#settings-profile-status');
+            const status = panel.querySelector('#settings-session-status');
             if (status) {
                 status.textContent = 'Reverted.';
                 status.removeAttribute('data-state');
@@ -4967,7 +4822,7 @@ class TerminalUI extends HTMLElement {
         this.currentUserName = name;
         localStorage.setItem('swe-swe-username', name);
         this.updateUsernameDisplay();
-        this._sendChatProfile();
+        this._profileChanged();
         this._askForName();
     }
 
@@ -4989,12 +4844,8 @@ class TerminalUI extends HTMLElement {
         const panel = this.querySelector('.settings-panel');
         if (!panel) return;
 
-        // Username
-        const usernameInput = panel.querySelector('#settings-username');
-        if (usernameInput) {
-            usernameInput.value = this.currentUserName || '';
-        }
-        this._resetIconPicker();
+        this._profileChanged();
+        this._profileEditor?.reset();
 
         // Session name
         const sessionInput = panel.querySelector('#settings-session');
@@ -5967,7 +5818,7 @@ class TerminalUI extends HTMLElement {
         // the old one, or the chat would show the person switching names.
         window.addEventListener('storage', (e) => {
             if (e.key === 'swe-swe-username' && e.newValue) this.setUsername(e.newValue);
-            else if (e.key === ICON_KEY) this._sendChatProfile();
+            else if (e.key === ICON_KEY) this._profileChanged();
         });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel

@@ -8,6 +8,7 @@
  * @module profile
  */
 
+export const NAME_KEY = 'swe-swe-username';
 export const ID_KEY = 'swe-swe-profile-id';
 export const ICON_KEY = 'swe-swe-profile-icon';
 

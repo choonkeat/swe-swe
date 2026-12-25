@@ -296,7 +296,7 @@ function pollLiveSessions() {
     var btn = document.getElementById('server-shutdown-btn');
     if (!btn) return;
     btn.onclick = function() {
-        if (!confirm('Shut down swe-swe? All active sessions will end.')) {
+        if (!confirm('Shut down swe-swe? All active sessions will end. If it is set up to restart by itself, it comes back fresh.')) {
             return;
         }
         btn.disabled = true;
@@ -486,7 +486,7 @@ document.addEventListener('DOMContentLoaded', function() {
     });
 });
 
-// Homepage Settings: "Tunnel secrets" and "Session environment" panes, plus
+// Homepage Settings: "Tunnel secrets" and "Environment variables" panes, plus
 // the tunnel status strip. Both panes hold a KEY=VALUE blob; "Remember on
 // this device" keeps it in localStorage (per origin) and the page re-applies
 // it on load, so an ephemeral host needs no re-paste across reloads. The

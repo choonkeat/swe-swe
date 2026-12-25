@@ -38,7 +38,7 @@ function describeTunnel(st) {
         return 'Tunnel reconnecting to ' + st.serverUrl + reason + (secs ? ' in ' + secs + 's' : '');
     }
     if (state === 'error' || state === 'fatal' || state === 'disconnected') {
-        return 'Tunnel ' + state + reason + '. Fix the Tunnel secrets below and Apply again.';
+        return 'Tunnel ' + state + reason + '. Fix it under Tunnel secrets in the homepage Settings.';
     }
     return 'Tunnel connecting to ' + st.serverUrl + ' as ' + st.unique + reason + '...';
 }

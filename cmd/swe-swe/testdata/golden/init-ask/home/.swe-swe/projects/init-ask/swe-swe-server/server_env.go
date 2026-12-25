@@ -1,6 +1,6 @@
 // server_env.go -- in-memory server-wide environment variables.
 //
-// The homepage Settings dialog holds a "Session environment" textarea whose
+// The homepage Settings dialog holds an "Environment variables" textarea whose
 // KEY=VALUE blob is POSTed here and exported to every session spawned
 // afterwards (buildSessionEnv). It is the server-wide counterpart of the
 // per-session repo env (env_store.go) and of the checked-in .swe-swe/env, and

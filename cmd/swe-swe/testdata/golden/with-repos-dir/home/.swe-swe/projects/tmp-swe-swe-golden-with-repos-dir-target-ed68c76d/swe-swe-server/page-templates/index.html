@@ -19,6 +19,7 @@
     <link rel="stylesheet" href="/xterm.css?v={{.Version}}">
     <link rel="stylesheet" href="/styles/theme.css?v={{.Version}}">
     <link rel="stylesheet" href="/styles/terminal-ui.css?v={{.Version}}">
+    <link rel="stylesheet" href="/styles/settings-panel.css?v={{.Version}}">
     <link rel="stylesheet" href="/styles/settings-gear.css?v={{.Version}}">
     <style>
         * {
@@ -72,7 +73,7 @@
                keeps a usable height; a bare min(..., 100dvh) would be dropped
                wholesale there. Same shape as the @supports (height: 100dvh)
                block already used for .settings-panel in
-               static/styles/terminal-ui.css.
+               static/styles/settings-panel.css.
 
                Deliberately NOT applied to --app-viewport-offset: the reported
                failure is height-only (the app's top was correct in both of the
@@ -88,7 +89,7 @@
     </style>
 </head>
 <body>
-    <terminal-ui uuid="{{.UUID}}" assistant="{{.Assistant}}" links="" data-local-user-name="{{.LocalUserName}}" data-local-user-email="{{.LocalUserEmail}}" data-where-key="{{.WhereKey}}" data-init-sha="{{.InitSHA}}" data-local-gpg-overrides="{{.LocalGPGOverrides}}" data-local-remote-host="{{.LocalRemoteHost}}" data-session-mode="{{.SessionMode}}" data-team-box="{{.TeamBox}}"></terminal-ui>
+    <terminal-ui uuid="{{.UUID}}" assistant="{{.Assistant}}" links="" data-local-user-name="{{.LocalUserName}}" data-local-user-email="{{.LocalUserEmail}}" data-where-key="{{.WhereKey}}" data-init-sha="{{.InitSHA}}" data-local-gpg-overrides="{{.LocalGPGOverrides}}" data-local-remote-host="{{.LocalRemoteHost}}" data-session-mode="{{.SessionMode}}" data-team-box="{{.TeamBox}}"{{if .LinkGuest}} data-link-guest{{end}}></terminal-ui>
     <script src="/xterm.js?v={{.Version}}"></script>
     <script src="/xterm-addon-fit.js?v={{.Version}}"></script>
     <script src="/link-provider.js?v={{.Version}}"></script>

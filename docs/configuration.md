@@ -99,9 +99,9 @@ server keeps a steering block in the session workDir's `CLAUDE.local.md` so
 Claude knows the contract, and removes it again on a switch back to native MCP.
 See [dockerless.md](dockerless.md#mcp-less-mode).
 
-## Homepage Settings: tunnel secrets and session environment
+## Homepage Settings: tunnel secrets and environment variables
 
-The homepage Settings dialog (gear icon) has two textareas for values that
+The homepage Settings window (gear icon) has two sections for values that
 should not, or cannot, be baked in at boot -- an ephemeral host with no place
 to keep secrets, say. Both take one `KEY=VALUE` per line, both can be
 remembered in this browser for this address ("Remember on this device"), and a
@@ -121,7 +121,7 @@ on the server, and a saved pane collapses to a line count until you press Edit.
   `https://<port>.<unique>-tunnel.<suffix>/` link appears in this same pane
   with a Copy button. The same values still work as boot-time env or `init`
   flags.
-- **Session environment** -- exported to every session created afterwards
+- **Environment variables** -- exported to every session created afterwards
   (running sessions are unaffected). Ranks below a session's own Environment
   variables pane and below the checked-in `.swe-swe/env`. Reserved keys and
   the whole `SWE_TUNNEL_*` namespace are refused and reported back.

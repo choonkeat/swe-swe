@@ -23,10 +23,7 @@ const PRESET_COLORS = [
 const primaryColor = getEffectivePrimaryColor({ fallback: DEFAULT_COLOR });
 applyTheme(primaryColor);
 
-// Settings dialog functionality
-const settingsOverlay = document.getElementById('settings-dialog-overlay');
-const settingsBtn = document.getElementById('settings-btn');
-const settingsClose = document.getElementById('settings-close');
+// Settings > Appearance
 const colorInput = document.getElementById('color-input');
 const colorHex = document.getElementById('color-hex');
 const colorReset = document.getElementById('color-reset');
@@ -61,25 +58,34 @@ function selectColor(color) {
     saveColorPreference(COLOR_STORAGE_KEYS.SERVER_DEFAULT, color);
 }
 
-function openSettings() {
+const themeToggle = document.getElementById('settings-theme-toggle');
+
+function showThemeMode() {
+    const mode = getStoredMode();
+    themeToggle.querySelectorAll('.settings-panel__theme-btn').forEach(btn => {
+        btn.classList.toggle('selected', btn.dataset.mode === mode);
+        btn.setAttribute('aria-pressed', String(btn.dataset.mode === mode));
+    });
+}
+showThemeMode();
+
+themeToggle.addEventListener('click', (e) => {
+    const btn = e.target.closest('.settings-panel__theme-btn');
+    if (!btn) return;
+    setThemeMode(btn.dataset.mode);
+    showThemeMode();
+});
+
+// Called when Settings opens: another tab may have changed either.
+export function refreshAppearance() {
     const currentColor = getEffectivePrimaryColor({ fallback: DEFAULT_COLOR });
     colorInput.value = currentColor;
     colorHex.value = currentColor;
     colorPresets.querySelectorAll('.color-picker__preset').forEach(btn => {
         btn.classList.toggle('selected', btn.dataset.color === currentColor);
     });
-    settingsOverlay.style.display = 'flex';
+    showThemeMode();
 }
-
-function closeSettings() {
-    settingsOverlay.style.display = 'none';
-}
-
-settingsBtn.onclick = openSettings;
-settingsClose.onclick = closeSettings;
-settingsOverlay.onclick = (e) => {
-    if (e.target === settingsOverlay) closeSettings();
-};
 
 colorInput.oninput = () => selectColor(colorInput.value);
 colorHex.onchange = () => {
@@ -94,43 +100,6 @@ colorReset.onclick = () => {
     localStorage.removeItem(COLOR_STORAGE_KEYS.SERVER_DEFAULT);
     selectColor(DEFAULT_COLOR);
 };
-
-document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && settingsOverlay.style.display === 'flex') {
-        closeSettings();
-    }
-});
-
-// Theme mode toggle in settings dialog
-const themeToggle = document.getElementById('settings-theme-toggle');
-if (themeToggle) {
-    // Populate selection on dialog open
-    const populateThemeToggle = () => {
-        const mode = getStoredMode();
-        themeToggle.querySelectorAll('.settings-panel__theme-btn').forEach(btn => {
-            const isSelected = btn.dataset.mode === mode;
-            btn.classList.toggle('selected', isSelected);
-            btn.style.background = isSelected ? 'var(--accent-primary)' : 'transparent';
-            btn.style.color = isSelected ? 'var(--accent-text)' : 'var(--text-secondary)';
-        });
-    };
-    populateThemeToggle();
-
-    themeToggle.addEventListener('click', (e) => {
-        const btn = e.target.closest('.settings-panel__theme-btn');
-        if (!btn || !btn.dataset.mode) return;
-        setThemeMode(btn.dataset.mode);
-        populateThemeToggle();
-    });
-
-    // Re-populate when settings open
-    const origOpen = openSettings;
-    openSettings = function() {
-        origOpen();
-        populateThemeToggle();
-    };
-    settingsBtn.onclick = openSettings;
-}
 
 // Expose for other scripts
 window.sweSweTheme = {
