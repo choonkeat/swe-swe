@@ -498,81 +498,23 @@
             inset: 0;
             visibility: hidden;
         }
-        /* Wide screens, with the box open: it takes the right two of three
-           columns, beside the first three cards; the other cards flow on
-           below, three across. Without any card it takes all three columns. Styles only, on the same elements: moving the
-           frame would reload the chat. The 1100px is where three cards fit; a
-           1024px iPad gets it in landscape only. */
-        @supports selector(&) { /* else stacked: no nested styles, no split */
+        /* Room to spare: a running chat gets a taller box, as far as its text
+           box stays on the screen. --chat-top is where the chat starts. */
         @media (min-width: 1100px), (min-width: 1024px) and (orientation: landscape) {
-            .assistant-layout:has(> .assistant-chat:not([hidden])) {
-                display: grid;
-                grid-template-columns: repeat(3, minmax(0, 1fr));
-                grid-template-rows: auto auto auto 1fr; /* header, card, card, card + slack */
-                gap: 16px;
-                margin-bottom: 40px;
-
-                > .section-header {
-                    grid-column: 1 / -1;
-                    grid-row: 1;
-                    margin-bottom: 0;
-                }
-                > .assistant-chat {
-                    grid-column: 2 / 4;
-                    grid-row: 2 / 5;
-                    display: flex;
-                    flex-direction: column;
-                    margin-bottom: 0;
-                    min-height: 604px; /* about three cards, when there are fewer */
-                    overflow: clip; /* hidden would stop the frame's sticky */
-                }
-                /* No other session to sit beside: full width. */
-                &:not(:has(.session-card:not([hidden]))) > .assistant-chat {
-                    grid-column: 1 / -1;
-                }
-                /* Three cards can be taller than the screen. The chat is then
-                   as tall as the screen allows and follows its bottom edge
-                   down to the end of the box, so the text box stays in view. */
-                .assistant-chat__body {
-                    flex: 1 1 0;
-                    min-height: 0;
-                    height: auto;
-                    display: flex;
-                    flex-direction: column;
-                    justify-content: flex-end;
-                }
-                .assistant-chat__frame {
-                    flex: 0 1 max(240px, calc(100dvh - var(--chat-top, 250px)));
-                    height: auto;
-                    min-height: 0;
-                    position: sticky;
-                    bottom: 0;
-                }
-                .assistant-chat__body--starter .assistant-chat__frame {
-                    position: sticky;
-                    height: auto;
-                    flex-basis: calc(var(--starter-height, 80px) + var(--starter-list, 0px));
-                }
-                > .sessions-section,
-                .sessions-list {
-                    display: contents;
-                }
-                .session-card {
-                    align-self: start;
-                    min-width: 0;
-                }
-                /* Room for three buttons on one line. */
-                .session-card__actions {
-                    gap: 8px;
-                }
-                .btn-join,
-                .btn-preview,
-                .btn-end {
-                    padding-left: 10px;
-                    padding-right: 10px;
-                }
+            .assistant-chat__body:not(.assistant-chat__body--starter) {
+                height: clamp(240px, calc(100dvh - var(--chat-top, 250px) - 16px), 640px);
             }
         }
+        /* Holds the keyboard open while the text box loads (see
+           homepage-assistant.js). 16px: less makes iPad Safari zoom in. */
+        .assistant-chat__keyboard {
+            position: absolute;
+            inset: 0 0 auto 0;
+            height: 40px;
+            padding: 0;
+            border: 0;
+            opacity: 0;
+            font-size: 16px;
         }
         .main {
             flex: 1;
@@ -2930,8 +2872,8 @@
         {{end}}
 
         <main class="main">
-            <!-- One header, then the Assistant and Active Sessions: stacked, or
-                 side by side on a wide screen (see .assistant-layout). -->
+            <!-- One header, then the Assistant at full width, then the session
+                 cards; a phone reorders them (see .assistant-layout). -->
             <div class="assistant-layout">
             <div class="section-header section-header--sessions">
                 <div class="section-header__left">

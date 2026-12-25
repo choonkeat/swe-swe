@@ -102,6 +102,59 @@ function init(root) {
         if (!root.hidden) root.style.setProperty('--chat-top', Math.round(body.getBoundingClientRect().top + window.scrollY) + 'px');
     }
 
+    // Opening the box puts the cursor in its text box, once that takes keys.
+    // `focusing` is set from the click until then: where the focus was, the
+    // stand-in field, and the watch on a text box that is still disabled.
+    let focusing = null;
+
+    function stopFocusing() {
+        if (!focusing) return;
+        if (focusing.watch) focusing.watch.disconnect();
+        if (focusing.keyboard) focusing.keyboard.remove();
+        focusing = null;
+    }
+
+    function wantFocus() {
+        stopFocusing();
+        focusing = { from: document.activeElement, keyboard: null, watch: null };
+    }
+
+    // Safari on a touch screen opens the keyboard only for a focus made during
+    // the tap itself, and the text box can still be loading then. A stand-in
+    // field takes the focus in the meantime, and what is typed into it.
+    function holdKeyboard() {
+        if (!focusing || !matchMedia('(pointer: coarse)').matches) return;
+        const field = document.createElement('textarea');
+        field.className = 'assistant-chat__keyboard';
+        field.setAttribute('aria-label', 'Message');
+        body.appendChild(field);
+        focusing.keyboard = field;
+        field.focus({ preventScroll: true });
+    }
+
+    function focusTextBox(state) {
+        if (!focusing) return;
+        if (root.hidden || state === 'down') return stopFocusing();
+        if (state !== 'starter' && state !== 'running') return;
+        const { from, keyboard } = focusing;
+        // The user has gone to another field since: leave them there.
+        if (![document.body, null, from, keyboard, frame].includes(document.activeElement)) return stopFocusing();
+        const input = frame && frame.contentDocument && frame.contentDocument.getElementById('chat-input');
+        if (!input) return stopFocusing();
+        if (input.disabled) { // until agent-chat has connected
+            if (focusing.watch) return;
+            focusing.watch = new MutationObserver(() => focusTextBox(root.dataset.state));
+            focusing.watch.observe(input, { attributes: true, attributeFilter: ['disabled'] });
+            return;
+        }
+        input.focus();
+        if (keyboard && keyboard.value) {
+            input.value += keyboard.value;
+            input.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+        stopFocusing();
+    }
+
     let shownOpen = false;
     const view = {
         render({ state, info, open, exists, available, offer }) {
@@ -121,7 +174,9 @@ function init(root) {
             if (info) el('open').href = info.url;
             if (open && !shownOpen) pairsLoaded = loadPairs();
             shownOpen = open;
+            if (!frame && !info) body.classList.add('assistant-chat__body--starter');
             measure();
+            focusTextBox(state);
         },
         // The old frame stays until the new one has loaded, so the message
         // just sent is visible the whole time.
@@ -139,6 +194,8 @@ function init(root) {
             frame = next;
             body.classList.toggle('assistant-chat__body--starter', !info.uuid);
             if (!info.uuid) watchDraft(next, () => assistant.onDraft());
+            // Sent from the text box: the cursor moves on to the chat's own.
+            if (old && document.activeElement === old) wantFocus();
             if (old) old.remove();
         },
         post(msg) {
@@ -196,11 +253,13 @@ function init(root) {
     button.addEventListener('click', () => {
         const opening = button.getAttribute('aria-expanded') !== 'true';
         try { localStorage.setItem(COLLAPSED_KEY, opening ? '0' : '1'); } catch (e) { /* storage off */ }
+        if (opening) wantFocus();
         assistant.toggle();
+        holdKeyboard(); // only if the text box could not take the focus yet
     });
     el('end').addEventListener('click', () => assistant.end());
-    el('offer').addEventListener('click', () => assistant.showOffer());
-    el('retry').addEventListener('click', () => assistant.retry());
+    el('offer').addEventListener('click', () => { wantFocus(); assistant.showOffer(); });
+    el('retry').addEventListener('click', () => { wantFocus(); assistant.retry(); });
 
     let left = null;
     try { left = localStorage.getItem(COLLAPSED_KEY); } catch (e) { /* storage off */ }
