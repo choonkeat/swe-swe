@@ -28,7 +28,7 @@ function world(found = NONE) {
             starter: async () => { calls.starters++; return STARTER; },
             prepare: async (p) => { calls.prepares.push(p); await w.slowPrepare; if (w.prepareFails) throw new Error('x'); },
             send: async (m) => { calls.sends.push(m); if (w.sendResult instanceof Error) throw w.sendResult; return w.sendResult; },
-            input: async (m) => { calls.inputs.push(m); },
+            input: async (m) => { calls.inputs.push(m); if (w.inputFails) throw new Error('gone'); },
             complete: async (m) => { calls.commands.push(m); if (w.commandsFail) throw new Error('gone'); return [{ v: m.pair.agent }]; },
         },
         view: {
@@ -279,6 +279,25 @@ test('the homepage has the server type what a session page would type', async ()
         { uuid: 'a1', action: 'clear' },
         { uuid: 'a1', action: 'permission', text: '1' },
     ]);
+});
+
+test('a failed interrupt is reported to a chat that asks, and the chat stays', async () => {
+    const w = await opened(RUNNING);
+    w.inputFails = true;
+    w.a.onMessage({ type: 'agent-chat-interrupt', text: 'x', report_failure: true });
+    await new Promise((r) => setImmediate(r));
+    assert.deepStrictEqual(w.calls.posts, [{ type: 'agent-chat-interrupt-failed' }]);
+    assert.equal(w.a.state(), 'running');
+    // An older agent-chat would drop the answer: say it outside the chat.
+    w.a.onMessage({ type: 'agent-chat-interrupt', text: 'x' });
+    await new Promise((r) => setImmediate(r));
+    assert.equal(w.a.state(), 'down');
+});
+
+test('Look opens the session page on its terminal', async () => {
+    const w = await opened(RUNNING);
+    w.a.onMessage({ type: 'agent-chat-open-terminal' });
+    assert.deepStrictEqual(w.calls.went, [RUNNING.url + '&pane=agent-terminal']);
 });
 
 test('only session links replace the homepage', async () => {

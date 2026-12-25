@@ -59,6 +59,37 @@ test.describe('Agent stuck? link', () => {
       .toBeVisible({ timeout: 10_000 });
   });
 
+  test('an interrupt types Esc, the line, Enter; without a connection it says so', async ({ page }) => {
+    await openChat(page);
+    const run = (offline) => page.evaluate(async (offline) => {
+      const ui = window.terminalUI;
+      const typed = [], answers = [];
+      const ws = ui.ws;
+      const listen = (e) => { if (e.data?.type === 'agent-chat-interrupt-failed') answers.push(e.data.type); };
+      window.addEventListener('message', listen);
+      ui.ws = { readyState: offline ? WebSocket.CLOSED : WebSocket.OPEN, send: (b) => typed.push(new TextDecoder().decode(b)) };
+      window.postMessage({ type: 'agent-chat-interrupt', text: 'hi', report_failure: true }, '*');
+      await new Promise((r) => setTimeout(r, 1000));
+      ui.ws = ws;
+      window.removeEventListener('message', listen);
+      return { typed, answers };
+    }, offline);
+    expect(await run(false)).toEqual({ typed: ['\x1b', 'hi', '\r'], answers: [] });
+    expect(await run(true)).toEqual({ typed: [], answers: ['agent-chat-interrupt-failed'] });
+  });
+
+  test('pane=agent-terminal keeps the terminal in front once the chat has loaded', async ({ page }) => {
+    await openChat(page);
+    const url = new URL(page.url());
+    url.searchParams.set('session', 'chat');
+    url.searchParams.set('pane', 'agent-terminal');
+    await page.goto(url.href);
+    await expect(page.locator('.terminal-ui__agent-chat-placeholder')).toHaveClass(/\bhidden\b/, { timeout: 90_000 });
+    await expect(page.locator('.terminal-ui__pane-host[data-pane="agent-terminal"]')).toBeVisible();
+    await expect(page.locator('.terminal-ui__mobile-nav-select')).toHaveValue('agent-terminal');
+    expect(new URL(page.url()).searchParams.get('pane')).toBeNull();
+  });
+
   test.describe('phone', () => {
     test.use({ viewport: { width: 390, height: 844 } });
     test('switches the single pane to Agent Terminal', async ({ page }) => {
