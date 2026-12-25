@@ -292,11 +292,15 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
         if (state === 'running') {
             const toInput = INPUT_ACTIONS[d.type];
             if (toInput) {
-                api.input({ uuid: running.uuid, ...toInput(d) }).catch(() => set('down'));
+                api.input({ uuid: running.uuid, ...toInput(d) }).catch(() => {
+                    // Only agent-chats that ask for the answer understand it.
+                    if (d.report_failure) view.post({ type: 'agent-chat-interrupt-failed' });
+                    else set('down');
+                });
             } else if (d.type === 'agent-chat-open-link' && isSessionLink(d.url, pageUrl)) {
                 navigate(d.url);
             } else if (d.type === 'agent-chat-open-terminal') {
-                navigate(running.url);
+                navigate(running.url + '&pane=agent-terminal');
             } else if (d.type === 'agent-chat-open-preview' && /^https?:/i.test(d.url || '')) {
                 openTab(d.url);
             } else if (d.type === 'agent-chat-open-files') {

@@ -728,6 +728,17 @@ class TerminalUI extends HTMLElement {
             this.renderServiceLinks();
             this.initSplitPaneUi();
 
+            // The homepage's "Agent stuck? Look" opens this page to show the
+            // terminal: the chat must not come to the front once it has loaded.
+            // One visit only, so a reload is back to normal.
+            if (urlParams.get('pane') === 'agent-terminal') {
+                this._keepTerminalInFront = true;
+                const url = new URL(window.location.href);
+                url.searchParams.delete('pane');
+                history.replaceState(history.state, '', url);
+                this._showAgentTerminal();
+            }
+
             // Expose for console testing
             window.terminalUI = this;
         } catch (e) {
@@ -2445,7 +2456,14 @@ class TerminalUI extends HTMLElement {
                                     if (ph) ph.classList.add('hidden');
                                     // Loading complete -- remove loading indicator and activate tab
                                     this.stopChatLoadingAnimation();
-                                    if (this.isChatSessionPage()) {
+                                    if (this._keepTerminalInFront) {
+                                        this._keepTerminalInFront = false;
+                                        // Beside the terminal, never over it.
+                                        const chatSlot = this._slotForPane('agent-chat');
+                                        if (chatSlot && chatSlot !== this._slotForPane('agent-terminal')) {
+                                            this.setActiveInSlot(chatSlot, 'agent-chat', { persist: false });
+                                        }
+                                    } else if (this.isChatSessionPage()) {
                                         // Slot-model activation: page-load auto-add used
                                         // activate:false to keep Agent Terminal focused
                                         // while the probe ran; now the iframe is usable,
@@ -5332,11 +5350,31 @@ class TerminalUI extends HTMLElement {
     }
 
     // Mobile keyboard methods
+    // Returns false when there is no connection to send it over.
     sendKey(code) {
-        if (this.ws && this.ws.readyState === WebSocket.OPEN) {
-            const encoder = new TextEncoder();
-            this.ws.send(encoder.encode(code));
+        if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
+        this.ws.send(new TextEncoder().encode(code));
+        return true;
+    }
+
+    // Esc, the text, Enter, 300ms apart. Stops at the first key that cannot be
+    // sent, so a reconnect halfway never types only the tail.
+    async _interruptAgent(text) {
+        for (const [i, key] of ['\x1b', text, '\r'].entries()) {
+            if (i > 0) await new Promise((resolve) => setTimeout(resolve, 300));
+            if (!this.sendKey(key)) return false;
         }
+        return true;
+    }
+
+    _showAgentTerminal() {
+        const slot = this._slotForPane('agent-terminal');
+        if (slot) {
+            this.setActiveInSlot(slot, 'agent-terminal', { persist: false });
+        } else {
+            this.autoAddPaneToHome('agent-terminal', { activate: true });
+        }
+        this.switchMobileNav('agent-terminal');
     }
 
     toggleCtrl() {
@@ -5882,11 +5920,13 @@ class TerminalUI extends HTMLElement {
             //     swallows the nudge text below as filter input and lets the
             //     trailing Enter select a rewind target.
             if (e.data && e.data.type === 'agent-chat-interrupt') {
-                this.sendKey('\x1b');
-                setTimeout(() => {
-                    this.sendKey(e.data.text || 'check_messages; i sent u a chat message');
-                    setTimeout(() => this.sendKey('\r'), 300);
-                }, 300);
+                const { source, origin } = e;
+                this._interruptAgent(e.data.text || 'check_messages; i sent u a chat message').then((sent) => {
+                    // Only agent-chats that ask for the answer understand it.
+                    if (!sent && e.data.report_failure && source) {
+                        source.postMessage({ type: 'agent-chat-interrupt-failed' }, origin);
+                    }
+                });
             }
             // When user confirms "clear context" in Agent Chat, run /clear
             if (e.data && e.data.type === 'agent-chat-clear') {
@@ -5910,16 +5950,10 @@ class TerminalUI extends HTMLElement {
                 this.activeTab = 'preview';
                 this.setPreviewURL(e.data.url);
             }
-            // When user clicks "Agent stuck?" in Agent Chat, show them the
+            // When user clicks "Agent stuck? Look" in Agent Chat, show them the
             // Agent Terminal. Reveal only: typing here could answer a prompt.
             if (e.data && e.data.type === 'agent-chat-open-terminal') {
-                const slot = this._slotForPane('agent-terminal');
-                if (slot) {
-                    this.setActiveInSlot(slot, 'agent-terminal', { persist: false });
-                } else {
-                    this.autoAddPaneToHome('agent-terminal', { activate: true });
-                }
-                this.switchMobileNav('agent-terminal');
+                this._showAgentTerminal();
             }
             // When user clicks a workspace-file link in Agent Chat, load it in
             // the Files pane instead of a new browser tab. Mirrors the Preview
