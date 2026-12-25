@@ -65,9 +65,13 @@ Sessions start and end between turns, so re-run these on every request:
      logs, plans and commits you found. End it with: "When done or blocked,
      send a one-line status to the session that sent this message."
   3. `mcp__swe-swe__create_session` (`assistant` = this session's assistant,
-     `repo_path`, a short `name`; pass `branch` only if the user wants a
-     worktree). It creates a chat session that inherits this session's git
-     credentials.
+     `repo_path`, a short `name`, and `branch` as below). It creates a chat
+     session that inherits this session's git credentials.
+     - Work that changes files: pass a new `branch`, named after the task
+       (`feat/...`, `fix/...`). The session then starts in its own worktree,
+       away from other sessions' unfinished edits. Skip it only if the user
+       asks to work in the main checkout.
+     - Questions, research and reviews: no `branch`.
   4. `mcp__swe-swe__send_chat_message` to the new uuid with that first message
      (the server stamps it with this session's address, so the new session can
      report back here).
