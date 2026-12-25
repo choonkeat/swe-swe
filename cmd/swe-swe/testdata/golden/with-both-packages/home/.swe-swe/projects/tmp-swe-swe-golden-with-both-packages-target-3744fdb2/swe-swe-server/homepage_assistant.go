@@ -29,13 +29,7 @@ import (
 // so the agent is ready by then. The draft never leaves the starter until Send.
 
 const (
-	// assistantNamePrefix is how an assistant session is recognized. Same rule
-	// as slash-commands/swe-swe/assistant-mode.md, setup step 1.
-	assistantNamePrefix = "Assistant"
 	assistantModePrompt = "/swe-swe:assistant-mode"
-	// retiredNamePrefix goes in front of an ended assistant's name, so neither
-	// that rule nor ours finds it while it is still committing its chat log.
-	retiredNamePrefix = "Retired "
 	// starterProxyID stands where /proxy/{uuid}/ has a session. Not a uuid, so
 	// it can never name one, and a shared-session guest is refused it.
 	starterProxyID   = "starter"
@@ -61,13 +55,6 @@ func describeAssistant(sess *Session) homepageAssistant {
 		Repo: sess.WorkDir, Agent: sess.Assistant}
 }
 
-func isAssistantSession(s *Session) bool {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return s.ParentUUID == "" && s.SessionMode == "chat" && s.AgentChatPort != 0 &&
-		!s.ending && !s.retired && s.preparedTimer == nil && (s.HomepageAssistant || strings.HasPrefix(s.Name, assistantNamePrefix))
-}
-
 // isPreparedAssistant: started quietly, nothing sent yet, still good.
 func isPreparedAssistant(s *Session) bool {
 	if s.reapable() {
@@ -77,9 +64,6 @@ func isPreparedAssistant(s *Session) bool {
 	defer s.mu.RUnlock()
 	return s.preparedTimer != nil && !s.ending
 }
-
-// findAssistantSession returns the newest live assistant session, or nil.
-func findAssistantSession() *Session { return newestSession(isAssistantSession) }
 
 func findPreparedAssistant() *Session { return newestSession(isPreparedAssistant) }
 
@@ -106,8 +90,8 @@ func newestSession(match func(*Session) bool) *Session {
 }
 
 // hiddenFromSessionList is the sessions the homepage shows in the Assistant box
-// and so not as cards. Without a working pair there is no box, so an assistant
-// started by hand stays a card. Any other one, such as a retired one, is a card.
+// and so not as cards. Without a working pair there is no box, so the
+// Assistant stays a card.
 func hiddenFromSessionList() map[string]bool {
 	hidden := map[string]bool{}
 	for _, s := range allSessions() {
@@ -121,26 +105,6 @@ func hiddenFromSessionList() map[string]bool {
 		hidden[s.UUID] = true
 	}
 	return hidden
-}
-
-// retireAssistant is called when an assistant is ended, or asked to commit its
-// log and then end. The homepage can start a new one at once; this one becomes
-// an ordinary card until it is gone.
-func retireAssistant(sess *Session) {
-	sess.mu.Lock()
-	was := sess.ParentUUID == "" && sess.SessionMode == "chat" && !sess.retired && sess.preparedTimer == nil &&
-		(sess.HomepageAssistant || strings.HasPrefix(sess.Name, assistantNamePrefix))
-	name := sess.Name
-	if was {
-		sess.retired = true
-	}
-	sess.mu.Unlock()
-	if !was {
-		return
-	}
-	if err := renameSession(sess, name); err != nil { // adds the prefix
-		log.Printf("Session %s: could not rename the retired assistant: %v", sess.UUID, err)
-	}
 }
 
 // preparedMaxWait is how long a quietly started session waits for its first
@@ -159,7 +123,7 @@ func prepareAssistant(p assistantPair, theme string) (*Session, error) {
 	sess, err := spawnSession(SessionParams{
 		UUID:        uuid.New().String(),
 		Assistant:   p.Agent,
-		Name:        assistantNamePrefix, // the agent adds the repo and branch
+		Name:        "Assistant", // the agent adds the repo and branch
 		WorkDir:     p.Repo,
 		SessionMode: "chat",
 		Theme:       theme,
@@ -225,7 +189,7 @@ func assistantFirstMessage(agent, text string) string {
 }
 
 // homepageSendMu makes "find the assistant or create it" one step, so two tabs
-// sending together share one assistant.
+// sending together share one assistant. claim_assistant_role takes it too.
 var homepageSendMu sync.Mutex
 
 type homepageSendRequest struct {
@@ -426,12 +390,11 @@ func handleHomepageSend(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "the assistant's chat did not answer: "+err.Error(), http.StatusBadGateway)
 		return
 	}
-	sess.mu.Lock()
-	if sess.preparedTimer != nil {
-		sess.preparedTimer.Stop()
-		sess.preparedTimer = nil
+	if _, err := claimAssistantRole(sess); err != nil {
+		log.Printf("Session %s: could not become the assistant: %v", sess.UUID, err)
+		http.Error(w, "the assistant ended: "+err.Error(), http.StatusBadGateway)
+		return
 	}
-	sess.mu.Unlock()
 	wakeAgentForPushedChat(sess, true)
 	// Its files have been taken over by the assistant's own chat.
 	homepageStarter.stop()
@@ -455,10 +418,8 @@ func handleHomepageInput(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request: "+err.Error(), http.StatusBadRequest)
 		return
 	}
-	sessionsMu.RLock()
-	sess := sessions[req.UUID]
-	sessionsMu.RUnlock()
-	if sess == nil || !isAssistantSession(sess) {
+	sess := findAssistantSession()
+	if sess == nil || sess.UUID != req.UUID {
 		http.Error(w, "assistant not found", http.StatusNotFound)
 		return
 	}

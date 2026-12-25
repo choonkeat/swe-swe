@@ -203,7 +203,7 @@ func newPreparing(t *testing.T) *preparing {
 	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
 		f.spawned = append(f.spawned, p)
 		s := assistantSession(p.UUID, p.Name)
-		s.Assistant, s.WorkDir, s.HomepageAssistant = p.Assistant, p.WorkDir, p.HomepageAssistant
+		s.Assistant, s.WorkDir = p.Assistant, p.WorkDir
 		sessionsMu.Lock()
 		sessions[p.UUID] = s
 		sessionsMu.Unlock()
@@ -324,7 +324,7 @@ func TestOnlyWorkingPairsStart(t *testing.T) {
 	}
 }
 
-func TestEndedAssistantIsRetired(t *testing.T) {
+func TestEndedAssistantMakesRoom(t *testing.T) {
 	for _, how := range []string{"commit", ""} {
 		workspace, _ := homepageRepos(t)
 		onlyAssistants(t, "claude")
@@ -333,8 +333,7 @@ func TestEndedAssistantIsRetired(t *testing.T) {
 		release := make(chan bool)
 		endSessionTeardown = func(string) error { <-release; return nil }
 		old := assistantSession("old", "Assistant a/b@main")
-		old.HomepageAssistant = true
-		homepageSessions(t, old)
+		runningAssistant(t, old)
 		if !hiddenFromSessionList()["old"] {
 			t.Fatal("the assistant is a card")
 		}
@@ -346,14 +345,9 @@ func TestEndedAssistantIsRetired(t *testing.T) {
 		if findAssistantSession() != nil || hiddenFromSessionList()["old"] {
 			t.Errorf("end %q: still the assistant", how)
 		}
-		// assistant-mode's setup looks for names starting with "Assistant".
-		renameSession(old, "Assistant a/b@main")
-		if old.Name != "Retired Assistant a/b@main" {
-			t.Errorf("end %q: name = %q", how, old.Name)
-		}
 		homepageReq("POST", "/api/homepage/assistant", `{"text":"hi"}`)
 		if s := findAssistantSession(); s == nil || s.UUID == "old" {
-			t.Errorf("end %q: no new assistant beside the retired one", how)
+			t.Errorf("end %q: no new assistant beside the ending one", how)
 		}
 		close(release)
 	}
@@ -364,7 +358,7 @@ func TestAssistantStaysACardWithoutABox(t *testing.T) {
 	homepageRepos(t)
 	onlyAssistants(t, "claude")
 	workingPairs(t)
-	homepageSessions(t, assistantSession("a1", "Assistant"))
+	runningAssistant(t, assistantSession("a1", "Assistant"))
 	if hiddenFromSessionList()["a1"] {
 		t.Error("hidden with nowhere to show it")
 	}
