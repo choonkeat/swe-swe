@@ -205,3 +205,15 @@ func TestHandleNewSessionAPI_StagesFullWiring(t *testing.T) {
 		t.Errorf("staged Branch = %q, want %q", p.Branch, want)
 	}
 }
+
+// agent-chat names the agent from this, on the first start and after a restart.
+func TestBuildSessionEnv_NamesTheAgent(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("AGENT_CHAT_AGENT", "outer") // a swe-swe run inside a session
+	if got, _ := envValue(buildSessionEnv(SessionEnvParams{SessionMode: "chat", Agent: "codex"}), "AGENT_CHAT_AGENT"); got != "codex" {
+		t.Errorf("AGENT_CHAT_AGENT = %q", got)
+	}
+	if got, ok := envValue(buildSessionEnv(SessionEnvParams{SessionMode: "chat"}), "AGENT_CHAT_AGENT"); ok {
+		t.Errorf("without an agent: %q", got)
+	}
+}

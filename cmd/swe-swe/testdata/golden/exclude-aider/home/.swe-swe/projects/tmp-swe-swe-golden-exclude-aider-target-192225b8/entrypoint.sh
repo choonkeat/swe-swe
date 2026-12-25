@@ -82,7 +82,7 @@ args = ["-y", "@choonkeat/agent-chat", "--theme-cookie", "swe-swe-theme", "--wel
 # AGENT_CHAT_EXPORT_ASSETS (the New Session screenshots pick) are read by
 # agent-chat itself, so they have to be on the whitelist or Codex sessions
 # silently lose them.
-env_vars = ["AGENT_CHAT_PORT", "AGENT_CHAT_EVENT_LOG", "AGENT_CHAT_EXPORT_DIR", "AGENT_CHAT_EXPORT_ASSETS", "SWE_SERVER_PORT", "SESSION_UUID", "MCP_AUTH_KEY"]
+env_vars = ["AGENT_CHAT_PORT", "AGENT_CHAT_AGENT", "AGENT_CHAT_EVENT_LOG", "AGENT_CHAT_EXPORT_DIR", "AGENT_CHAT_EXPORT_ASSETS", "SWE_SERVER_PORT", "SESSION_UUID", "MCP_AUTH_KEY"]
 tool_timeout_sec = 86400
 
 [mcp_servers.swe-swe-playwright]

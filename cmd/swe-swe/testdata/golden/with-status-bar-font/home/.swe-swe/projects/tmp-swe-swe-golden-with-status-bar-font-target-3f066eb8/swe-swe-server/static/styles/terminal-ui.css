@@ -1421,6 +1421,60 @@ terminal-ui.embedded-in-iframe .mobile-only {
     color: var(--accent-text);
 }
 
+/* Profile icon */
+.settings-panel__icon-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 10px;
+}
+
+.settings-panel__avatar {
+    width: 44px;
+    height: 44px;
+    flex-shrink: 0;
+    border-radius: 50%;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: #fff;
+    background: var(--bg-elevated);
+    font-size: 17px;
+    font-weight: 600;
+}
+
+.settings-panel__avatar--emoji {
+    font-size: 25px;
+}
+
+.settings-panel__avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+.settings-panel__icon-choice {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg-elevated);
+    font-size: 18px;
+    line-height: 1;
+    cursor: pointer;
+}
+
+.settings-panel__icon-choice[aria-pressed="true"] {
+    box-shadow: 0 0 0 2px var(--bg-primary), 0 0 0 4px var(--accent-primary);
+}
+
+.settings-panel__icon-own {
+    width: 110px;
+}
+
 /* Misc cred + signing status (kept for backward compat with refresh logic) */
 .settings-panel__cred-status {
     font-size: 12px;
@@ -1846,6 +1900,7 @@ terminal-ui.embedded-in-iframe .mobile-only {
 }
 
 /* Why a teammate's session is not working, or a version warning. */
+.terminal-ui__name-notice,
 .terminal-ui__team-notice {
     display: flex;
     align-items: center;
@@ -1873,6 +1928,7 @@ terminal-ui.embedded-in-iframe .mobile-only {
     cursor: pointer;
 }
 
+.terminal-ui__name-notice[hidden],
 .terminal-ui__team-notice[hidden],
 .terminal-ui__team-notice-close[hidden] {
     display: none;

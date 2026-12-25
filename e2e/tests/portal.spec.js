@@ -49,11 +49,16 @@ const terminalText = (page) => page.evaluate(() => {
 });
 
 async function type(page, text) {
+  const bare = (s) => s.replace(/\s/g, '');
   await expect(async () => {
     await show(page, 'agent-terminal'); // another tab may come to the front
     await page.locator('.terminal-ui__terminal .xterm-screen').first().click({ timeout: 2000 });
+    await page.keyboard.press('Control+u');
+    await page.keyboard.type(text);
+    // It may also do so while we type, and get the rest.
+    await expect.poll(async () => bare(await terminalText(page)).endsWith(bare(text)), { timeout: 5000 }).toBe(true);
+    expect(await page.evaluate(() => document.activeElement.className)).toContain('xterm-helper-textarea');
   }).toPass();
-  await page.keyboard.type(text);
   await page.keyboard.press('Enter');
 }
 
@@ -157,30 +162,81 @@ test('the guest types in the terminal and chats', async () => {
   // terminal, which is a shell here. Let that finish before typing more.
   await expect.poll(() => terminalText(owner)).toContain('command not found');
 
-  if (!local) return; // the published agent-chat may not show names yet
+  if (!local) return; // the published agent-chat may not know people yet
   const bubble = (chat, text) => chat.locator('.bubble.user', { hasText: text });
+  const box = (chat) => chat.locator('#chat-input');
   const says = async (chat, text) => {
-    await chat.locator('#chat-input').fill(text);
-    await chat.locator('#chat-input').press('Enter');
+    await box(chat).fill(text);
+    await box(chat).press('Enter');
     for (const c of [guestChat, ownerChat]) await expect(bubble(c, text)).toBeVisible();
   };
-  const from = async (text, label) => {
-    for (const c of [guestChat, ownerChat]) await expect(bubble(c, text).locator('.bubble-from')).toHaveText(label ? [label] : []);
+  // Who wrote it, as each side sees it: a name on the left, or one's own.
+  const from = async (text, writer, name) => {
+    for (const c of [guestChat, ownerChat]) {
+      if (c === writer) await expect(bubble(c, text)).not.toHaveClass(/mate/);
+      else await expect(bubble(c, text)).toHaveClass(/mate/);
+      await expect(bubble(c, text).locator('.from-name')).toHaveText(c === writer ? [] : [name]);
+    }
   };
-  await from('hello from the guest', "from Guest's laptop");
+
+  // Both still have the name their browser was given, and are asked for one.
+  const ask = (page) => page.locator('.terminal-ui__name-notice');
+  await expect(ask(owner)).toContainText(/Teammates see you as User\d+\./);
+  await expect(ask(guest)).toBeVisible();
+  await from('hello from the guest', guestChat, await guest.evaluate(() => localStorage.getItem('swe-swe-username')));
+
+  const profile = async (page, name, pick) => {
+    await ask(page).getByRole('button', { name: 'Set your name' }).click();
+    await page.locator('#settings-username').fill(name);
+    await pick(page);
+    await page.locator('#settings-profile-save').click();
+    await expect(page.locator('#settings-profile-status')).toHaveText('Saved.');
+    await page.screenshot({ path: test.info().outputPath(`profile-${name}.png`) });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.settings-panel')).toBeHidden();
+    await expect(ask(page)).toBeHidden();
+  };
+  await profile(owner, 'Ben', async (page) => {
+    await page.locator('#settings-icon-kind [data-kind="emoji"]').click();
+    await page.locator('#settings-icon-choices button').nth(1).click();
+  });
+  const given = await guest.evaluate(() => localStorage.getItem('swe-swe-username'));
+  await profile(guest, 'Ann', async (page) => {
+    await page.locator('#settings-icon-kind [data-kind="photo"]').click();
+    await page.locator('#settings-icon-file').setInputFiles('../cmd/swe-swe/templates/host/swe-swe-server/static/icon-512.png');
+    await expect(page.locator('#settings-icon-preview img')).toHaveAttribute('src', /^data:image\/jpeg/);
+  });
+
+  // The guest has written already; the owner had not.
+  for (const c of [guestChat, ownerChat]) await expect(c.locator('.renamed')).toHaveText([`${given} is now Ann`]);
+
+  await box(guestChat).pressSequentially('typed by');
+  await expect(ownerChat.locator('#typing-line')).toHaveText('Ann is typing');
+  await expect(guestChat.locator('#typing-line')).toHaveText('');
+  await says(guestChat, 'typed by the guest');
+  await expect(ownerChat.locator('#typing-line')).toHaveText('');
   await says(ownerChat, 'typed by the owner');
-  await from('typed by the owner', null);
-  await post(guest, '/api/portal/name', { name: 'Spare laptop' });
-  await expect(async () => {
-    const text = `renamed ${Date.now()}`; // the name takes a moment to get there
-    await says(guestChat, text);
-    await expect(bubble(ownerChat, text).locator('.bubble-from')).toHaveText('from Spare laptop', { timeout: 1000 });
-  }).toPass();
-  await from('hello from the guest', "from Guest's laptop");
-  await post(guest, '/api/portal/name', { name: "Guest's laptop" });
+  const check = async () => {
+    await from('typed by the guest', guestChat, 'Ann');
+    await from('typed by the owner', ownerChat, 'Ben');
+    await expect(bubble(ownerChat, 'typed by the guest').locator('.avatar img')).toHaveAttribute('src', /^data:image\/jpeg/);
+    await expect(bubble(guestChat, 'typed by the owner').locator('.avatar')).toHaveText('\u{1F419}');
+  };
+  await check();
   for (const [page, who] of [[owner, 'owner'], [guest, 'guest']]) {
     await page.screenshot({ path: test.info().outputPath(`chat-${who}.png`) });
   }
+  // Each page tells the idle agent about its messages in the terminal: the
+  // words, then Enter. A reload between the two would leave the words there.
+  let before;
+  await expect(async () => {
+    const now = await terminalText(owner);
+    const same = now === before;
+    before = now;
+    expect(same && /\$\s*$/.test(now)).toBe(true);
+  }).toPass({ intervals: [5000] });
+  for (const page of [owner, guest]) await page.reload();
+  await check();
 });
 
 test('Preview and Files show the owner\'s', async () => {

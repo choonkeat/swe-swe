@@ -1,6 +1,7 @@
 import { formatDuration, formatFileSize, escapeHtml, escapeFilename } from './modules/util.js';
 import { validateUsername, validateSessionName } from './modules/validation.js';
 import { deriveShellUUID } from './modules/uuid.js';
+import { EMOJI, ICON_KEY, LETTER_COLORS, firstEmoji, iconKind, isMadeUpName, readProfile, shrinkPhoto } from './modules/profile.js';
 import { getBaseUrl, buildShellUrl, buildPreviewUrl, buildProxyUrl, buildAgentChatUrl, setAgentChatSessionParams, buildFilesUrl, buildFilesPathUrl, buildFilesHomeUrl, buildVNCUrl, buildPortBasedVNCUrl, buildSubdomainVNCUrl, buildVNCViewerUrl, buildPortBasedPreviewUrl, buildPortBasedAgentChatUrl, buildPortBasedFilesUrl, buildPortBasedProxyUrl, buildSubdomainPreviewUrl, buildSubdomainAgentChatUrl, buildSubdomainFilesUrl, accessedViaTunnel, getDebugQueryString, logicalToVhostLabel, buildVhostPreviewUrl, parseLogicalInput } from './modules/url-builder.js';
 import { makeProbe, proxyCandidates, resolveProxyBase } from './modules/proxy-base.js';
 import { agentViewKnown, agentViewLive, agentViewUnavailablePath, filesPaneKnown, previewRevealAction } from './modules/pane-availability.js';
@@ -876,6 +877,22 @@ class TerminalUI extends HTMLElement {
                                         <input type="text" id="settings-username" class="settings-panel__input" placeholder="Enter your name" maxlength="16">
                                     </div>
                                     <div class="settings-panel__field-row">
+                                        <span class="settings-panel__label" id="settings-icon-label">Icon</span>
+                                        <div class="settings-panel__icon" role="group" aria-labelledby="settings-icon-label">
+                                            <div class="settings-panel__icon-row">
+                                                <span class="settings-panel__avatar" id="settings-icon-preview" aria-hidden="true"></span>
+                                                <div class="settings-panel__theme-toggle" id="settings-icon-kind">
+                                                    <button class="settings-panel__theme-btn" data-kind="letter" type="button">Letter</button>
+                                                    <button class="settings-panel__theme-btn" data-kind="emoji" type="button">Emoji</button>
+                                                    <button class="settings-panel__theme-btn" data-kind="photo" type="button">Photo</button>
+                                                </div>
+                                            </div>
+                                            <div class="settings-panel__icon-row" id="settings-icon-choices"></div>
+                                            <input type="file" id="settings-icon-file" accept="image/*" hidden>
+                                            <p class="settings-panel__hint settings-panel__hint--inline">Shown with your username in chats you share with teammates.</p>
+                                        </div>
+                                    </div>
+                                    <div class="settings-panel__field-row">
                                         <label class="settings-panel__label" for="settings-session">Session name</label>
                                         <input type="text" id="settings-session" class="settings-panel__input" placeholder="Enter session name" maxlength="256">
                                     </div>
@@ -1169,6 +1186,11 @@ class TerminalUI extends HTMLElement {
                 </header>
                 <div class="terminal-ui__team-notice" role="status" hidden>
                     <span class="terminal-ui__team-notice-text"></span>
+                    <button class="terminal-ui__team-notice-close" type="button" aria-label="Close">&#10005;</button>
+                </div>
+                <div class="terminal-ui__name-notice" role="status" hidden>
+                    <span class="terminal-ui__team-notice-text"></span>
+                    <button class="settings-panel__btn settings-panel__btn--secondary" type="button">Set your name</button>
                     <button class="terminal-ui__team-notice-close" type="button" aria-label="Close">&#10005;</button>
                 </div>
 
@@ -3083,6 +3105,7 @@ class TerminalUI extends HTMLElement {
         if (profileRevert) {
             profileRevert.addEventListener('click', () => this._revertProfile());
         }
+        this._setUpIconPicker(panel);
         ['#settings-username', '#settings-session'].forEach(sel => {
             const el = panel.querySelector(sel);
             if (el) {
@@ -3669,6 +3692,169 @@ class TerminalUI extends HTMLElement {
         };
     }
 
+    // --- Profile icon ---
+    // this._icon is what the open panel shows; it is stored on Save.
+
+    _storedIcon() {
+        try { return localStorage.getItem(ICON_KEY) || ''; } catch (e) { return ''; }
+    }
+
+    _setUpIconPicker(panel) {
+        panel.querySelectorAll('#settings-icon-kind button').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                this._iconTab = btn.dataset.kind;
+                const stored = this._storedIcon();
+                // Back to what was saved, if it is of this kind.
+                if (iconKind(stored) === this._iconTab) this._icon = stored;
+                else if (this._iconTab === 'emoji') this._icon = EMOJI[0];
+                else if (this._iconTab === 'letter') this._icon = LETTER_COLORS[0];
+                this._drawIconPicker();
+                this._profileEdited();
+            });
+        });
+        panel.querySelector('#settings-username').addEventListener('input', () => this._drawIconPreview());
+        const file = panel.querySelector('#settings-icon-file');
+        file.addEventListener('change', async () => {
+            const picked = file.files[0];
+            file.value = ''; // so the same file can be picked again
+            if (!picked) return;
+            try {
+                this._icon = await shrinkPhoto(picked);
+                this._drawIconPicker();
+                this._profileEdited();
+            } catch (err) {
+                this._profileEdited('Cannot use that picture. Try a JPEG or PNG.', 'err');
+            }
+        });
+    }
+
+    _profileEdited(text = 'Unsaved changes are discarded on close', state = '') {
+        const status = this.querySelector('#settings-profile-status');
+        if (!status) return;
+        status.textContent = text;
+        if (state) status.setAttribute('data-state', state);
+        else status.removeAttribute('data-state');
+    }
+
+    _resetIconPicker() {
+        this._icon = this._storedIcon();
+        this._iconTab = iconKind(this._icon);
+        this._drawIconPicker();
+    }
+
+    _drawIconPreview() {
+        const el = this.querySelector('#settings-icon-preview');
+        if (!el) return;
+        const icon = this._icon || '';
+        const kind = iconKind(icon);
+        el.replaceChildren();
+        el.style.background = kind === 'letter' ? (icon || LETTER_COLORS[0]) : '';
+        el.classList.toggle('settings-panel__avatar--emoji', kind === 'emoji');
+        if (kind === 'photo') {
+            const img = document.createElement('img');
+            img.alt = '';
+            img.src = icon;
+            el.append(img);
+        } else {
+            const name = this.querySelector('#settings-username').value.trim();
+            el.textContent = kind === 'emoji' ? icon : (name[0] || '?').toUpperCase();
+        }
+    }
+
+    _drawIconPicker() {
+        this._drawIconPreview();
+        this.querySelectorAll('#settings-icon-kind button').forEach((btn) => {
+            const on = btn.dataset.kind === this._iconTab;
+            btn.classList.toggle('selected', on);
+            btn.setAttribute('aria-pressed', String(on));
+        });
+        const box = this.querySelector('#settings-icon-choices');
+        if (!box) return;
+        box.replaceChildren();
+        if (this._iconTab === 'photo') {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'settings-panel__btn settings-panel__btn--secondary';
+            btn.textContent = iconKind(this._icon) === 'photo' ? 'Change photo' : 'Choose a photo';
+            btn.addEventListener('click', () => this.querySelector('#settings-icon-file').click());
+            box.append(btn);
+            return;
+        }
+        const emoji = this._iconTab === 'emoji';
+        for (const value of emoji ? EMOJI : LETTER_COLORS) {
+            const btn = document.createElement('button');
+            btn.type = 'button';
+            btn.className = 'settings-panel__icon-choice';
+            btn.setAttribute('aria-pressed', String(value === (this._icon || LETTER_COLORS[0])));
+            if (emoji) {
+                btn.textContent = value;
+            } else {
+                btn.style.background = value;
+                btn.setAttribute('aria-label', 'Color ' + value);
+            }
+            btn.addEventListener('click', () => {
+                this._icon = value;
+                this._drawIconPicker();
+                this._profileEdited();
+            });
+            box.append(btn);
+        }
+        if (emoji) {
+            const own = document.createElement('input');
+            own.type = 'text';
+            own.className = 'settings-panel__input settings-panel__icon-own';
+            own.placeholder = 'Any emoji';
+            own.setAttribute('aria-label', 'Any emoji');
+            own.value = EMOJI.includes(this._icon) ? '' : this._icon;
+            own.addEventListener('input', () => {
+                const e = firstEmoji(own.value);
+                if (!e) return;
+                this._icon = e;
+                box.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.textContent === e)));
+                this._drawIconPreview();
+                this._profileEdited();
+            });
+            box.append(own);
+        }
+    }
+
+    // Hand username and icon to the chat, which shows them once the chat is
+    // shared. It asks when it loads; we tell it again after every edit.
+    _sendChatProfile() {
+        const frame = this.querySelector('.terminal-ui__agent-chat-iframe');
+        if (!frame || !frame.contentWindow || !this.currentUserName) return;
+        let profile;
+        try { profile = readProfile(localStorage, this.currentUserName); } catch (e) { return; }
+        let origin;
+        try { origin = new URL(frame.src, window.location.href).origin; } catch (e) { return; }
+        if (origin === 'null') return; // about:blank
+        frame.contentWindow.postMessage({ type: 'agent-chat-profile', profile }, origin);
+    }
+
+    // The chat is shared and this browser still has the name it was given.
+    _askForName() {
+        const el = this.querySelector('.terminal-ui__name-notice');
+        const closed = 'swe-swe:name-notice-closed';
+        if (!el) return;
+        if (!this._chatShared || !isMadeUpName(this.currentUserName) || sessionStorage.getItem(closed)) {
+            el.hidden = true;
+            return;
+        }
+        el.querySelector('span').textContent = 'Teammates see you as ' + this.currentUserName + '.';
+        const [set, close] = el.querySelectorAll('button');
+        set.onclick = () => {
+            this.openSettingsPanel();
+            const input = this.querySelector('#settings-username');
+            input.focus();
+            input.select();
+        };
+        close.onclick = () => {
+            sessionStorage.setItem(closed, '1');
+            el.hidden = true;
+        };
+        el.hidden = false;
+    }
+
     _saveProfile() {
         const panel = this.querySelector('.settings-panel');
         if (!panel) return;
@@ -3696,6 +3882,15 @@ class TerminalUI extends HTMLElement {
             return;
         }
 
+        if (this._icon !== this._storedIcon()) {
+            try {
+                localStorage.setItem(ICON_KEY, this._icon);
+            } catch (e) {
+                this._profileEdited('This browser would not keep the icon: ' + e.message, 'err');
+                return;
+            }
+            this._sendChatProfile();
+        }
         if (userValid.name !== this.currentUserName) {
             this.setUsername(userValid.name);
         }
@@ -3860,6 +4055,7 @@ class TerminalUI extends HTMLElement {
         const usernameInput = panel.querySelector('#settings-username');
         const sessionInput = panel.querySelector('#settings-session');
         if (usernameInput) usernameInput.value = this._settingsSnapshot.username || '';
+        this._resetIconPicker();
         if (sessionInput) sessionInput.value = this._settingsSnapshot.sessionName || '';
         if (!silent) {
             const status = panel.querySelector('#settings-profile-status');
@@ -4767,9 +4963,12 @@ class TerminalUI extends HTMLElement {
 
     // Set username helper
     setUsername(name) {
+        if (name === this.currentUserName) return;
         this.currentUserName = name;
         localStorage.setItem('swe-swe-username', name);
         this.updateUsernameDisplay();
+        this._sendChatProfile();
+        this._askForName();
     }
 
     // Set session name helper (sends to server)
@@ -4795,6 +4994,7 @@ class TerminalUI extends HTMLElement {
         if (usernameInput) {
             usernameInput.value = this.currentUserName || '';
         }
+        this._resetIconPicker();
 
         // Session name
         const sessionInput = panel.querySelector('#settings-session');
@@ -5763,6 +5963,12 @@ class TerminalUI extends HTMLElement {
         window.addEventListener('focus', this._windowFocusHandler);
 
         // Listen for messages from iframes
+        // Name or icon edited in another tab: this one must not go on using
+        // the old one, or the chat would show the person switching names.
+        window.addEventListener('storage', (e) => {
+            if (e.key === 'swe-swe-username' && e.newValue) this.setUsername(e.newValue);
+            else if (e.key === ICON_KEY) this._sendChatProfile();
+        });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel
             if (e.data && e.data.type === 'swe-swe-session-ended') {
@@ -5777,6 +5983,16 @@ class TerminalUI extends HTMLElement {
                     // (same pattern as mobile keyboard sendKey)
                     this.sendKey(e.data.text || 'check_messages; i sent u a chat message');
                     setTimeout(() => this.sendKey('\r'), 300);
+                }
+            }
+            if (e.data && (e.data.type === 'agent-chat-profile-wanted' || e.data.type === 'agent-chat-shared')) {
+                const frame = this.querySelector('.terminal-ui__agent-chat-iframe');
+                if (!frame || e.source !== frame.contentWindow) return;
+                if (e.data.type === 'agent-chat-shared') {
+                    this._chatShared = true;
+                    this._askForName();
+                } else {
+                    this._sendChatProfile();
                 }
             }
             // Agent Chat reports which side the turn is on. It is the only
