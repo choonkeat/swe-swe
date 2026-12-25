@@ -30,6 +30,7 @@ var reservedEnvKeys = map[string]struct{}{
 	"BROWSER":                    {},
 	"AGENT_CHAT_PORT":            {},
 	"AGENT_CHAT_DISABLE":         {},
+	"AGENT_CHAT_AGENT":           {},
 	"PUBLIC_PORT":                {},
 	"BROWSER_CDP_PORT":           {},
 	"BROWSER_VNC_PORT":           {},

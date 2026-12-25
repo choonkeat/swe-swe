@@ -5,9 +5,10 @@
 ### Features
 
 - **Team portal**: see the sessions your teammates share and work in them from your own swe-swe; set it up under Settings > Team portal.
-- **Chat messages from teammates show whose machine they came from**, for everyone in the shared session and for the agent (needs agent-chat 0.27.0 or later).
+- **A shared chat shows who is who**: your username and an icon you pick (letter, emoji or photo, under the homepage's Settings > Profile), the agent's logo, and "Ann is typing" (needs agent-chat 0.28.0 or later).
+- **The homepage's Settings has sections**, laid out like Session Settings: Profile, Appearance, Team portal, Tunnel secrets and Environment variables.
 - **Pick the repo for the homepage Assistant**: a menu next to the agent choice starts it in any repo on this machine and remembers your pick.
-- **The homepage Assistant sits beside your sessions** on wide screens instead of above them, or takes the full width when there are none.
+- **The homepage Assistant always takes the full width**, and opening it puts the cursor in its text box.
 - **`/`, `@` and `:` in the homepage Assistant box** list the commands and files of the repo you picked, and emoji, before a session starts (needs agent-chat 0.27.0 or later).
 
 ## v2.46.0 - Edit in Place

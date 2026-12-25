@@ -64,6 +64,7 @@ async function expected(page, family) {
 async function openSettings(page) {
   await gear(page).click();
   await expect(page.locator('#settings-dialog-overlay')).toBeVisible();
+  await page.locator('#settings-dialog-overlay [data-tab="tunnel"]').click();
 }
 
 test.describe('tunnel status colour on the settings gear', () => {
@@ -235,7 +236,7 @@ test.describe('tunnel status colour on the settings gear', () => {
 
       await expect(gear(page)).toHaveClass(new RegExp(`settings-gear--tunnel-${state}`));
       await expectGearColor(page, 'red');
-      const words = `Tunnel ${state} (identity rejected). Fix the Tunnel secrets below and Apply again.`;
+      const words = `Tunnel ${state} (identity rejected). Fix it under Tunnel secrets in the homepage Settings.`;
       await expect(gear(page)).toHaveAttribute('title', `Settings - ${words}`);
 
       await openSettings(page);

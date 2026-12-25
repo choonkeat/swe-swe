@@ -845,12 +845,13 @@ type SessionEnvParams struct {
 	WorkDir       string
 	SessionMode   string
 	SID           string // session UUID; used to scope GIT_CONFIG_GLOBAL per-session
+	Agent         string // the assistant's binary; agent-chat shows its name and logo
 }
 
 func buildSessionEnv(p SessionEnvParams) []string {
 	// SWE_TUNNEL_IDENTITY_KEY is the server's own secret (tunnel_runtime.go)
 	// and must never reach an agent, whichever way it arrived.
-	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", "SWE_TUNNEL_IDENTITY_KEY")
+	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", "SWE_TUNNEL_IDENTITY_KEY")
 	env = append(env,
 		"TERM=xterm-256color",
 		fmt.Sprintf("PORT=%d", p.PreviewPort),
@@ -882,6 +883,9 @@ func buildSessionEnv(p SessionEnvParams) []string {
 		} else {
 			env = append(env, "GIT_CONFIG_GLOBAL="+path)
 		}
+	}
+	if p.Agent != "" {
+		env = append(env, "AGENT_CHAT_AGENT="+p.Agent)
 	}
 	// Disable agent chat sidecar for non-chat sessions
 	if p.SessionMode != "chat" {
@@ -1697,6 +1701,7 @@ func (s *Session) RestartProcess(cmdStr string) error {
 		WorkDir:       s.WorkDir,
 		SessionMode:   s.SessionMode,
 		SID:           s.UUID,
+		Agent:         s.AssistantConfig.Binary,
 	})
 	// Mirror the initial-spawn env (see createSession): SESSION_UUID and the
 	// per-session MCP key must survive a restart, or the in-container shims
@@ -3249,7 +3254,9 @@ func main() {
 			if exists {
 				sessionWorkDir = existingSession.WorkDir
 			}
-			renderSessionPage(w, newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists))
+			page := newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists)
+			page.LinkGuest = requestCookieScope(r) != ""
+			renderSessionPage(w, page)
 			return
 		}
 
@@ -5889,6 +5896,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		WorkDir:       workDir,
 		SessionMode:   p.SessionMode,
 		SID:           p.UUID,
+		Agent:         cfg.Binary,
 	})
 	env = append(env, fmt.Sprintf("SESSION_UUID=%s", p.UUID))
 	// Per-session MCP auth key: authenticates this session's agent to the

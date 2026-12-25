@@ -153,7 +153,7 @@ SWE_SWE_PASSWORD=... SWE_AGENT_VIEW=off npx -y swe-swe up
 ```
 
 Open the homepage through whatever single-port door the sandbox gives you,
-open Settings, and paste into **Tunnel secrets**:
+open Settings > **Tunnel secrets**, and paste:
 
 ```
 SWE_TUNNEL_SERVER_URL=https://tunnel.example.com
@@ -167,9 +167,9 @@ connects and green once it is up; the stable
 Settings pane with a Copy button -- the same URL on every rebuild, since
 it depends only on the unique. Switch to it; every
 pane works there. The secrets never leave the server process, and no
-session inherits them. The **Session environment** pane next to it is the
+session inherits them. The **Environment variables** section below it is the
 place for values sessions should inherit. See
-[configuration.md](configuration.md#homepage-settings-tunnel-secrets-and-session-environment).
+[configuration.md](configuration.md#homepage-settings-tunnel-secrets-and-environment-variables).
 
 ## Browser stack (Agent View)
 

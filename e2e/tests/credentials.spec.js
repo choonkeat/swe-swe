@@ -560,7 +560,7 @@ test.describe('per-session SSH commit signing UI', () => {
     await page.evaluate(() => {
       document.querySelector('terminal-ui').dataset.localGpgOverrides = '';
     });
-    await switchSettingsTab(page, 'profile');
+    await switchSettingsTab(page, 'session');
     await switchSettingsTab(page, 'ssh');
     await expect(page.locator('#settings-cred-signing-local-overrides')).toHaveCount(0);
   });

@@ -59,7 +59,7 @@ test.describe('Login', () => {
     await page.click('#settings-btn');
     await Promise.all([
       page.waitForNavigation(),
-      page.click('.settings-logout-btn'),
+      page.click('#settings-logout'),
     ]);
 
     // Landed on the login page: the cookie was cleared.

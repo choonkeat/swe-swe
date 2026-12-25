@@ -9,7 +9,7 @@ set -euo pipefail
 #
 # E2E_PORTAL_IMAGE=<image>  use this image instead of building one
 # E2E_AGENT_CHAT_BIN=<file> use this linux/amd64 agent-chat, which must know
-#                           sender names, instead of the published one
+#                           people (profiles), instead of the published one
 # E2E_PORTAL_KEEP=1         leave the containers running afterwards
 #
 # Removes only what it created: its containers and networks. The image stays,

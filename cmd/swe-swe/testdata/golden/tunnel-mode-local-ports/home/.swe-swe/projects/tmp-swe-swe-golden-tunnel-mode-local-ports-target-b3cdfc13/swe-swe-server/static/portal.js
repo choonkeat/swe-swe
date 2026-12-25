@@ -4,6 +4,9 @@
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
 import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { chosenName, drawAvatar } from './modules/profile-editor.js';
+import { NAME_KEY } from './modules/profile.js';
+import { validateUsername } from './modules/validation.js';
 
 const POLL_MS = 3000;
 const $ = (id) => document.getElementById(id);
@@ -22,12 +25,38 @@ function el(tag, className, text) {
     return e;
 }
 
-function suggestedName() {
-    try {
-        return suggestedMachineName(localStorage.getItem('swe-swe-username'));
-    } catch (e) {
-        return ''; // no storage, no suggestion
+// Who you are in shared chats. Without a name yet, Host and Join ask for one.
+function renderYou() {
+    const name = chosenName();
+    const ask = !name && status.role === 'off';
+    show($('portal-ask-name'), ask);
+    show($('portal-you'), !ask);
+    drawAvatar($('portal-you-icon'), name);
+    $('portal-you-name').textContent = name ? 'Your team sees you as ' + name : 'Your team does not know your name yet';
+    $('portal-you-change').textContent = name ? 'Change' : 'Set your name';
+}
+
+// Store the name typed here. False = there is none yet, and it says so.
+function haveName() {
+    if (chosenName()) return true;
+    const input = $('portal-your-name');
+    const valid = validateUsername(input.value);
+    if (valid.valid) {
+        try {
+            localStorage.setItem(NAME_KEY, valid.name);
+        } catch (e) {
+            return true; // no storage: nothing to ask for again
+        }
+        renderYou();
+        return true;
     }
+    say(input.value.trim() ? valid.error + '.' : 'Type your name first.', true);
+    input.focus();
+    return false;
+}
+
+function suggestedName() {
+    return suggestedMachineName(chosenName() || $('portal-your-name').value);
 }
 
 // What the user is typing must survive the poll.
@@ -46,6 +75,7 @@ function renderSettings() {
     const pane = $('portal-pane');
     if (!pane) return;
     const role = status.role;
+    renderYou();
     renderName();
     show($('portal-off'), role === 'off');
     show($('portal-on'), role !== 'off');
@@ -179,6 +209,16 @@ function wireSettings() {
     address.addEventListener('input', warn);
     warn();
 
+    // The name was changed under Profile, or in another tab.
+    const again = () => {
+        if (!status) return;
+        renderYou();
+        renderName();
+    };
+    document.addEventListener('swe-swe-profile-saved', again);
+    window.addEventListener('storage', again);
+    $('portal-your-name').addEventListener('input', () => { if (status) renderName(); });
+
     const name = $('portal-name');
     const rename = $('portal-rename');
     name.addEventListener('input', () => {
@@ -196,9 +236,11 @@ function wireSettings() {
     });
 
     $('portal-host').addEventListener('click', (e) => {
+        if (!haveName()) return;
         act(e.currentTarget, 'host', { address: address.value, name: $('portal-name').value }, 'Hosting. Send the link to your team.');
     });
     $('portal-join').addEventListener('click', (e) => {
+        if (!haveName()) return;
         const link = $('portal-join-link');
         act(e.currentTarget, 'join', { link: link.value, name: $('portal-name').value }, '').then(() => {
             if (status && status.role === 'member') link.value = ''; // it contains the key

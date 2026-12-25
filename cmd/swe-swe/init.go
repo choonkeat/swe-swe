@@ -1760,8 +1760,9 @@ volumes:
 			content = []byte(processTerminalUITemplate(string(content), config.StatusBarFontSize, config.StatusBarFontFamily, config.TerminalFontSize, config.TerminalFontFamily))
 		}
 
-		// Process terminal-ui.css template with UI customization values
-		if hostFile == "templates/host/swe-swe-server/static/styles/terminal-ui.css" {
+		// Process the stylesheets with UI customization values
+		if hostFile == "templates/host/swe-swe-server/static/styles/terminal-ui.css" ||
+			hostFile == "templates/host/swe-swe-server/static/styles/settings-panel.css" {
 			content = []byte(processTerminalUITemplate(string(content), config.StatusBarFontSize, config.StatusBarFontFamily, config.TerminalFontSize, config.TerminalFontFamily))
 		}
 
