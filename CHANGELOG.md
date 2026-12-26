@@ -1,23 +1,14 @@
 # CHANGELOG
 
-## Unreleased
+## v2.47.0 - Good Company
 
 ### Features
 
-- **Team portal**: see the sessions your teammates share and work in them from your own swe-swe; set it up under Settings > Team portal.
-- **A shared chat shows who is who**: your username and an icon you pick (letter, emoji or photo, under the homepage's Settings > Profile), the agent's logo, and "Ann is typing" (needs agent-chat 0.28.0 or later).
-- **The homepage's Settings has sections**, laid out like Session Settings: Profile, Appearance, Team portal, Tunnel secrets and Environment variables.
-- **Pick the repo for the homepage Assistant**: a menu next to the agent choice starts it in any repo on this machine and remembers your pick.
-- **The homepage Assistant always takes the full width**, and opening it puts the cursor in its text box.
-- **`/`, `@` and `:` in the homepage Assistant box** list the commands and files of the repo you picked, and emoji, before a session starts (needs agent-chat 0.27.0 or later).
-- **`/swe-swe:assistant-mode` starts new work that changes files in its own worktree**, so sessions do not edit the same checkout.
-- **There is only ever one Assistant**: the server records which session it is, so a session merely named "Assistant ..." no longer takes over the homepage box, and starting a second one links to the first.
-- **"Agent stuck?" offers Look and Nudge** in sessions and the homepage Assistant, and a nudge that cannot reach the agent says so (needs agent-chat 0.28.0 or later).
-- **A message from another session shows that session's name in the chat**, and the agent is told who wrote each message: you, another user, or a session (needs agent-chat 0.28.0 or later).
-
-### Removed
-
-- **Sharing a session by link and password** is gone, replaced by the Team portal.
+- **Team portal**: see and work in the sessions your teammates share from your own swe-swe, with everyone's username and icon in the chat; it replaces sharing a session by link and password.
+- **Assistant on the homepage**: chat with one Assistant above your session list, using the agent and repo you pick.
+- **"Agent stuck?" offers Look and Nudge**, to see what the agent is doing or prod it to read your message.
+- **Preview button on homepage session cards** while the session's app is running.
+- **A phone's screen stays on while messages are read aloud.**
 
 ### Fixes
 
