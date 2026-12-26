@@ -9746,6 +9746,14 @@ func gitHasCommittedFile(workDir, path string) bool {
 	if workDir == "" || path == "" {
 		return false
 	}
+	// Ask from the log's own folder: it may be in another repo than the session
+	// (agent-chats/ as its own clone), or outside the session's worktree, where
+	// git refuses the path. A folder that is gone leaves workDir to answer.
+	if dir := filepath.Dir(path); filepath.IsAbs(path) {
+		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
+			workDir = dir
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), gitCommittedFileTimeout)
 	defer cancel()
 	// --max-count=1 applies after the pathspec filter, so this stops at the

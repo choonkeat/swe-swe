@@ -18,6 +18,10 @@
 
 - **Sharing a session by link and password** is gone, replaced by the Team portal.
 
+### Fixes
+
+- **Ending a session no longer offers to commit a chat log that is already committed** when the logs are kept in their own separate repo.
+
 ## v2.46.0 - Edit in Place
 
 ### Features
