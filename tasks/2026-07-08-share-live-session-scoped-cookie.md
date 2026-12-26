@@ -1,5 +1,7 @@
 # Share a single live session via scoped-cookie link + password
 
+> Removed after v2.46.0: the Team portal replaces it. Kept as a record.
+
 Executable task plan for `/swe-swe:execute-step-by-step` (via
 `/swe-swe:execute-in-worktree tasks/2026-07-08-share-live-session-scoped-cookie.md`).
 Log convention: `tasks/2026-07-08-share-live-session-scoped-cookie.md-phase{N}.log`.

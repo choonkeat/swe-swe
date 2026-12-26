@@ -135,6 +135,16 @@ test('host, join and share', async () => {
   await expect(guest.locator('#team-sessions-list')).toContainText(`Nobody on ${HUB} is sharing`);
   await share(true);
   await expect(card()).toContainText("On Owner's laptop", { timeout: 15_000 });
+
+  // Share session, in the session's own Settings.
+  await owner.locator('settings-gear button').first().click();
+  await owner.locator('.settings-panel__nav-item[data-tab="share"]').click();
+  const pane = owner.locator('.settings-panel__pane[data-pane="share"]');
+  await expect(pane.locator('#settings-portal-share')).toContainText(`Shared on ${HUB}`);
+  await expect(pane.locator('#settings-portal-share-box')).toBeChecked();
+  await expect(pane.locator('#settings-portal-none')).toBeHidden();
+  await owner.screenshot({ path: test.info().outputPath('share-with-portal.png') });
+  await owner.keyboard.press('Escape');
 });
 
 test('renaming a machine keeps everyone connected', async () => {

@@ -127,7 +127,7 @@ on the server, and a saved pane collapses to a line count until you press Edit.
   the whole `SWE_TUNNEL_*` namespace are refused and reported back.
 
 The two endpoints behind the panes, `POST /api/server/tunnel` and
-`POST /api/server/env`, are cookie-gated and denied to shared-session guests.
+`POST /api/server/env`, are cookie-gated.
 
 ## Environment Variables
 

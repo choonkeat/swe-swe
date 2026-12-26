@@ -83,7 +83,7 @@ func TestRequireAuthCookieWithAgentChatProxy(t *testing.T) {
 	target, _ := url.Parse(upstream.URL)
 
 	secret := "proxy-test-secret"
-	handler := corsWrapper(requireAuthCookie(secret, scopeIs("test-session"), agentChatProxyHandler(target)))
+	handler := corsWrapper(requireAuthCookie(secret, agentChatProxyHandler(target)))
 
 	// 1. No cookie -> 401, upstream not touched.
 	req := httptest.NewRequest("GET", "/", nil)
@@ -178,7 +178,7 @@ func TestVNCAuthWrapBlocksWebSocketUpgradeWithoutCookie(t *testing.T) {
 	target, _ := url.Parse(upstream.URL)
 
 	rp := httputil.NewSingleHostReverseProxy(target)
-	handler := requireAuthCookie("vnc-secret", scopeIs("test-session"), rp)
+	handler := requireAuthCookie("vnc-secret", rp)
 
 	req := httptest.NewRequest("GET", "/websockify", nil)
 	req.Header.Set("Connection", "Upgrade")
@@ -211,7 +211,7 @@ func TestVNCAuthWrapAllowsWebSocketUpgradeWithCookie(t *testing.T) {
 
 	rp := httputil.NewSingleHostReverseProxy(target)
 	secret := "vnc-secret"
-	handler := requireAuthCookie(secret, scopeIs("test-session"), rp)
+	handler := requireAuthCookie(secret, rp)
 
 	req := httptest.NewRequest("GET", "/websockify", nil)
 	req.AddCookie(&http.Cookie{Name: authCookieName, Value: authSignCookie(secret)})
@@ -343,12 +343,12 @@ func TestVNCSameOriginPathRoute(t *testing.T) {
 		t.Errorf("websockify upgrade with no cookie succeeded -- auth bypass on the upgrade path")
 	}
 
-	// d. A guest shared a DIFFERENT session must not reach this one.
-	guest := &http.Cookie{Name: authCookieName, Value: authSignScopedCookie(secret, "some-other-session")}
+	// d. Nor may a cookie from the removed link sharing, even for this session.
+	guest := &http.Cookie{Name: authCookieName, Value: oldGuestCookie(secret, uuid)}
 	resp = get("/vnc_lite.html", guest)
 	resp.Body.Close()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Errorf("GET /vnc_lite.html as a guest of another session: got %d, want 403", resp.StatusCode)
+	if resp.StatusCode == http.StatusOK {
+		t.Errorf("GET /vnc_lite.html with an old guest cookie: got 200")
 	}
 }
 
@@ -374,7 +374,7 @@ func TestVNCPortListenerAnswersProbe(t *testing.T) {
 	}
 
 	sess := &Session{UUID: "vnc-probe-sess", Assistant: "claude"}
-	handler := newVNCPortHandler(sess, vncProxyPort(vncPort), newVNCReverseProxy(sess, vncPort), "vnc-secret")
+	handler := newVNCPortHandler(sess, newVNCReverseProxy(sess, vncPort), "vnc-secret")
 
 	req := httptest.NewRequest("GET", "/__probe__", nil)
 	rr := httptest.NewRecorder()

@@ -101,12 +101,3 @@ func TestHandleServerEnvAPI(t *testing.T) {
 		t.Errorf("DELETE: %d", rr.Code)
 	}
 }
-
-// Shared-session guests are denied both homepage-settings endpoints.
-func TestScopedPathDeniesServerSettings(t *testing.T) {
-	for _, p := range []string{"/api/server/tunnel", "/api/server/env"} {
-		if scopedPathAllowed("some-uuid", p) {
-			t.Errorf("guest must be denied %s", p)
-		}
-	}
-}

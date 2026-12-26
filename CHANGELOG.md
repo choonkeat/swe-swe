@@ -14,6 +14,10 @@
 - **There is only ever one Assistant**: the server records which session it is, so a session merely named "Assistant ..." no longer takes over the homepage box, and starting a second one links to the first.
 - **"Agent stuck?" offers Look and Nudge** in sessions and the homepage Assistant, and a nudge that cannot reach the agent says so (needs agent-chat 0.28.0 or later).
 
+### Removed
+
+- **Sharing a session by link and password** is gone, replaced by the Team portal.
+
 ## v2.46.0 - Edit in Place
 
 ### Features

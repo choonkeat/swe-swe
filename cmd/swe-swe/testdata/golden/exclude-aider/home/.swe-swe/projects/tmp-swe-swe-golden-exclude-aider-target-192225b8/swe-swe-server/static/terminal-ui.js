@@ -2,7 +2,7 @@ import { formatDuration, formatFileSize, escapeHtml, escapeFilename } from './mo
 import { validateUsername, validateSessionName } from './modules/validation.js';
 import { deriveShellUUID } from './modules/uuid.js';
 import { ICON_KEY, isMadeUpName, readProfile } from './modules/profile.js';
-import { drawAvatar, mountProfileEditor } from './modules/profile-editor.js';
+import { drawAvatar } from './modules/profile-editor.js';
 import { getBaseUrl, buildShellUrl, buildPreviewUrl, buildProxyUrl, buildAgentChatUrl, setAgentChatSessionParams, buildFilesUrl, buildFilesPathUrl, buildFilesHomeUrl, buildVNCUrl, buildPortBasedVNCUrl, buildSubdomainVNCUrl, buildVNCViewerUrl, buildPortBasedPreviewUrl, buildPortBasedAgentChatUrl, buildPortBasedFilesUrl, buildPortBasedProxyUrl, buildSubdomainPreviewUrl, buildSubdomainAgentChatUrl, buildSubdomainFilesUrl, accessedViaTunnel, getDebugQueryString, logicalToVhostLabel, buildVhostPreviewUrl, parseLogicalInput } from './modules/url-builder.js';
 import { makeProbe, proxyCandidates, resolveProxyBase } from './modules/proxy-base.js';
 import { agentViewKnown, agentViewLive, agentViewUnavailablePath, filesPaneKnown, previewRevealAction } from './modules/pane-availability.js';
@@ -857,9 +857,6 @@ class TerminalUI extends HTMLElement {
                                 <button class="settings-panel__nav-item settings-panel__nav-item--active" role="tab" data-tab="session" aria-selected="true">
                                     <span class="settings-panel__nav-label">Session</span>
                                 </button>
-                                <button class="settings-panel__nav-item" role="tab" data-tab="profile" aria-selected="false" ${this._linkGuest() ? '' : 'hidden'}>
-                                    <span class="settings-panel__nav-label">Profile</span>
-                                </button>
                                 <button class="settings-panel__nav-item" role="tab" data-tab="appearance" aria-selected="false">
                                     <span class="settings-panel__nav-label">Appearance</span>
                                 </button>
@@ -883,13 +880,6 @@ class TerminalUI extends HTMLElement {
                                 </button>
                             </nav>
                             <div class="settings-panel__pane-host">
-                                <!-- PROFILE: only for a share-link guest; everybody else has it
-                                     on the homepage, which a guest cannot open. -->
-                                <section class="settings-panel__pane" data-pane="profile" role="tabpanel" hidden>
-                                    <h3 class="settings-panel__pane-title">Profile</h3>
-                                    <p class="settings-panel__pane-sub">Shown with your messages in chats shared with teammates. Kept in this browser.</p>
-                                    <div id="profile-editor"></div>
-                                </section>
                                 <!-- SESSION -->
                                 <section class="settings-panel__pane settings-panel__pane--active" data-pane="session" role="tabpanel">
                                     <h3 class="settings-panel__pane-title">Session</h3>
@@ -906,12 +896,11 @@ class TerminalUI extends HTMLElement {
                                         <label class="settings-panel__label" for="settings-session">Session name</label>
                                         <input type="text" id="settings-session" class="settings-panel__input" placeholder="Enter session name" maxlength="256">
                                     </div>
-                                    <!-- Session UUID, read-only + one-tap copy. Reuses the
-                                         Share pane's copyrow markup so the panel-wide
-                                         [data-copy-target] handler picks it up for free. -->
+                                    <!-- Session UUID, read-only + one-tap copy. The
+                                         panel-wide [data-copy-target] handler does the copying. -->
                                     <div class="settings-panel__field-row settings-panel__field-row--stacked">
                                         <label class="settings-panel__label" for="settings-session-id">Session ID</label>
-                                        <div class="settings-panel__share-copyrow">
+                                        <div class="settings-panel__copyrow">
                                             <input type="text" id="settings-session-id" class="settings-panel__input" readonly>
                                             <button class="settings-panel__btn settings-panel__btn--secondary" data-copy-target="settings-session-id" type="button">Copy</button>
                                         </div>
@@ -1057,31 +1046,13 @@ class TerminalUI extends HTMLElement {
                                             <span>Shared on <span id="settings-portal-share-host"></span></span>
                                         </label>
                                         <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can see this session and has full control of it. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
-                                        <span class="settings-panel__pane-status" id="settings-portal-share-status" aria-live="polite"></span>
                                     </div>
-                                    <h3 class="settings-panel__pane-title">Share this session</h3>
-                                    <p class="settings-panel__pane-sub">Create a link and password that let one other person join <strong>this</strong> session as a full participant. They can only reach this session &mdash; not the other sessions on the homepage, not new sessions, not recordings. The link stops working the moment this session ends.</p>
-                                    <div class="settings-panel__pane-footer">
-                                        <span class="settings-panel__pane-status" id="settings-share-status"></span>
-                                        <button class="settings-panel__btn settings-panel__btn--primary" id="settings-share-create" type="button">Create share link</button>
+                                    <div id="settings-portal-none" hidden>
+                                        <h3 class="settings-panel__pane-title">Share this session</h3>
+                                        <p class="settings-panel__pane-sub">Teammates with their own swe-swe can join this session through a team portal. This machine is not on one yet.</p>
+                                        <a class="settings-panel__btn settings-panel__btn--secondary" id="settings-portal-setup" href="/#settings/team" target="_blank" rel="noopener">Set up a team portal</a>
                                     </div>
-                                    <div class="settings-panel__share-result" id="settings-share-result" hidden>
-                                        <div class="settings-panel__field-row settings-panel__field-row--stacked">
-                                            <label class="settings-panel__label" for="settings-share-url">Link</label>
-                                            <div class="settings-panel__share-copyrow">
-                                                <input type="text" id="settings-share-url" class="settings-panel__input" readonly>
-                                                <button class="settings-panel__btn settings-panel__btn--secondary" data-copy-target="settings-share-url" type="button">Copy</button>
-                                            </div>
-                                        </div>
-                                        <div class="settings-panel__field-row settings-panel__field-row--stacked">
-                                            <label class="settings-panel__label" for="settings-share-password">Password</label>
-                                            <div class="settings-panel__share-copyrow">
-                                                <input type="text" id="settings-share-password" class="settings-panel__input" readonly>
-                                                <button class="settings-panel__btn settings-panel__btn--secondary" data-copy-target="settings-share-password" type="button">Copy</button>
-                                            </div>
-                                        </div>
-                                        <p class="settings-panel__hint settings-panel__hint--inline">Send the link and password to your guest over a trusted channel. Anyone with both can act as a full participant in this session.</p>
-                                    </div>
+                                    <span class="settings-panel__pane-status" id="settings-portal-share-status" aria-live="polite"></span>
                                 </section>
                             </div>
                         </div>
@@ -3121,12 +3092,6 @@ class TerminalUI extends HTMLElement {
             status.removeAttribute('data-state');
         });
         panel.querySelector('#settings-you-change').addEventListener('click', () => this._editProfile());
-        if (this._linkGuest()) {
-            this._profileEditor = mountProfileEditor(panel.querySelector('#profile-editor'), (name) => {
-                this.setUsername(name);
-                this._profileChanged(); // the icon may be all that changed
-            });
-        }
 
         // Theme mode toggle (light/dark/system) -- live preview only
         this.setupThemeToggle();
@@ -3149,11 +3114,7 @@ class TerminalUI extends HTMLElement {
             portalShareBox.addEventListener('change', () => this._syncPortalShare(portalShareBox.checked));
         }
 
-        // Share pane: create the guest link, plus per-field copy buttons.
-        const shareCreate = panel.querySelector('#settings-share-create');
-        if (shareCreate) {
-            shareCreate.addEventListener('click', () => this._createShareLink());
-        }
+        // Per-field copy buttons.
         panel.querySelectorAll('[data-copy-target]').forEach(btn => {
             btn.addEventListener('click', () => {
                 const el = panel.querySelector('#' + btn.dataset.copyTarget);
@@ -3703,21 +3664,10 @@ class TerminalUI extends HTMLElement {
 
     // --- Who you are ---
 
-    // Somebody who came by a share link has only this session, no homepage.
-    _linkGuest() {
-        return this.hasAttribute('data-link-guest');
-    }
-
     // The homepage's Settings has your name and icon. It opens beside the
     // session, which hears of the change through the storage event.
     _editProfile() {
-        if (!this._linkGuest()) {
-            window.open('/#settings/profile', '_blank', 'noopener');
-            return;
-        }
-        if (!this.isSettingsPanelOpen()) this.openSettingsPanel();
-        this._switchSettingsTab('profile');
-        this.querySelector('#settings-username').focus();
+        window.open('/#settings/profile', '_blank', 'noopener');
     }
 
     _profileChanged() {
@@ -3840,14 +3790,15 @@ class TerminalUI extends HTMLElement {
     }
 
     // "Shared on {hostname}" in the Share pane. No argument reads the current
-    // state; true/false changes it. Stays hidden without a team portal, and for
-    // a shared-link guest, whom the server refuses.
+    // state; true/false changes it. Without a team portal the pane says how to
+    // get one.
     _syncPortalShare(shared) {
         const panel = this.querySelector('.settings-panel');
         const row = panel && panel.querySelector('#settings-portal-share');
         if (!row || !this.sessionUUID) return;
         const box = row.querySelector('#settings-portal-share-box');
-        const status = row.querySelector('#settings-portal-share-status');
+        const none = panel.querySelector('#settings-portal-none');
+        const status = panel.querySelector('#settings-portal-share-status');
         const changing = typeof shared === 'boolean';
         box.disabled = changing;
         status.textContent = '';
@@ -3860,6 +3811,7 @@ class TerminalUI extends HTMLElement {
             .then(resp => resp.ok ? resp.json() : Promise.reject(new Error('HTTP ' + resp.status)))
             .then(data => {
                 row.hidden = !data.hostname;
+                none.hidden = !!data.hostname;
                 row.querySelector('#settings-portal-share-host').textContent = data.hostname;
                 box.checked = data.shared;
                 if (changing) {
@@ -3868,61 +3820,12 @@ class TerminalUI extends HTMLElement {
                 }
             })
             .catch(err => {
-                if (!changing) { row.hidden = true; return; }
-                box.checked = !shared;
-                status.textContent = 'Not changed: ' + err.message;
+                if (changing) box.checked = !shared;
+                else row.hidden = none.hidden = true;
+                status.textContent = (changing ? 'Not changed: ' : 'Could not check the team portal: ') + err.message;
                 status.setAttribute('data-state', 'err');
             })
             .finally(() => { box.disabled = false; });
-    }
-
-    _createShareLink() {
-        const panel = this.querySelector('.settings-panel');
-        if (!panel) return;
-        const status = panel.querySelector('#settings-share-status');
-        const result = panel.querySelector('#settings-share-result');
-        const urlInput = panel.querySelector('#settings-share-url');
-        const pwInput = panel.querySelector('#settings-share-password');
-        const btn = panel.querySelector('#settings-share-create');
-
-        const uuid = this.sessionUUID;
-        if (!uuid) {
-            if (status) {
-                status.textContent = 'Session not ready yet.';
-                status.setAttribute('data-state', 'err');
-            }
-            return;
-        }
-
-        if (status) {
-            status.textContent = 'Creating...';
-            status.removeAttribute('data-state');
-        }
-        if (btn) btn.disabled = true;
-
-        fetch('/api/session/' + encodeURIComponent(uuid) + '/share', { method: 'POST' })
-            .then(resp => {
-                if (!resp.ok) throw new Error('HTTP ' + resp.status);
-                return resp.json();
-            })
-            .then(data => {
-                if (urlInput) urlInput.value = data.url || '';
-                if (pwInput) pwInput.value = data.password || '';
-                if (result) result.removeAttribute('hidden');
-                if (status) {
-                    status.textContent = 'Link ready. Send both to your guest.';
-                    status.setAttribute('data-state', 'ok');
-                }
-            })
-            .catch(err => {
-                if (status) {
-                    status.textContent = 'Could not create link: ' + err.message;
-                    status.setAttribute('data-state', 'err');
-                }
-            })
-            .finally(() => {
-                if (btn) btn.disabled = false;
-            });
     }
 
     _revertSession({ silent = false } = {}) {
@@ -4863,7 +4766,6 @@ class TerminalUI extends HTMLElement {
         if (!panel) return;
 
         this._profileChanged();
-        this._profileEditor?.reset();
 
         // Session name
         const sessionInput = panel.querySelector('#settings-session');

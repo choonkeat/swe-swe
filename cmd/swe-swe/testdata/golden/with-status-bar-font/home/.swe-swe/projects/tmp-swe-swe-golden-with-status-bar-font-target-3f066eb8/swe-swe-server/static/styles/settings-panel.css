@@ -261,27 +261,14 @@
     opacity: 0.55;
 }
 
-/* Share pane: link/password with an inline copy button. */
-.settings-panel__share-result {
-    margin-top: 16px;
-    display: flex;
-    flex-direction: column;
-    gap: 14px;
-}
-
-/* The `display: flex` above would otherwise defeat the `hidden` attribute,
-   leaving empty Link/Password fields visible before a link is created. */
-.settings-panel__share-result[hidden] {
-    display: none;
-}
-
-.settings-panel__share-copyrow {
+/* A read-only value with an inline copy button. */
+.settings-panel__copyrow {
     display: flex;
     gap: 8px;
     align-items: center;
 }
 
-.settings-panel__share-copyrow > .settings-panel__input {
+.settings-panel__copyrow > .settings-panel__input {
     flex: 1;
     min-width: 0;
 }
@@ -386,6 +373,7 @@
 
 /* Generic buttons inside the panel */
 .settings-panel__btn {
+    text-decoration: none; /* some are links */
     border: 0;
     padding: 8px 16px;
     border-radius: 6px;
