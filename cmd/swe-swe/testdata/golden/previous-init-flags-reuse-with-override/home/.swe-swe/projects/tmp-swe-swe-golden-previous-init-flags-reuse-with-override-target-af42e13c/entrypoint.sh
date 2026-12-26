@@ -104,12 +104,13 @@ tp=$(printf '%s' "$input" | jq -r '.transcript_path // empty')
 # a type:user line that is not a tool_result. An agent-chat reply arrives as a
 # tool_result carrying "User said:"/"User responded:" (agent-chat <= 0.18) or
 # "Your user typed:"/"Your user said aloud"/"Your user replied:"/"Another
-# agent session wrote this" (the tagged-message format) and also starts a
+# agent session wrote this" (the tagged-message format), or "Another user, Ann,
+# said:" (a teammate, agent-chat >= 0.28), and also starts a
 # turn -- without that anchor, back-to-back chat replies share one turn start
 # and an earlier send covers the newer turn. Both wordings stay matched, so
 # this works with whichever agent-chat npx resolves.
 n=$(awk '/"type":"user"/ {
-  if (!/"tool_result"/ || /User said:|User responded:|Your user typed:|Your user said aloud|Your user replied:|Another agent session wrote this/) last = NR
+  if (!/"tool_result"/ || /User said:|User responded:|Your user typed:|Your user said aloud|Your user replied:|Another agent session wrote this|Another user(, [^:]*,)? said:/) last = NR
 } END { if (last) print last }' "$tp")
 [ -n "$n" ] || exit 0
 turn=$(tail -n +"$n" "$tp")

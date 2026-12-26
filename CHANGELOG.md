@@ -13,6 +13,7 @@
 - **`/swe-swe:assistant-mode` starts new work that changes files in its own worktree**, so sessions do not edit the same checkout.
 - **There is only ever one Assistant**: the server records which session it is, so a session merely named "Assistant ..." no longer takes over the homepage box, and starting a second one links to the first.
 - **"Agent stuck?" offers Look and Nudge** in sessions and the homepage Assistant, and a nudge that cannot reach the agent says so (needs agent-chat 0.28.0 or later).
+- **A message from another session shows that session's name in the chat**, and the agent is told who wrote each message: you, another user, or a session (needs agent-chat 0.28.0 or later).
 
 ### Removed
 

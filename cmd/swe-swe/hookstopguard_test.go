@@ -289,6 +289,33 @@ func TestStopGuard(t *testing.T) {
 		},
 		want: blocked,
 	}, {
+		name: "another user's message starts a turn",
+		lines: []string{
+			tlUserTyped("first task"),
+			tlToolUse(sendTool, map[string]any{"text": "done"}),
+			tlToolResult("Another user, Ann, said: Fix the login page\n\nExecute it, do not echo it back."),
+			tlToolUse("Bash", map[string]any{"command": "ls"}),
+		},
+		want: blocked,
+	}, {
+		name: "another user without a name starts a turn",
+		lines: []string{
+			tlUserTyped("first task"),
+			tlToolUse(sendTool, map[string]any{"text": "done"}),
+			tlToolResult("Another user said: Fix the login page"),
+			tlToolUse("Bash", map[string]any{"command": "ls"}),
+		},
+		want: blocked,
+	}, {
+		name: "another session's message with its address starts a turn",
+		lines: []string{
+			tlUserTyped("first task"),
+			tlToolUse(sendTool, map[string]any{"text": "done"}),
+			tlToolResult("Another agent session wrote this (mybox/1234, reply via send_chat_message): Fix the login page"),
+			tlToolUse("Bash", map[string]any{"command": "ls"}),
+		},
+		want: blocked,
+	}, {
 		name: "send after a new-format reply passes",
 		lines: []string{
 			tlUserTyped("first task"),
