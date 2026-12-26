@@ -359,6 +359,35 @@ func TestGitHasCommittedFileOnBranchFromRemovedWorktree(t *testing.T) {
 	}
 }
 
+// The logs may live in a git repo of their own, which the session's repo ignores
+// and which a worktree session is not even inside. That repo has the answer.
+func TestGitHasCommittedFileInItsOwnRepo(t *testing.T) {
+	repo, run := newChatLogRepo(t)
+	wt := filepath.Join(t.TempDir(), "wt")
+	run("worktree", "add", "-q", "-b", "work", wt)
+	logs := filepath.Join(repo, "agent-chats")
+	logPath := filepath.Join(logs, "2026-12", "log.md")
+	if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(logPath, []byte("# log\n"), 0644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	run("init", "-q", logs)
+	check := func(want bool) {
+		t.Helper()
+		for _, workDir := range []string{repo, wt} {
+			if got := gitHasCommittedFile(workDir, logPath); got != want {
+				t.Errorf("from %s: committed = %v, want %v", workDir, got, want)
+			}
+		}
+	}
+	check(false)
+	run("-C", logs, "add", ".")
+	run("-C", logs, "-c", "user.email=test@example.com", "-c", "user.name=Test User", "commit", "-q", "-m", "log")
+	check(true)
+}
+
 // A log that exists on disk but in no commit anywhere is not committed -- this
 // is the case that must keep offering the commit/discard choice.
 func TestGitHasCommittedFileUncommitted(t *testing.T) {
