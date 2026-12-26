@@ -66,9 +66,9 @@ async function opened(found = NONE) {
     return w;
 }
 
-test('page load with no assistant: +, nothing started or loaded', async () => {
+test('page load with no assistant: a down chevron, nothing started or loaded', async () => {
     const w = await started(NONE, true);
-    assert.equal(w.icon(), 'plus');
+    assert.equal(w.icon(), 'down');
     assert.equal(w.last.open, false);
     assert.equal(w.last.available, true);
     assert.deepStrictEqual([w.calls.starters, w.calls.loaded.length, w.calls.prepares.length], [0, 0, 0]);
@@ -91,25 +91,23 @@ test('without a working pair the box stays away, even with an assistant', async 
     assert.equal(w.last.open, false);
 });
 
-test('open and closed again before writing: back to +', async () => {
+test('open and closed again before writing: back to a down chevron', async () => {
     const w = await opened();
     assert.equal(w.a.state(), 'starter');
     assert.equal(w.icon(), 'up');
     assert.deepStrictEqual(w.calls.prepares, [], 'opening the box starts no session');
     await w.a.toggle();
-    assert.equal(w.icon(), 'plus');
+    assert.equal(w.icon(), 'down');
     await w.a.toggle();
     assert.equal(w.calls.loaded.length, 1, 'the text box is kept');
 });
 
-test('the first letter starts one session quietly; closed, the box is a down chevron', async () => {
+test('the first letter starts one session quietly', async () => {
     const w = await opened();
     await Promise.all([w.a.onDraft(), w.a.onDraft()]);
     await w.a.onDraft();
     assert.deepStrictEqual(w.calls.prepares, [A]);
     assert.equal(w.a.state(), 'starter', 'the draft stays');
-    await w.a.toggle();
-    assert.equal(w.icon(), 'down');
 });
 
 test('after the unused session is closed, the next letter starts another', async () => {
@@ -122,6 +120,12 @@ test('after the unused session is closed, the next letter starts another', async
     assert.equal(w.calls.prepares.length, 2);
 });
 
+test('a session already prepared is used, not started again', async () => {
+    const w = await opened(PREPARED);
+    await w.a.onDraft();
+    assert.deepStrictEqual(w.calls.prepares, []);
+});
+
 test('a poll answered from before the first letter changes nothing', async () => {
     const w = await opened();
     let answer;
@@ -130,7 +134,8 @@ test('a poll answered from before the first letter changes nothing', async () =>
     await w.a.onDraft();
     answer();
     await polling;
-    assert.equal(w.last.exists, true);
+    await w.a.onDraft();
+    assert.equal(w.calls.prepares.length, 1, 'the session is still known');
 });
 
 test('a quiet start that fails says nothing and is not retried on every letter', async () => {
@@ -140,7 +145,6 @@ test('a quiet start that fails says nothing and is not retried on every letter',
     await w.a.onDraft();
     assert.equal(w.calls.prepares.length, 1);
     assert.deepStrictEqual(w.calls.posts, []);
-    assert.equal(w.last.exists, false);
     w.time = PREPARE_RETRY_MS;
     await w.a.onDraft();
     assert.equal(w.calls.prepares.length, 2);
@@ -177,8 +181,6 @@ test('another pair while running asks; Cancel puts the old one back', async () =
     assert.equal(w.a.state(), 'starter');
     assert.deepStrictEqual(w.picked, B, 'the new choice is kept');
     assert.equal(w.calls.listed, 1, 'the retired one shows up in the list');
-    await w.a.toggle();
-    assert.equal(w.icon(), 'plus', 'a retired assistant does not count');
 });
 
 test('End in the box asks, then offers a fresh box', async () => {
@@ -224,18 +226,14 @@ test('an assistant started elsewhere is offered, never swapped over a draft', as
     assert.equal(w.last.offer, null);
 });
 
-test('one started elsewhere turns a closed box into a down chevron', async () => {
+test('one started elsewhere leaves a closed box closed', async () => {
     const w = await started(NONE);
     w.found = RUNNING;
     await w.a.poll();
     assert.equal(w.icon(), 'down');
     assert.deepStrictEqual(w.calls.loaded, []);
-    w.found = PREPARED;
-    await w.a.poll();
-    assert.equal(w.icon(), 'down');
-    w.found = NONE;
-    await w.a.poll();
-    assert.equal(w.icon(), 'plus');
+    await w.a.toggle();
+    assert.deepStrictEqual(w.calls.loaded, [RUNNING.chatPath]);
 });
 
 test('when the assistant ends by itself, the box comes back', async () => {
