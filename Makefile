@@ -2,9 +2,17 @@
 
 build: build-cli
 
+# Each build of cmd/swe-swe caches a ~60MB archive per platform (it embeds the
+# dockerless payload) and Go keeps entries for 5 days, so the cache reached
+# 57GB. Drop big entries unused for 2 hours; Go rebuilds them on demand. Go
+# refreshes a used entry's mtime at most once an hour, so a 2 hour limit leaves
+# builds running in other sessions alone.
+PRUNE_GO_CACHE = find "$$(go env GOCACHE)" -type f -size +20M -mmin +120 -delete || true
+
 CONTAINER_TEMPLATES := cmd/swe-swe/templates/container
 
 test: ascii-check check-gomod-sync check-prctx-sync check-mcp-cli-proxy-sync check-mcp-sync check-swe-run-sync test-cli test-js test-www test-mcp-lazy-init test-mcp-cli-proxy test-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx test-swe-run
+	@$(PRUNE_GO_CACHE)
 
 # ASCII-only lint: fail if source files contain non-ASCII characters not in per-file allowlist
 # See scripts/ascii-allowlist.txt for the per-file character allowlist
@@ -537,6 +545,7 @@ build-cli: dockerless-payload
 	GOOS=darwin GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o ./dist/swe-swe.darwin-arm64 ./cmd/swe-swe
 	GOOS=windows GOARCH=amd64 go build -ldflags "$(LDFLAGS)" -o ./dist/swe-swe.windows-amd64.exe ./cmd/swe-swe
 	GOOS=windows GOARCH=arm64 go build -ldflags "$(LDFLAGS)" -o ./dist/swe-swe.windows-arm64.exe ./cmd/swe-swe
+	@$(PRUNE_GO_CACHE)
 
 # Golden file generation for testing
 GOLDEN_TESTDATA := ./cmd/swe-swe/testdata/golden
