@@ -1230,7 +1230,7 @@ class TerminalUI extends HTMLElement {
                                 <iframe class="terminal-ui__agent-chat-iframe"
                                         src="about:blank"
                                         sandbox="allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-downloads"
-                                        allow="microphone; autoplay; speech-synthesis; clipboard-write">
+                                        allow="microphone; autoplay; speech-synthesis; clipboard-write; screen-wake-lock">
                                 </iframe>
                             </div>
                         </div>
