@@ -5771,8 +5771,8 @@ class TerminalUI extends HTMLElement {
                 if (!this._chatBootstrapped && this.ws && this.ws.readyState === WebSocket.OPEN) {
                     this._chatBootstrapped = true;
                     if (this.assistant === 'claude') {
-                        // Claude is woken by a hook, with nothing typed. The
-                        // server types only if that hook is not running.
+                        // Claude is woken by a hook, never by typing. The
+                        // server logs it if that hook is not running.
                         this.sendJSON({ type: 'chat_wake' });
                         return;
                     }

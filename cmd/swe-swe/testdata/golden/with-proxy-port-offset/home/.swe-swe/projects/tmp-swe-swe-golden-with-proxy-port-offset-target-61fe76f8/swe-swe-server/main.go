@@ -6759,9 +6759,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 					log.Printf("Chat message from %s: %s", msg.UserName, msg.Text)
 				}
 			case "chat_wake":
-				// The page's first chat message. A Claude session has the chat
-				// wake helper, so the server decides whether to type.
-				wakeAgentForPushedChat(sess, true)
+				// The first chat message typed in a Claude session's page. The
+				// chat wake helper sees to it; nothing is typed.
+				warnUnlessChatWakeHelper(sess, chatWakeStart)
 			case "rename_session":
 				// Handle session rename request
 				if err := renameSession(sess, msg.Name); err != nil {
@@ -9915,8 +9915,16 @@ func wakeAgentForQueuedChat(sess *Session) {
 // the server (startSessionWithFirstMessage) passes true: no page typed it, so
 // no page will nudge, and the side session's tab is often already open. The
 // parked/unread checks below still keep a nudge from being typed needlessly.
+//
+// Nothing is ever typed into a Claude session: its chat wake helper wakes it
+// (chat_wake.go). Without that helper the message stays unread until the user
+// presses Nudge in the chat, which offers it after a minute.
 func wakeAgentForPushedChat(sess *Session, evenWithBrowser bool) {
 	if sess == nil || sess.AgentChatPort == 0 {
+		return
+	}
+	if sess.Assistant == "claude" {
+		warnUnlessChatWakeHelper(sess, chatWakeStart)
 		return
 	}
 	// A browser attached to this session types the nudge itself. Staying out of
@@ -9928,14 +9936,6 @@ func wakeAgentForPushedChat(sess *Session, evenWithBrowser bool) {
 		time.Sleep(chatNudgeDelay)
 		if !evenWithBrowser && sess.ClientCount() > 0 {
 			return
-		}
-		// The chat wake helper wakes the agent without typing. Type only if it
-		// is lost before the message is read.
-		for start := time.Now(); sess.chatWake.covers(); {
-			if !chatHasUnreadMessage(sess) || time.Since(start) > 10*time.Minute {
-				return
-			}
-			time.Sleep(chatNudgeDelay)
 		}
 		if agentIsParkedOnChat(sess) {
 			return

@@ -22,11 +22,12 @@ type chatWakeRig struct {
 func newChatWakeRig(t *testing.T) *chatWakeRig {
 	t.Helper()
 	orig := orchestratorCall
-	oDelay, oWake, oHold, oEvery, oGap, oSettle := chatNudgeDelay, chatWakeDelay, chatWakeHold, chatWakePollEvery, chatWakeGap, chatWakeSettle
+	oDelay, oWake, oHold, oEvery, oGap, oSettle, oStart, oSlack := chatNudgeDelay, chatWakeDelay, chatWakeHold, chatWakePollEvery, chatWakeGap, chatWakeSettle, chatWakeStart, chatWakeSlack
 	chatNudgeDelay, chatWakeDelay, chatWakeHold, chatWakePollEvery = 30*time.Millisecond, 30*time.Millisecond, 300*time.Millisecond, 5*time.Millisecond
-	chatWakeGap, chatWakeSettle = 100*time.Millisecond, 200*time.Millisecond
+	chatWakeGap, chatWakeSettle, chatWakeStart, chatWakeSlack = 100*time.Millisecond, 200*time.Millisecond, 50*time.Millisecond, 10*time.Millisecond
 	rig := &chatWakeRig{}
 	rig.sess, rig.typed = nudgeSession(t)
+	rig.sess.Assistant = "claude"
 	rig.say()
 	orchestratorCall = func(_ int, tool string, args any) (string, error) {
 		if rig.down.Load() {
@@ -54,7 +55,7 @@ func newChatWakeRig(t *testing.T) *chatWakeRig {
 		sessionsMu.Unlock()
 		time.Sleep(20 * time.Millisecond)
 		orchestratorCall = orig
-		chatNudgeDelay, chatWakeDelay, chatWakeHold, chatWakePollEvery, chatWakeGap, chatWakeSettle = oDelay, oWake, oHold, oEvery, oGap, oSettle
+		chatNudgeDelay, chatWakeDelay, chatWakeHold, chatWakePollEvery, chatWakeGap, chatWakeSettle, chatWakeStart, chatWakeSlack = oDelay, oWake, oHold, oEvery, oGap, oSettle, oStart, oSlack
 	})
 	return rig
 }
@@ -176,38 +177,60 @@ func TestChatWakeNeedsTheSessionsOwnKey(t *testing.T) {
 	}
 }
 
-// With a living helper nothing is typed; once it is lost, typing comes back.
-func TestChatWakeReplacesTyping(t *testing.T) {
-	t.Run("helper alive", func(t *testing.T) {
-		rig := newChatWakeRig(t)
-		rig.say(bubbleEvent{Type: "userMessage", ID: "m1"})
-		wakeAgentForPushedChat(rig.sess, true)
-		if code := rig.poll("id=a&new=1"); code != http.StatusOK {
-			t.Fatalf("%d, want 200", code)
-		}
-		rig.say(bubbleEvent{Type: "userMessage", ID: "m1"}, bubbleEvent{Type: "userMessagesConsumed", IDs: []string{"m1"}})
-		if got := rig.typed(); got != "" {
-			t.Errorf("typed %q although the helper woke the agent", got)
-		}
-	})
-	t.Run("helper woke the agent but nothing came of it", func(t *testing.T) {
-		rig := newChatWakeRig(t)
-		rig.say(bubbleEvent{Type: "userMessage", ID: "m1"})
-		wakeAgentForPushedChat(rig.sess, true)
-		if code := rig.poll("id=a&new=1"); code != http.StatusOK {
-			t.Fatalf("%d, want 200", code)
-		}
-		time.Sleep(chatWakeSettle)
-		if got := rig.typed(); !strings.Contains(got, chatNudgeText) {
-			t.Errorf("typed %q, want the wake-up line", got)
-		}
-	})
-	t.Run("no helper", func(t *testing.T) {
-		rig := newChatWakeRig(t)
-		rig.say(bubbleEvent{Type: "userMessage", ID: "m1"})
-		wakeAgentForPushedChat(rig.sess, true)
-		if got := rig.typed(); !strings.Contains(got, chatNudgeText) {
-			t.Errorf("typed %q, want the wake-up line", got)
-		}
-	})
+// Nothing is typed into a Claude session, helper or not; a missing helper is
+// logged instead.
+func TestChatWakeNeverTypesIntoClaude(t *testing.T) {
+	const noHelper = "no chat wake helper is running"
+	unread := bubbleEvent{Type: "userMessage", ID: "m1"}
+	tests := map[string]struct {
+		helper  func(*testing.T, *chatWakeRig)
+		wantLog bool
+	}{
+		"helper polling": {func(t *testing.T, r *chatWakeRig) {
+			go r.poll("id=a&new=1")
+		}, false},
+		"helper never came": {func(*testing.T, *chatWakeRig) {}, true},
+		"helper lost between polls": {func(t *testing.T, r *chatWakeRig) {
+			if code := r.poll("id=a&new=1"); code != http.StatusNoContent {
+				t.Fatalf("%d, want 204", code)
+			}
+			time.Sleep(2 * chatWakeGap)
+		}, true},
+	}
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			rig := newChatWakeRig(t)
+			logged := captureLog(t)
+			tt.helper(t, rig)
+			time.Sleep(10 * time.Millisecond)
+			if !tt.wantLog {
+				rig.parked.Store(true) // keep the helper polling throughout
+			}
+			rig.say(unread)
+			wakeAgentForPushedChat(rig.sess, true)
+			wakeAgentForQueuedChat(rig.sess)
+			time.Sleep(3 * chatWakeStart)
+			if got := strings.Contains(logged(), noHelper); got != tt.wantLog {
+				t.Errorf("logged %q = %v, want %v", noHelper, got, tt.wantLog)
+			}
+			if got := rig.typed(); got != "" {
+				t.Errorf("typed %q into a Claude session", got)
+			}
+		})
+	}
+}
+
+// A helper that woke Claude is used up; if no other follows, that is logged.
+func TestChatWakeLogsWhenNoHelperFollows(t *testing.T) {
+	rig := newChatWakeRig(t)
+	settle := chatWakeSettle
+	logged := captureLog(t)
+	rig.say(bubbleEvent{Type: "userMessage", ID: "m1"})
+	if code := rig.poll("id=a&new=1"); code != http.StatusOK {
+		t.Fatalf("%d, want 200", code)
+	}
+	time.Sleep(settle + chatWakeSlack + 50*time.Millisecond)
+	if !strings.Contains(logged(), "no chat wake helper is running") {
+		t.Errorf("log = %q", logged())
+	}
 }

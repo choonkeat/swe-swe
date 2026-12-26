@@ -13,9 +13,10 @@ import (
 //
 // Claude Code runs hook-scripts/swe-swe-chat-wake.sh in the background. The
 // script long-polls POST /api/session/{uuid}/chat-wake; the answer 200 makes it
-// exit 2, on which Claude Code starts a turn that reads the message. Since a
-// living helper is always polling, the server also knows when there is none,
-// and only then does wakeAgentForPushedChat fall back to typing.
+// exit 2, on which Claude Code starts a turn that reads the message. Without a
+// helper a message stays unread until the user presses Nudge: nothing is typed
+// instead. Since a living helper is always polling, the server knows when there
+// is none, and logs it.
 
 var (
 	// chatWakeHold is how long one poll is held. The script's curl gives up
@@ -31,6 +32,11 @@ var (
 	// chatWakeSettle is how long after a wake-up the turn it starts may take to
 	// bring the next helper (at check_messages, or at its end).
 	chatWakeSettle = 3 * time.Minute
+	// chatWakeStart is how long a session's first helper may take to arrive:
+	// Claude Code starts it once it is up itself.
+	chatWakeStart = 30 * time.Second
+	// chatWakeSlack puts a check safely after the limit it checks.
+	chatWakeSlack = time.Second
 )
 
 // chatWakeMaxPerMessage stops a turn-after-turn loop when the agent is woken
@@ -114,6 +120,19 @@ func (w *chatWaker) covers() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.alive() || !w.firedAt.IsZero() && time.Since(w.firedAt) < chatWakeSettle
+}
+
+// warnUnlessChatWakeHelper logs, after a delay in which one may still arrive,
+// that a Claude session has no helper.
+func warnUnlessChatWakeHelper(sess *Session, after time.Duration) {
+	time.AfterFunc(after, func() {
+		sessionsMu.RLock()
+		live := sessions[sess.UUID] == sess
+		sessionsMu.RUnlock()
+		if live && !sess.chatWake.covers() {
+			log.Printf("Session %s: no chat wake helper is running, so a chat message does not wake Claude until its next turn ends or the user presses Nudge", sess.UUID)
+		}
+	})
 }
 
 // look updates the unread messages from the chat's new events and returns the
@@ -226,9 +245,11 @@ func handleChatWakeAPI(w http.ResponseWriter, r *http.Request) {
 				log.Printf("Session %s: chat wake helper %s is gone", sess.UUID, id)
 			}
 			waker.leave(id, true)
+			warnUnlessChatWakeHelper(sess, chatWakeGap)
 			return
 		case <-hold.C:
 			waker.leave(id, false)
+			warnUnlessChatWakeHelper(sess, chatWakeGap+chatWakeSlack)
 			w.WriteHeader(http.StatusNoContent)
 			return
 		case <-tick.C:
@@ -248,6 +269,7 @@ func handleChatWakeAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		waker.countWake(due)
 		log.Printf("Session %s: chat wake helper %s wakes the agent for %d unread message(s)", sess.UUID, id, len(due))
+		warnUnlessChatWakeHelper(sess, chatWakeSettle+chatWakeSlack)
 		w.WriteHeader(http.StatusOK)
 		return
 	}
