@@ -94,7 +94,7 @@ func TestStartSessionWithFirstMessageDeliversAfterAgentChatReady(t *testing.T) {
 	f.install(t)
 
 	sess, collect := nudgeSession(t)
-	sess.Assistant = "claude"
+	sess.Assistant = "pi" // Claude is never typed into, see chat_wake.go
 	sess.wsClients = map[*SafeConn]bool{nil: true} // a browser tab is attached
 	var gotParams SessionParams
 	swapSpawnSession(t, func(p SessionParams) (*Session, error) {
@@ -104,7 +104,7 @@ func TestStartSessionWithFirstMessageDeliversAfterAgentChatReady(t *testing.T) {
 	})
 
 	text := "Side question about another conversation.\nQuestion: why?"
-	got, res, err := startSessionWithFirstMessage(SessionParams{UUID: "child-1", Assistant: "claude", OriginUUID: "p"}, text)
+	got, res, err := startSessionWithFirstMessage(SessionParams{UUID: "child-1", Assistant: "pi", OriginUUID: "p"}, text)
 	if err != nil {
 		t.Fatalf("err = %v", err)
 	}
@@ -114,7 +114,7 @@ func TestStartSessionWithFirstMessageDeliversAfterAgentChatReady(t *testing.T) {
 	if !res.Delivered || res.Error != "" {
 		t.Errorf("result = %+v, want delivered with no error", res)
 	}
-	if res.UUID != "child-1" || res.URL != "/session/child-1?assistant=claude&session=chat" {
+	if res.UUID != "child-1" || res.URL != "/session/child-1?assistant=pi&session=chat" {
 		t.Errorf("result uuid/url = %q %q", res.UUID, res.URL)
 	}
 	if len(f.pushes) != 1 {

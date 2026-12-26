@@ -21,6 +21,7 @@
 
 ### Fixes
 
+- **A chat message sent while Claude is idle no longer sits unread**: Claude is woken without anything being typed into its terminal (needs Claude Code 2.1.224 or later; on older versions, press Nudge).
 - **Ending a session no longer offers to commit a chat log that is already committed** when the logs are kept in their own separate repo.
 
 ## v2.46.0 - Edit in Place

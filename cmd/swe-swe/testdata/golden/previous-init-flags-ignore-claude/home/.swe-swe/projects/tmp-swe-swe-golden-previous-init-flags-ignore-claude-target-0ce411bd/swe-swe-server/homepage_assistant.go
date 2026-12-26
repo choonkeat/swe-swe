@@ -421,7 +421,7 @@ func handleHomepageInput(w http.ResponseWriter, r *http.Request) {
 	var keys []string
 	switch req.Action {
 	case "nudge":
-		wakeAgentForPushedChat(sess, true) // types only if nobody is reading
+		wakeAgentForPushedChat(sess, true) // never types into Claude
 	case "interrupt":
 		// One Esc, never two: see 'agent-chat-interrupt' in terminal-ui.js.
 		text := req.Text

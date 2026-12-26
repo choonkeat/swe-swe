@@ -5770,6 +5770,12 @@ class TerminalUI extends HTMLElement {
             if (e.data && e.data.type === 'agent-chat-first-user-message') {
                 if (!this._chatBootstrapped && this.ws && this.ws.readyState === WebSocket.OPEN) {
                     this._chatBootstrapped = true;
+                    if (this.assistant === 'claude') {
+                        // Claude is woken by a hook, never by typing. The
+                        // server logs it if that hook is not running.
+                        this.sendJSON({ type: 'chat_wake' });
+                        return;
+                    }
                     // Send text first, then Enter after delay to ensure text is processed
                     // (same pattern as mobile keyboard sendKey)
                     this.sendKey(e.data.text || 'check_messages; i sent u a chat message');

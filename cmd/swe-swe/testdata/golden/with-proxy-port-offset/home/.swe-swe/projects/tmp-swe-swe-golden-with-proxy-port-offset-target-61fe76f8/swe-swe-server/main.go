@@ -549,6 +549,7 @@ type Session struct {
 	Cmd             *exec.Cmd
 	PTY             *os.File
 	wsClients       map[*SafeConn]bool     // WebSocket clients (SafeConn for thread-safe writes)
+	chatWake        chatWaker              // wakes an idle Claude without typing (chat_wake.go)
 	wsClientSizes   map[*SafeConn]TermSize // WebSocket client terminal sizes
 	ptySize         TermSize               // Current PTY dimensions (for dedup)
 	mu              sync.RWMutex
@@ -3111,6 +3112,12 @@ func main() {
 		// when agent-chat stops answering; key-authorized like browser/start).
 		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/mcp-less/restart") {
 			handleMcpLessRestartAPI(w, r)
+			return
+		}
+
+		// Is a chat message waiting for an idle agent? (chat_wake.go)
+		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/chat-wake") {
+			handleChatWakeAPI(w, r)
 			return
 		}
 
@@ -6751,6 +6758,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 					sess.BroadcastChatMessage(msg.UserName, msg.Text)
 					log.Printf("Chat message from %s: %s", msg.UserName, msg.Text)
 				}
+			case "chat_wake":
+				// The first chat message typed in a Claude session's page. The
+				// chat wake helper sees to it; nothing is typed.
+				warnUnlessChatWakeHelper(sess, chatWakeStart)
 			case "rename_session":
 				// Handle session rename request
 				if err := renameSession(sess, msg.Name); err != nil {
@@ -9904,8 +9915,16 @@ func wakeAgentForQueuedChat(sess *Session) {
 // the server (startSessionWithFirstMessage) passes true: no page typed it, so
 // no page will nudge, and the side session's tab is often already open. The
 // parked/unread checks below still keep a nudge from being typed needlessly.
+//
+// Nothing is ever typed into a Claude session: its chat wake helper wakes it
+// (chat_wake.go). Without that helper the message stays unread until the user
+// presses Nudge in the chat, which offers it after a minute.
 func wakeAgentForPushedChat(sess *Session, evenWithBrowser bool) {
 	if sess == nil || sess.AgentChatPort == 0 {
+		return
+	}
+	if sess.Assistant == "claude" {
+		warnUnlessChatWakeHelper(sess, chatWakeStart)
 		return
 	}
 	// A browser attached to this session types the nudge itself. Staying out of

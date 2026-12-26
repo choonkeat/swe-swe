@@ -484,6 +484,16 @@ func dockerlessPort(getenv func(string) string) string {
 // Keep in sync with the matcher in templates/host/entrypoint.sh.
 const artifactGuardMatcher = "Artifact|mcp__claude_ai_Claude_Docs__.*"
 
+// The chat wake helper (hook-scripts/swe-swe-chat-wake.sh) runs in the
+// background after each of these events, for up to chatWakeTimeout seconds: 14
+// days. Claude Code keeps hook time limits in milliseconds in a 32-bit timer,
+// so about 24 days is the most it can count.
+// Keep in sync with templates/host/entrypoint.sh.
+const (
+	chatWakeTimeout     = 1209600
+	chatWakeToolMatcher = "mcp__swe-swe-agent-chat__check_messages"
+)
+
 func writeDockerlessHooks(projectDir, sweDir string) error {
 	return writeDockerlessHooksTo(filepath.Join(projectDir, ".claude", "settings.local.json"), sweDir)
 }
@@ -498,6 +508,7 @@ func writeDockerlessHooksTo(settingsPath, sweDir string) error {
 	stopPath := filepath.Join(hooksDir, "swe-swe-stop-guard.sh")
 	askPath := filepath.Join(hooksDir, "swe-swe-ask-guard.sh")
 	artifactPath := filepath.Join(hooksDir, "swe-swe-artifact-guard.sh")
+	wakePath := filepath.Join(hooksDir, "swe-swe-chat-wake.sh")
 	if err := os.WriteFile(stopPath, []byte(stopGuardScript), 0o755); err != nil {
 		return fmt.Errorf("write stop guard: %w", err)
 	}
@@ -506,6 +517,9 @@ func writeDockerlessHooksTo(settingsPath, sweDir string) error {
 	}
 	if err := os.WriteFile(artifactPath, []byte(artifactGuardScript), 0o755); err != nil {
 		return fmt.Errorf("write artifact guard: %w", err)
+	}
+	if err := os.WriteFile(wakePath, []byte(chatWakeScript), 0o755); err != nil {
+		return fmt.Errorf("write chat wake: %w", err)
 	}
 
 	root := map[string]any{}
@@ -551,6 +565,19 @@ func writeDockerlessHooksTo(settingsPath, sweDir string) error {
 		return strings.Contains(fmt.Sprint(m["hooks"]), "swe-swe-stop-guard")
 	})
 	hooks["Stop"] = append(stop, cmdEntry("", stopPath))
+	for _, on := range []struct{ event, matcher string }{
+		{"SessionStart", ""}, {"PostToolUse", chatWakeToolMatcher}, {"Stop", ""},
+	} {
+		list, _ := hooks[on.event].([]any)
+		list = keep(list, func(m map[string]any) bool {
+			return strings.Contains(fmt.Sprint(m["hooks"]), "swe-swe-chat-wake")
+		})
+		entry := cmdEntry(on.matcher, wakePath)
+		cmd := entry["hooks"].([]any)[0].(map[string]any)
+		cmd["asyncRewake"] = true
+		cmd["timeout"] = chatWakeTimeout
+		hooks[on.event] = append(list, entry)
+	}
 	root["hooks"] = hooks
 
 	if err := os.MkdirAll(filepath.Dir(settingsPath), 0o755); err != nil {

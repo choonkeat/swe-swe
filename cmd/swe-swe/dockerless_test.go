@@ -327,7 +327,7 @@ func TestWriteDockerlessHooks(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"swe-swe-stop-guard.sh", "swe-swe-ask-guard.sh", "swe-swe-artifact-guard.sh"} {
+	for _, name := range []string{"swe-swe-stop-guard.sh", "swe-swe-ask-guard.sh", "swe-swe-artifact-guard.sh", "swe-swe-chat-wake.sh"} {
 		fi, err := os.Stat(filepath.Join(sweDir, "hooks", name))
 		if err != nil {
 			t.Fatalf("hook script %s: %v", name, err)
@@ -370,8 +370,8 @@ func TestWriteDockerlessHooks(t *testing.T) {
 		t.Errorf("artifact guard not wired with matcher %q: %v", artifactGuardMatcher, pre2)
 	}
 	stop := hooks["Stop"].([]any)
-	if len(stop) != 2 {
-		t.Fatalf("Stop len = %d, want 2 (foreign + ours): %v", len(stop), stop)
+	if len(stop) != 3 {
+		t.Fatalf("Stop len = %d, want 3 (foreign + ours x2): %v", len(stop), stop)
 	}
 	joined = fmt.Sprint(stop)
 	if !strings.Contains(joined, "my-notifier") || !strings.Contains(joined, "swe-swe-stop-guard.sh") {
