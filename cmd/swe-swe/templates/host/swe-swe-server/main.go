@@ -549,6 +549,7 @@ type Session struct {
 	Cmd             *exec.Cmd
 	PTY             *os.File
 	wsClients       map[*SafeConn]bool     // WebSocket clients (SafeConn for thread-safe writes)
+	chatWake        chatWaker              // wakes an idle Claude without typing (chat_wake.go)
 	wsClientSizes   map[*SafeConn]TermSize // WebSocket client terminal sizes
 	ptySize         TermSize               // Current PTY dimensions (for dedup)
 	mu              sync.RWMutex
@@ -3111,6 +3112,12 @@ func main() {
 		// when agent-chat stops answering; key-authorized like browser/start).
 		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/mcp-less/restart") {
 			handleMcpLessRestartAPI(w, r)
+			return
+		}
+
+		// Is a chat message waiting for an idle agent? (chat_wake.go)
+		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/chat-wake") {
+			handleChatWakeAPI(w, r)
 			return
 		}
 
@@ -6751,6 +6758,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 					sess.BroadcastChatMessage(msg.UserName, msg.Text)
 					log.Printf("Chat message from %s: %s", msg.UserName, msg.Text)
 				}
+			case "chat_wake":
+				// The page's first chat message. A Claude session has the chat
+				// wake helper, so the server decides whether to type.
+				wakeAgentForPushedChat(sess, true)
 			case "rename_session":
 				// Handle session rename request
 				if err := renameSession(sess, msg.Name); err != nil {
@@ -9917,6 +9928,14 @@ func wakeAgentForPushedChat(sess *Session, evenWithBrowser bool) {
 		time.Sleep(chatNudgeDelay)
 		if !evenWithBrowser && sess.ClientCount() > 0 {
 			return
+		}
+		// The chat wake helper wakes the agent without typing. Type only if it
+		// is lost before the message is read.
+		for start := time.Now(); sess.chatWake.covers(); {
+			if !chatHasUnreadMessage(sess) || time.Since(start) > 10*time.Minute {
+				return
+			}
+			time.Sleep(chatNudgeDelay)
 		}
 		if agentIsParkedOnChat(sess) {
 			return

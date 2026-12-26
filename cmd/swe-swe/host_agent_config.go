@@ -150,7 +150,8 @@ func isSweSweHookEntry(entry any) bool {
 	s := string(b)
 	return strings.Contains(s, "swe-swe-stop-guard") ||
 		strings.Contains(s, "swe-swe-ask-guard") ||
-		strings.Contains(s, "swe-swe-artifact-guard")
+		strings.Contains(s, "swe-swe-artifact-guard") ||
+		strings.Contains(s, "swe-swe-chat-wake")
 }
 
 func isSweSweServerName(name string) bool {

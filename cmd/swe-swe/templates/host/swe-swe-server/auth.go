@@ -654,6 +654,7 @@ func authMiddleware(next http.Handler, secret string) http.Handler {
 			path == portalConnectPath ||
 			(strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/browser/start")) ||
 			(strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/mcp-less/restart")) ||
+			(strings.HasPrefix(path, "/api/session/") && strings.HasSuffix(path, "/chat-wake")) ||
 			strings.HasPrefix(path, "/api/autocomplete/") ||
 			isPublicIconPath(path) {
 			next.ServeHTTP(w, r)

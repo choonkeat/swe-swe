@@ -127,7 +127,13 @@ echo -e "${GREEN}[ok] Created Claude MCP configuration${NC}"
 # turn (exit 2 feeds the instruction back to the agent); stop_hook_active
 # guarantees the second attempt always passes, so it can never loop.
 #
-# Both script bodies are single-sourced from cmd/swe-swe/hook-scripts/
+# Chat wake (not a guard): wakes an idle Claude when a chat message is waiting,
+# with nothing typed into its terminal. asyncRewake keeps it running in the
+# background; it exits 2 to start a turn. The timeout is 14 days: after that
+# the server sees the helper is gone and types its wake-up line again, until
+# the next turn brings a new helper.
+#
+# The script bodies are single-sourced from cmd/swe-swe/hook-scripts/
 # (injected at init time); dockerless init writes the same files.
 mkdir -p /home/app/.claude/hooks
 cat > /home/app/.claude/hooks/swe-swe-stop-guard.sh << 'STOPGUARDEOF'
@@ -142,6 +148,10 @@ cat > /home/app/.claude/hooks/swe-swe-artifact-guard.sh << 'ARTIFACTGUARDEOF'
 {{ARTIFACT_GUARD_SCRIPT}}
 ARTIFACTGUARDEOF
 chmod +x /home/app/.claude/hooks/swe-swe-artifact-guard.sh
+cat > /home/app/.claude/hooks/swe-swe-chat-wake.sh << 'CHATWAKEEOF'
+{{CHAT_WAKE_SCRIPT}}
+CHATWAKEEOF
+chmod +x /home/app/.claude/hooks/swe-swe-chat-wake.sh
 CLAUDE_SETTINGS=/home/app/.claude/settings.json
 cat > /tmp/swe-claude-settings.json << 'SETTINGSEOF'
 {
@@ -174,6 +184,41 @@ cat > /tmp/swe-claude-settings.json << 'SETTINGSEOF'
             "command": "/home/app/.claude/hooks/swe-swe-stop-guard.sh"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/app/.claude/hooks/swe-swe-chat-wake.sh",
+            "asyncRewake": true,
+            "timeout": 1209600
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/app/.claude/hooks/swe-swe-chat-wake.sh",
+            "asyncRewake": true,
+            "timeout": 1209600
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "mcp__swe-swe-agent-chat__check_messages",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/app/.claude/hooks/swe-swe-chat-wake.sh",
+            "asyncRewake": true,
+            "timeout": 1209600
+          }
+        ]
       }
     ]
   }
@@ -183,10 +228,10 @@ if [ -s "$CLAUDE_SETTINGS" ] && command -v jq >/dev/null 2>&1; then
   # Merge idempotently into existing settings: drop any prior AskUserQuestion
   # matcher, any prior artifact-guard entry (matched by command, so an old or
   # hand-widened matcher is replaced too) and any prior swe-swe-stop-guard
-  # Stop entry, append ours, preserve every other key and hook entry.
+  # or swe-swe-chat-wake entry, append ours, preserve every other key and hook entry.
   TMP_SETTINGS=$(mktemp)
   if jq --slurpfile add /tmp/swe-claude-settings.json \
-       '.hooks.PreToolUse = (((.hooks.PreToolUse // []) | map(select(.matcher != "AskUserQuestion" and (((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-artifact-guard") | not)))) + ($add[0].hooks.PreToolUse)) | .hooks.Stop = (((.hooks.Stop // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-stop-guard") | not))) + ($add[0].hooks.Stop))' \
+       '.hooks.PreToolUse = (((.hooks.PreToolUse // []) | map(select(.matcher != "AskUserQuestion" and (((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-artifact-guard") | not)))) + ($add[0].hooks.PreToolUse)) | .hooks.Stop = (((.hooks.Stop // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-stop-guard") or contains("swe-swe-chat-wake")) | not))) + ($add[0].hooks.Stop)) | reduce ("SessionStart", "PostToolUse") as $ev (.; .hooks[$ev] = (((.hooks[$ev] // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-chat-wake") | not))) + ($add[0].hooks[$ev])))' \
        "$CLAUDE_SETTINGS" > "$TMP_SETTINGS" 2>/dev/null; then
     mv "$TMP_SETTINGS" "$CLAUDE_SETTINGS"
   else
