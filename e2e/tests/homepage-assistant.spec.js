@@ -108,12 +108,12 @@ test.describe('the button', () => {
     await expect(button(page)).toBeVisible(EXPECT);
   });
 
-  test('+ creates, up collapses, and with nothing written it is + again', async ({ page }) => {
+  test('down expands, up collapses, also with no Assistant yet', async ({ page }) => {
     const w = await stub(page);
     await page.goto('/');
     await expect(button(page)).toBeVisible(EXPECT);
-    await icon(page, 'plus', false);
-    await expect(button(page)).toHaveAccessibleName('New Assistant');
+    await icon(page, 'down', false);
+    await expect(button(page)).toHaveAccessibleName('Expand Assistant');
     await expect(box(page)).toBeHidden();
     expect(w.starterLoads).toBe(0);
     await button(page).click();
@@ -122,7 +122,7 @@ test.describe('the button', () => {
     await expect(button(page)).toHaveAccessibleName('Collapse Assistant');
     await expect(page.locator('[data-assistant="end"]')).toBeHidden();
     await button(page).click();
-    await icon(page, 'plus', false);
+    await icon(page, 'down', false);
     expect(w.prepares).toEqual([]);
   });
 
@@ -331,8 +331,6 @@ test.describe('repo / model', () => {
     await state(page, 'starter');
     expect(w.ends).toEqual(['commit']);
     await expect(comboInput(page)).toHaveValue('reading / Claude');
-    await button(page).click();
-    await icon(page, 'plus', false); // the retired one does not count
   });
 
   test('End in the box', async ({ page }) => {

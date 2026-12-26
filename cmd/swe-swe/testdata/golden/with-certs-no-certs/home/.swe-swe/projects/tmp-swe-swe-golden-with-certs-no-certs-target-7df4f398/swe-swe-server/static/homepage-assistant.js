@@ -8,7 +8,7 @@ const API = '/api/homepage/assistant';
 const COLLAPSED_KEY = 'swe-swe-homepage-assistant-collapsed';
 const POLL_MS = 5000;
 const STATUS = { opening: 'Loading...', starting: 'Starting...', down: 'The assistant is not responding.' };
-const BUTTON_LABEL = { plus: 'New Assistant', down: 'Expand Assistant', up: 'Collapse Assistant' };
+const BUTTON_LABEL = { down: 'Expand Assistant', up: 'Collapse Assistant' };
 
 const root = document.getElementById('homepage-assistant');
 if (root) init(root);
@@ -157,8 +157,8 @@ function init(root) {
 
     let shownOpen = false;
     const view = {
-        render({ state, info, open, exists, available, offer }) {
-            const icon = buttonIcon({ open, exists });
+        render({ state, info, open, available, offer }) {
+            const icon = buttonIcon({ open });
             button.hidden = !available && !open;
             button.dataset.icon = icon;
             button.title = BUTTON_LABEL[icon];

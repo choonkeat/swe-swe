@@ -70,13 +70,13 @@ export function isSessionLink(href, pageUrl) {
 export const PREPARE_RETRY_MS = 30000;
 
 /**
- * The button's icon: '+' creates, down expands, up collapses.
- * @param {{open: boolean, exists: boolean}} v
- * @returns {'plus'|'down'|'up'}
+ * The button's icon: down opens the box, up closes it. The same whether or not
+ * there is an assistant.
+ * @param {{open: boolean}} v
+ * @returns {'down'|'up'}
  */
-export function buttonIcon({ open, exists }) {
-    if (open) return 'up';
-    return exists ? 'down' : 'plus';
+export function buttonIcon({ open }) {
+    return open ? 'up' : 'down';
 }
 
 /**
@@ -86,7 +86,7 @@ export function buttonIcon({ open, exists }) {
  *   send({text, files, pair}), input({uuid, action, text}),
  *   complete({pair, trigger, query}) -> Promise<results>
  * @param {object} deps.view -
- *   render({state, info, open, exists, available, offer}),
+ *   render({state, info, open, available, offer}),
  *   loadFrame(info) -> Promise, post(message), setHeight(px, list),
  *   showPair(pair), pair() -> Promise<Pair>, sessionsChanged(),
  *   confirmEnd(uuid) -> Promise<boolean>: ask, and end it; false = not ended
@@ -112,7 +112,7 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
     let era = 0; // a poll's answer from before a change is dropped
 
     function render() {
-        view.render({ state, info: running, open, exists: !!(running || prepared || offer), available, offer });
+        view.render({ state, info: running, open, available, offer });
     }
 
     function set(next) {
@@ -203,7 +203,6 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
         preparing = true;
         prepared = true;
         era++;
-        render();
         try {
             // The choice can change while the session starts; follow it.
             for (;;) {
@@ -219,7 +218,6 @@ export function createHomepageAssistant({ api, view, navigate, openTab, pageUrl,
         } finally {
             preparing = false;
             era++;
-            render();
         }
     }
 
