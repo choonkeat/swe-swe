@@ -339,8 +339,19 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 		}
 	}
 	// The port form has the usual login check.
-	if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/", acProxy)); err != nil || resp.StatusCode != http.StatusUnauthorized {
-		t.Errorf("chat port without a login: %v %v", resp, err)
+	for _, cookie := range []string{"", oldGuestCookie(portalTestPassword, id)} {
+		req, _ := http.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:%d/", acProxy), nil)
+		if cookie != "" {
+			req.AddCookie(&http.Cookie{Name: authCookieName, Value: cookie})
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Errorf("chat port with cookie %q: %d", cookie, resp.StatusCode)
+		}
 	}
 }
 
@@ -396,9 +407,18 @@ func TestPortalOwnerServesOnlySharedSessions(t *testing.T) {
 	if _, resp, err := d.Dial("ws"+strings.TrimPrefix(rig.guestSrv.URL, "http")+"/ws/"+id, http.Header{"Origin": {"https://evil.example"}}); err == nil || resp == nil || resp.StatusCode != http.StatusForbidden {
 		t.Errorf("cross-site WebSocket: %v %v", resp, err)
 	}
-	// Nor can a link to one shared session reach a joined one.
-	if scopedPathAllowed(other, "/api/session/"+id+"/leave") {
-		t.Error("a shared-link guest can leave a joined session")
+	// Nor can a cookie from the removed link sharing, even one for this session.
+	for _, path := range []string{"/session/" + id, "/ws/" + id, "/proxy/" + id + "/agentchat/", "/api/session/" + id + "/leave"} {
+		r := httptest.NewRequest("POST", path, nil)
+		r.AddCookie(&http.Cookie{Name: authCookieName, Value: oldGuestCookie(portalTestPassword, id)})
+		w := httptest.NewRecorder()
+		joinMux(rig.guest).ServeHTTP(w, r)
+		if w.Code != http.StatusFound || !strings.HasPrefix(w.Header().Get("Location"), "/swe-swe-auth/login") {
+			t.Errorf("old guest cookie on %s: %d", path, w.Code)
+		}
+	}
+	if rig.guest.joinedFor(id, "") == nil {
+		t.Error("an old guest cookie left the joined session")
 	}
 }
 

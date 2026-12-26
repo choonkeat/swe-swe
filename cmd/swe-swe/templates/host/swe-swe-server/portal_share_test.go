@@ -228,9 +228,6 @@ func TestPortalShareAPIAndListing(t *testing.T) {
 			t.Errorf("%s %s: %d %s", bad.method, bad.query, code, got)
 		}
 	}
-	if scopedPathAllowed(one, "/api/portal/share") {
-		t.Error("a shared-session guest can reach the sharing API")
-	}
 }
 
 // The page compares versions to warn about a difference.

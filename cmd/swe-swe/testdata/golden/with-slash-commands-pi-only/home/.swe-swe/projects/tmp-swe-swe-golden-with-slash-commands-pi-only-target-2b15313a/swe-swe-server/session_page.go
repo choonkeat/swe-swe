@@ -23,8 +23,6 @@ type sessionPageData struct {
 	SessionMode       string `json:"session_mode"`
 	// TeamBox names the machine a joined session runs on, "" = this one.
 	TeamBox string `json:"-"`
-	// LinkGuest: they came by a share link and cannot open the homepage.
-	LinkGuest bool `json:"-"`
 }
 
 // newSessionPageData reads the page's details from workDir. live = the session

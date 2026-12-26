@@ -425,8 +425,6 @@ func (j *joinedSession) startPanes() {
 	for pane, port := range ports {
 		prefix := portalPanePath + j.info.UUID + "/" + pane
 		handler := corsWrapper(requireAuthCookie(os.Getenv("SWE_SWE_PASSWORD"),
-			// A guest with a link to one session of ours has no business here.
-			func(scope string) bool { return scope == "" },
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ctx := context.WithValue(r.Context(), browserHostKey{}, r.Host)
 				if pane == "preview" {
@@ -444,6 +442,31 @@ func (j *joinedSession) startPanes() {
 			j.paneServers = append(j.paneServers, srv)
 		}
 	}
+}
+
+// firstPathSegment returns the first "/"-delimited segment of s.
+func firstPathSegment(s string) string {
+	if i := strings.IndexByte(s, '/'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
+// sessionUUIDFromPath extracts the session UUID a request path targets, for the
+// route shapes that resolve to one live session. ok is false for paths that
+// carry no session UUID (static assets, /terminal-ui.js, /ssl/*, favicon, ...).
+func sessionUUIDFromPath(path string) (string, bool) {
+	switch {
+	case strings.HasPrefix(path, "/session/"):
+		return firstPathSegment(path[len("/session/"):]), true
+	case strings.HasPrefix(path, "/ws/"):
+		return firstPathSegment(path[len("/ws/"):]), true
+	case strings.HasPrefix(path, "/proxy/"):
+		return firstPathSegment(path[len("/proxy/"):]), true
+	case strings.HasPrefix(path, "/api/session/"):
+		return firstPathSegment(path[len("/api/session/"):]), true
+	}
+	return "", false
 }
 
 // routeJoined serves the paths of teammates' sessions and reports whether r was

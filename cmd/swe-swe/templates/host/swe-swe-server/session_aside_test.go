@@ -228,23 +228,11 @@ func TestHandleSessionAsideAPIRejects(t *testing.T) {
 	if rr.Code != http.StatusMethodNotAllowed {
 		t.Errorf("DELETE status = %d, want 405", rr.Code)
 	}
-	// A shared-session guest may not spawn sessions, same as /api/session/new.
-	guest := &http.Cookie{Name: authCookieName, Value: authSignScopedCookie("master", "parent-b")}
-	if rr := postAside(t, "/api/session/parent-b/aside", url.Values{"text": {"q"}}, guest); rr.Code != http.StatusForbidden {
-		t.Errorf("scoped guest status = %d, want 403", rr.Code)
-	}
 	if rr := postAside(t, "/api/session/nope/aside", url.Values{"text": {"q"}}, nil); rr.Code != http.StatusNotFound {
 		t.Errorf("unknown parent status = %d, want 404", rr.Code)
 	}
 	if rr := postAside(t, "/api/session/parent-b/aside", url.Values{"text": {"  "}}, nil); rr.Code != http.StatusBadRequest {
 		t.Errorf("blank text status = %d, want 400", rr.Code)
-	}
-}
-
-// The guest policy is also enforced centrally in authMiddleware.
-func TestScopedGuestCannotReachAside(t *testing.T) {
-	if scopedPathAllowed("guest-uuid", "/api/session/guest-uuid/aside") {
-		t.Error("a shared-session guest must not be able to spawn a side session from their own session")
 	}
 }
 
@@ -366,16 +354,8 @@ func TestHandleSessionAsideAPIGetEscapesUUID(t *testing.T) {
 func TestHandleSessionAsideAPIGetRejects(t *testing.T) {
 	t.Setenv("SWE_SWE_PASSWORD", "master")
 	registerTestSession(t, "parent-h", &Session{Assistant: "claude"})
-	guest := &http.Cookie{Name: authCookieName, Value: authSignScopedCookie("master", "parent-h")}
-	req := httptest.NewRequest(http.MethodGet, "/api/session/parent-h/aside", nil)
-	req.AddCookie(guest)
+	req := httptest.NewRequest(http.MethodGet, "/api/session/nope/aside", nil)
 	rr := httptest.NewRecorder()
-	handleSessionAsideAPI(rr, req)
-	if rr.Code != http.StatusForbidden {
-		t.Errorf("guest GET status = %d, want 403", rr.Code)
-	}
-	req = httptest.NewRequest(http.MethodGet, "/api/session/nope/aside", nil)
-	rr = httptest.NewRecorder()
 	handleSessionAsideAPI(rr, req)
 	if rr.Code != http.StatusNotFound {
 		t.Errorf("unknown parent GET status = %d, want 404", rr.Code)

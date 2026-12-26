@@ -31,7 +31,7 @@ import (
 const (
 	assistantModePrompt = "/swe-swe:assistant-mode"
 	// starterProxyID stands where /proxy/{uuid}/ has a session. Not a uuid, so
-	// it can never name one, and a shared-session guest is refused it.
+	// it can never name one.
 	starterProxyID   = "starter"
 	homepageMaxBytes = 256 << 10
 )
@@ -219,8 +219,7 @@ func homepageTheme(r *http.Request) string {
 
 const pairGoneText = "that repo and agent cannot be used here; pick another"
 
-// handleHomepageAssistantAPI serves /api/homepage/assistant and below. All of
-// it is owner-only (see scopedPathAllowed).
+// handleHomepageAssistantAPI serves /api/homepage/assistant and below.
 //
 //	GET  /api/homepage/assistant          the running or prepared assistant, if any
 //	GET  /api/homepage/assistant/pairs    the repo + agent pairs to choose from
@@ -230,10 +229,6 @@ const pairGoneText = "that repo and agent cannot be used here; pick another"
 //	POST /api/homepage/assistant/input    type into the assistant's terminal
 //	POST /api/homepage/assistant/complete the "/" or "@" list for a repo + agent pair
 func handleHomepageAssistantAPI(w http.ResponseWriter, r *http.Request) {
-	if requestCookieScope(r) != "" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
 	sub := strings.TrimPrefix(r.URL.Path, "/api/homepage/assistant")
 	if r.Method == http.MethodGet && sub == "" {
 		info := homepageAssistant{}

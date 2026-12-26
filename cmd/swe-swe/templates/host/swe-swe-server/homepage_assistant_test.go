@@ -194,11 +194,6 @@ func TestHomepageAssistantRejects(t *testing.T) {
 	if w.Code != 415 {
 		t.Errorf("text/plain = %d", w.Code)
 	}
-	for _, p := range []string{"/api/homepage/assistant", "/api/homepage/assistant/input", "/api/homepage/assistant/complete", "/proxy/starter/agentchat/"} {
-		if scopedPathAllowed("guest-session", p) {
-			t.Errorf("shared-session guest may reach %s", p)
-		}
-	}
 }
 
 func TestAssistantFirstMessage(t *testing.T) {

@@ -616,11 +616,6 @@ type Session struct {
 	pendingReplacement string // If set, replace process with this command instead of ending session
 	// UI theme at session creation (for COLORFGBG env var)
 	Theme string // "light" or "dark"
-	// SharePassword, when non-empty, is the password a shared-session guest
-	// types to log in scoped to THIS session (see session_share.go). It lives
-	// only in memory, so it dies when the session ends -- that is the whole
-	// revocation model. Guarded by mu.
-	SharePassword string
 	// SharedOn is the team portal this session is shared on, "" = not shared.
 	// Guarded by mu. See portal_share.go.
 	SharedOn string
@@ -3037,8 +3032,7 @@ func main() {
 		}
 
 		// Server shutdown API endpoint (homepage Settings button). Behind
-		// the auth cookie (not in authMiddleware's exemption list) and
-		// denied to shared-session guests (scopedPathAllowed).
+		// the auth cookie (not in authMiddleware's exemption list).
 		if r.URL.Path == "/api/server/shutdown" {
 			handleServerShutdownAPI(w, r)
 			return
@@ -3093,13 +3087,6 @@ func main() {
 		// session started from this one, first message delivered.
 		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/aside") {
 			handleSessionAsideAPI(w, r)
-			return
-		}
-
-		// Session share-link endpoint: POST /api/session/{uuid}/share ->
-		// {url, password} for boxing a guest into just this session.
-		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/share") {
-			handleSessionShareAPI(w, r)
 			return
 		}
 
@@ -3249,9 +3236,7 @@ func main() {
 			if exists {
 				sessionWorkDir = existingSession.WorkDir
 			}
-			page := newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists)
-			page.LinkGuest = requestCookieScope(r) != ""
-			renderSessionPage(w, page)
+			renderSessionPage(w, newSessionPageData(sessionUUID, assistant, assistantName, sessionMode, sessionWorkDir, exists))
 			return
 		}
 
@@ -6283,17 +6268,13 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	authPassword := os.Getenv("SWE_SWE_PASSWORD")
 
 	previewPP := previewProxyPort(d.PreviewPort)
-	previewHandler := corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
-		return scopeOwnsProxyPort(scope, previewPP, func(s *Session) int { return previewProxyPort(s.PreviewPort) })
-	}, panes["preview"]))
+	previewHandler := corsWrapper(requireAuthCookie(authPassword, panes["preview"]))
 	sess.trackProxyServer(
 		startProxyListener("preview", sess.UUID, fmt.Sprintf(":%d", previewPP), previewHandler),
 		func(s *Session, srv *http.Server) { s.PreviewProxyServer = srv })
 
 	acPP := agentChatProxyPort(d.AgentChatPort)
-	acHandler := corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
-		return scopeOwnsProxyPort(scope, acPP, func(s *Session) int { return agentChatProxyPort(s.AgentChatPort) })
-	}, panes["agentchat"]))
+	acHandler := corsWrapper(requireAuthCookie(authPassword, panes["agentchat"]))
 	sess.trackProxyServer(
 		startProxyListener("agent chat", sess.UUID, fmt.Sprintf(":%d", acPP), acHandler),
 		func(s *Session, srv *http.Server) { s.AgentChatProxyServer = srv })
@@ -6306,14 +6287,12 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	// the same-origin path route.
 	vncPP := vncProxyPort(d.VNCPort)
 	sess.trackProxyServer(
-		startProxyListener("vnc", sess.UUID, fmt.Sprintf(":%d", vncPP), newVNCPortHandler(sess, vncPP, d.VNCProxy, authPassword)),
+		startProxyListener("vnc", sess.UUID, fmt.Sprintf(":%d", vncPP), newVNCPortHandler(sess, d.VNCProxy, authPassword)),
 		func(s *Session, srv *http.Server) { s.VNCProxyServer = srv })
 
 	// Files proxy at filesProxyPort (default 29000-29019).
 	filesPP := filesProxyPort(sess.FilesPort)
-	filesHandler := corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
-		return scopeOwnsProxyPort(scope, filesPP, func(s *Session) int { return filesProxyPort(s.FilesPort) })
-	}, panes["files"]))
+	filesHandler := corsWrapper(requireAuthCookie(authPassword, panes["files"]))
 	sess.trackProxyServer(
 		startProxyListener("files", sess.UUID, fmt.Sprintf(":%d", filesPP), filesHandler),
 		func(s *Session, srv *http.Server) { s.FilesProxyServer = srv })
@@ -6360,10 +6339,8 @@ func newVNCReverseProxy(sess *Session, vncPort int) *httputil.ReverseProxy {
 // check without credentials, which is what lets the browser tell a working VNC
 // port from a blocked one and prefer this (cross-origin, isolated) form over
 // the same-origin path form.
-func newVNCPortHandler(sess *Session, vncPP int, vncProxy http.Handler, authPassword string) http.Handler {
-	return corsWrapper(requireAuthCookie(authPassword, func(scope string) bool {
-		return scopeOwnsProxyPort(scope, vncPP, func(s *Session) int { return vncProxyPort(s.VNCPort) })
-	}, remoteBrowserVNCKeepalive(sess, vncProxy)))
+func newVNCPortHandler(sess *Session, vncProxy http.Handler, authPassword string) http.Handler {
+	return corsWrapper(requireAuthCookie(authPassword, remoteBrowserVNCKeepalive(sess, vncProxy)))
 }
 
 // vncPathPrefix is the same-origin route prefix for a session's Agent View,
@@ -6381,8 +6358,7 @@ func vncPathPrefix(uuid string) string { return "/proxy/" + uuid + "/vnc" }
 // (./core/..., ./vendor/...) and is told where its WebSocket lives by noVNC's
 // own path= query param, so StripPrefix alone is enough.
 //
-// Auth is the main listener's authMiddleware, which already scopes
-// /proxy/{uuid}/... to the session's own guests (see scopedPathAllowed).
+// Auth is the main listener's authMiddleware.
 func registerVNCPathRoute(mux *http.ServeMux, sess *Session, vncProxy http.Handler) {
 	prefix := vncPathPrefix(sess.UUID)
 	mux.Handle(prefix+"/", http.StripPrefix(prefix, remoteBrowserVNCKeepalive(sess, vncProxy)))

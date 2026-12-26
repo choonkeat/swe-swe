@@ -75,8 +75,7 @@ func serverEnvCount() int {
 //	GET  -> {"count": n}                       (values are never returned)
 //	POST {"raw": "KEY=VALUE\n..."} -> {"count": n, "dropped": [reserved keys]}
 //
-// Cookie-gated like the other /api/server/* routes and denied to shared-session
-// guests (scopedPathAllowed).
+// Cookie-gated like the other /api/server/* routes.
 func handleServerEnvAPI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	switch r.Method {

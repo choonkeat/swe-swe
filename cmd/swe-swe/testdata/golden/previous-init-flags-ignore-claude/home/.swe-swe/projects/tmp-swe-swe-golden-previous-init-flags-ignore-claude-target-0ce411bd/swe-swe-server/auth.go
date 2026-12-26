@@ -209,99 +209,31 @@ func checkWebSocketOrigin(r *http.Request) bool {
 	return false
 }
 
-// scopeAllows reports whether a cookie scope may act on a given session UUID.
-// An empty scope is a full (unscoped) user and is allowed everywhere. A
-// non-empty scope is a shared-session guest and may act ONLY on its own
-// session UUID. Default DENY: a guest reaching a UUID-less-but-guarded path
-// (uuid == "") is rejected.
-func scopeAllows(scope, uuid string) bool {
-	if scope == "" {
-		return true
-	}
-	return uuid != "" && scope == uuid
-}
-
-// authSignCookie creates an HMAC-signed cookie value for a full (unscoped)
-// user. Format: "timestamp|hmac-signature". Kept for existing callers; it is
-// exactly authSignScopedCookie(secret, "").
+// authSignCookie creates an HMAC-signed cookie value: "timestamp|signature".
 func authSignCookie(secret string) string {
-	return authSignScopedCookie(secret, "")
-}
-
-// authSignScopedCookie creates an HMAC-signed cookie value, optionally bound
-// to a session scope (the shared-session guest case).
-//
-//   - scope == "" : "timestamp|hmac(timestamp)"          (legacy shape, unchanged)
-//   - scope != "" : "timestamp|scope|hmac(timestamp|scope)"
-//
-// The HMAC is ALWAYS keyed by the master secret (SWE_SWE_PASSWORD), never by a
-// share password. A guest therefore cannot forge an unscoped cookie or swap
-// their scope to another session: any change to timestamp or scope fails the
-// hmac.Equal check because they do not know the master secret.
-func authSignScopedCookie(secret, scope string) string {
 	timestamp := fmt.Sprintf("%d", time.Now().Unix())
-	if scope == "" {
-		signature := authComputeHMAC(timestamp, secret)
-		return timestamp + authCookieDelimiter + signature
-	}
-	signed := timestamp + authCookieDelimiter + scope
-	signature := authComputeHMAC(signed, secret)
-	return signed + authCookieDelimiter + signature
+	return timestamp + authCookieDelimiter + authComputeHMAC(timestamp, secret)
 }
 
 // authVerifyCookie validates an HMAC-signed cookie value and checks expiry.
-// It accepts both legacy (unscoped) and scoped cookies; use
-// authVerifyCookieScoped when the scope is needed.
-func authVerifyCookie(cookie, secret string) bool {
-	_, ok := authVerifyCookieScoped(cookie, secret)
-	return ok
-}
-
-// authVerifyCookieScoped validates an HMAC-signed cookie value, checks expiry,
-// and returns the session scope it is bound to ("" for a full/unscoped user).
-// Handles both wire shapes:
 //
-//   - "timestamp|signature"        -> scope ""       (legacy full user)
-//   - "timestamp|scope|signature"  -> scope <scope>  (shared-session guest)
-func authVerifyCookieScoped(cookie, secret string) (scope string, valid bool) {
-	if cookie == "" {
-		return "", false
-	}
-
+// Exactly two parts, never more: servers up to v2.46.0 also signed
+// "timestamp|session|signature" for guests of a single session. Those cookies
+// carry a genuine signature and must not pass for a full login.
+func authVerifyCookie(cookie, secret string) bool {
 	parts := strings.Split(cookie, authCookieDelimiter)
-
-	var timestamp, signature, signed string
-	switch len(parts) {
-	case 2: // legacy: timestamp|signature
-		timestamp = parts[0]
-		signature = parts[1]
-		signed = timestamp
-		scope = ""
-	case 3: // scoped: timestamp|scope|signature
-		timestamp = parts[0]
-		scope = parts[1]
-		signature = parts[2]
-		signed = timestamp + authCookieDelimiter + scope
-	default:
-		return "", false
+	if len(parts) != 2 {
+		return false
 	}
-
-	// Verify HMAC signature (keyed by the master secret in both shapes).
-	expectedSignature := authComputeHMAC(signed, secret)
-	if !hmac.Equal([]byte(signature), []byte(expectedSignature)) {
-		return "", false
+	timestamp, signature := parts[0], parts[1]
+	if !hmac.Equal([]byte(signature), []byte(authComputeHMAC(timestamp, secret))) {
+		return false
 	}
-
-	// Verify timestamp hasn't expired
 	ts, err := strconv.ParseInt(timestamp, 10, 64)
 	if err != nil {
-		return "", false
+		return false
 	}
-	if time.Now().Unix()-ts > int64(authCookieMaxAge) {
-		return "", false
-	}
-
-	return scope, true
+	return time.Now().Unix()-ts <= int64(authCookieMaxAge)
 }
 
 // authComputeHMAC generates an HMAC-SHA256 signature.
@@ -311,17 +243,12 @@ func authComputeHMAC(data, secret string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// authRenderLoginForm generates the login HTML with optional redirect value,
-// optional session scope (present for a shared-session guest link), and error
-// message.
-func authRenderLoginForm(redirectURL, scope, errorMsg string) string {
+// authRenderLoginForm generates the login HTML with optional redirect value and
+// error message.
+func authRenderLoginForm(redirectURL, errorMsg string) string {
 	redirectField := ""
 	if redirectURL != "" {
 		redirectField = fmt.Sprintf(`<input type="hidden" name="redirect" value="%s">`, html.EscapeString(redirectURL))
-	}
-	scopeField := ""
-	if scope != "" {
-		scopeField = fmt.Sprintf(`<input type="hidden" name="scope" value="%s">`, html.EscapeString(scope))
 	}
 	errorHTML := ""
 	if errorMsg != "" {
@@ -409,7 +336,6 @@ func authRenderLoginForm(redirectURL, scope, errorMsg string) string {
         %s
         <form method="POST" action="/swe-swe-auth/login" id="login-form">
             %s
-            %s
             <input type="text" name="username" id="username" placeholder="Your name" autocomplete="username">
             <input type="password" name="password" id="password" autocomplete="current-password" placeholder="Password" required autofocus>
             <button type="submit">Login</button>
@@ -447,7 +373,7 @@ func authRenderLoginForm(redirectURL, scope, errorMsg string) string {
         });
     </script>
 </body>
-</html>`, errorHTML, redirectField, scopeField)
+</html>`, errorHTML, redirectField)
 }
 
 // authLoginHandler handles GET (show form) and POST (validate password) requests.
@@ -458,10 +384,9 @@ func authLoginHandler(password string) http.HandlerFunc {
 			return
 		}
 		redirectURL := r.URL.Query().Get("redirect")
-		scope := r.URL.Query().Get("scope")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
-		w.Write([]byte(authRenderLoginForm(redirectURL, scope, "")))
+		w.Write([]byte(authRenderLoginForm(redirectURL, "")))
 	}
 }
 
@@ -541,16 +466,12 @@ func authLoginPostHandler(w http.ResponseWriter, r *http.Request, secret string)
 	if err := r.ParseForm(); err != nil {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(authRenderLoginForm("", "", "Invalid request")))
+		w.Write([]byte(authRenderLoginForm("", "Invalid request")))
 		return
 	}
 
 	password := r.FormValue("password")
 	redirectURL := r.FormValue("redirect")
-	// scope, when present, is a shared-session guest login: the password is
-	// validated against that session's share password (not the master secret)
-	// and the issued cookie is scoped to it.
-	scope := r.FormValue("scope")
 
 	// Rate limit check. The per-key bucket throttles a single source; the
 	// global ceiling backstops an attacker who rotates the throttle key
@@ -561,36 +482,24 @@ func authLoginPostHandler(w http.ResponseWriter, r *http.Request, secret string)
 		log.Printf("Rate limited: key=%s", clientKey)
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusTooManyRequests)
-		w.Write([]byte(authRenderLoginForm(redirectURL, scope, "Too many attempts. Please wait a few minutes.")))
+		w.Write([]byte(authRenderLoginForm(redirectURL, "Too many attempts. Please wait a few minutes.")))
 		return
 	}
 
-	// Validate the password. A scoped login checks the session's share
-	// password (constant-time inside validSessionShareLogin); an unscoped
-	// login checks the master secret. An unknown/ended session or a scope
-	// with sharing off fails exactly like a wrong password -- no existence
-	// leak.
-	var passwordMatch bool
-	if scope != "" {
-		passwordMatch = validSessionShareLogin(scope, password)
-	} else {
-		passwordMatch = subtle.ConstantTimeCompare([]byte(password), []byte(secret)) == 1
-	}
+	passwordMatch := subtle.ConstantTimeCompare([]byte(password), []byte(secret)) == 1
 	if password == "" || !passwordMatch {
 		authLoginLimiter.record(clientKey)
 		authGlobalLimiter.record()
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusUnauthorized)
-		w.Write([]byte(authRenderLoginForm(redirectURL, scope, "Invalid password")))
+		w.Write([]byte(authRenderLoginForm(redirectURL, "Invalid password")))
 		return
 	}
 
 	http.SetCookie(w, &http.Cookie{
-		Name: authCookieName,
-		// scope == "" yields the legacy unscoped cookie; a non-empty scope
-		// boxes the guest into that session.
-		Value: authSignScopedCookie(secret, scope),
-		Path:  "/",
+		Name:     authCookieName,
+		Value:    authSignCookie(secret),
+		Path:     "/",
 		Domain:   sessionCookieDomain(r.Host),
 		MaxAge:   authCookieMaxAge,
 		HttpOnly: true,
@@ -605,9 +514,8 @@ func authLoginPostHandler(w http.ResponseWriter, r *http.Request, secret string)
 }
 
 // authLogoutHandler clears the session cookie and redirects to the login page.
-// Works for both a full (unscoped) user and a shared-session guest: it simply
-// expires the cookie, so the next request is unauthenticated and the auth gate
-// bounces it to /swe-swe-auth/login. The cleared cookie mirrors the Path,
+// It simply expires the cookie, so the next request is unauthenticated and the
+// auth gate bounces it to /swe-swe-auth/login. The cleared cookie mirrors the Path,
 // Domain, and Secure attributes of the one authLoginPostHandler set, otherwise
 // the browser keeps the original (RFC 6265 matches on name+domain+path).
 func authLogoutHandler() http.HandlerFunc {
@@ -659,13 +567,8 @@ func authVerifyHandler(secret string) http.HandlerFunc {
 			return
 		}
 		cookie, err := r.Cookie(authCookieName)
-		var scope string
-		if err == nil {
-			var valid bool
-			scope, valid = authVerifyCookieScoped(cookie.Value, secret)
-			if !valid {
-				err = http.ErrNoCookie
-			}
+		if err == nil && !authVerifyCookie(cookie.Value, secret) {
+			err = http.ErrNoCookie
 		}
 		if err != nil {
 			// A page that moves the browser on by itself, not a Location header:
@@ -689,22 +592,6 @@ func authVerifyHandler(secret string) http.HandlerFunc {
 <body><a href="%s">Log in</a></body></html>
 `, escaped, escaped)
 			return
-		}
-
-		// Shared-session guest: enforce the boxing at the ForwardAuth gate too.
-		// This is the ONLY gate for compose-mode direct backends that bypass
-		// swe-swe-server's authMiddleware -- notably the Traefik dashboard.
-		// A 403 (not a login redirect) is correct: the cookie is valid, the
-		// path is simply off-limits for this guest.
-		if scope != "" {
-			uri := r.Header.Get("X-Forwarded-Uri")
-			if i := strings.IndexByte(uri, '?'); i >= 0 {
-				uri = uri[:i]
-			}
-			if !scopedVerifyAllowed(scope, uri) {
-				http.Error(w, "forbidden", http.StatusForbidden)
-				return
-			}
 		}
 		w.WriteHeader(http.StatusOK)
 	}
@@ -801,13 +688,8 @@ func authMiddleware(next http.Handler, secret string) http.Handler {
 
 		// Check session cookie
 		cookie, err := r.Cookie(authCookieName)
-		var scope string
-		if err == nil {
-			var valid bool
-			scope, valid = authVerifyCookieScoped(cookie.Value, secret)
-			if !valid {
-				err = http.ErrNoCookie
-			}
+		if err == nil && !authVerifyCookie(cookie.Value, secret) {
+			err = http.ErrNoCookie
 		}
 		if err != nil {
 			// Build redirect URL
@@ -818,30 +700,6 @@ func authMiddleware(next http.Handler, secret string) http.Handler {
 			loginURL := "/swe-swe-auth/login?redirect=" + url.QueryEscape(redirectURI)
 			http.Redirect(w, r, loginURL, http.StatusFound)
 			return
-		}
-
-		// Shared-session guest (scope != ""): this is the single gate that
-		// boxes them into one live session. Full users (scope == "") fall
-		// straight through, unaffected. The homepage redirects to their own
-		// session; every other request must resolve to that session or be a
-		// UUID-less asset. See scopedRequestAllowed.
-		if scope != "" {
-			if path == "/" {
-				target, ok := scopedHomeTarget(scope)
-				if !ok {
-					// Session ended: the share password died with it, so there
-					// is nothing left for this guest. Surface it instead of
-					// looping "/" -> /session -> "/".
-					http.Error(w, "This shared session has ended.", http.StatusGone)
-					return
-				}
-				http.Redirect(w, r, target, http.StatusFound)
-				return
-			}
-			if !scopedRequestAllowed(scope, r) {
-				http.Error(w, "forbidden", http.StatusForbidden)
-				return
-			}
 		}
 
 		next.ServeHTTP(w, r)
@@ -866,17 +724,7 @@ func authMiddleware(next http.Handler, secret string) http.Handler {
 //
 // If secret is empty (no SWE_SWE_PASSWORD), returns next unwrapped -- harmless
 // no-op for compose-mode setups where Traefik fronts everything.
-//
-// authorized decides whether a validated cookie scope may pass this per-port
-// listener. A full (unscoped) user has scope "" and passes everywhere; a
-// shared-session guest has a scope and is authorized per the caller's policy
-// (see scopeOwnsProxyPort). It is deliberately NOT a fixed owning-UUID match:
-// these listeners are registered in the sessions map before they are torn down,
-// and a listener can be left behind by an ended session and later serve a port
-// a new session reuses. Pinning to the creating session's UUID then 401s the new
-// session's legitimate guests, so we authorize by CURRENT port ownership at
-// request time instead.
-func requireAuthCookie(secret string, authorized func(scope string) bool, next http.Handler) http.Handler {
+func requireAuthCookie(secret string, next http.Handler) http.Handler {
 	if secret == "" {
 		return next
 	}
@@ -886,40 +734,12 @@ func requireAuthCookie(secret string, authorized func(scope string) bool, next h
 			return
 		}
 		cookie, err := r.Cookie(authCookieName)
-		if err != nil {
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
-			return
-		}
-		scope, valid := authVerifyCookieScoped(cookie.Value, secret)
-		if !valid || !authorized(scope) {
+		if err != nil || !authVerifyCookie(cookie.Value, secret) {
 			http.Error(w, "unauthorized", http.StatusUnauthorized)
 			return
 		}
 		next.ServeHTTP(w, r)
 	})
-}
-
-// scopeOwnsProxyPort is the per-port authorizer policy: it reports whether a
-// request cookie scope may use the per-port proxy currently listening on
-// proxyPort. An empty scope (full/unscoped user) always may. A shared-session
-// guest may iff their still-live session maps to exactly this proxy port
-// (portOf returns the proxy port for that pane kind, e.g. agentChatProxyPort of
-// the session's AgentChatPort). Resolving against the guest's LIVE session --
-// rather than the UUID captured when the listener was created -- means an
-// orphaned listener from an ended session can no longer wrongly reject the guest
-// of whatever session now legitimately owns the port, and still rejects a guest
-// whose session maps to some other port.
-func scopeOwnsProxyPort(scope string, proxyPort int, portOf func(*Session) int) bool {
-	if scope == "" {
-		return true
-	}
-	sessionsMu.RLock()
-	sess, ok := sessions[scope]
-	sessionsMu.RUnlock()
-	if !ok {
-		return false
-	}
-	return portOf(sess) == proxyPort
 }
 
 // setupEmbeddedAuth registers the login handler and wraps the default mux with auth middleware.

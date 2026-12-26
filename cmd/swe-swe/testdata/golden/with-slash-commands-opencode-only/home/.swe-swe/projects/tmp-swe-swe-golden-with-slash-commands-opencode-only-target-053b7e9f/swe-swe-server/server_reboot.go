@@ -85,8 +85,8 @@ func triggerRebuildReboot(project string) error {
 // instead of a silent no-op, then flushes the acknowledgment before triggering
 // teardown so the caller always sees it.
 //
-// Behind the auth cookie (not in authMiddleware's exemption list) and denied to
-// shared-session guests via scopedPathAllowed, same as /api/server/shutdown.
+// Behind the auth cookie (not in authMiddleware's exemption list), same
+// as /api/server/shutdown.
 func handleServerRebootAPI(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)

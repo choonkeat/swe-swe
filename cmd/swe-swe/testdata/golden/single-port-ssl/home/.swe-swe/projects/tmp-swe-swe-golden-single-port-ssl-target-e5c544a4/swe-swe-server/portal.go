@@ -328,13 +328,7 @@ func (p *portal) status() portalStatus {
 //	POST /api/portal/name  {"name"}                -> portalStatus, renamed
 //	POST /api/portal/leave                         -> portalStatus
 //	POST /api/portal/regenerate                    -> portalStatus, new link
-//
-// Never for a shared-session guest: the answer can contain the team key.
 func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
-	if requestCookieScope(r) != "" {
-		http.Error(w, "forbidden", http.StatusForbidden)
-		return
-	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
 	if r.URL.Path == "/api/portal/share" {

@@ -580,7 +580,7 @@ func TestPortalAPI(t *testing.T) {
 		return rec.Code, st, raw
 	}
 	user := authSignCookie(portalTestPassword)
-	guest := authSignScopedCookie(portalTestPassword, "sess-1")
+	guest := oldGuestCookie(portalTestPassword, "sess-1")
 
 	if code, st, _ := call("GET", "/api/portal", "", user); code != 200 || st.Role != portalOff || st.JoinLink != "" {
 		t.Errorf("fresh box: %d %+v", code, st)
@@ -594,8 +594,8 @@ func TestPortalAPI(t *testing.T) {
 
 	for _, path := range []string{"/api/portal", "/api/portal/host", "/api/portal/join", "/api/portal/name", "/api/portal/leave", "/api/portal/regenerate"} {
 		for _, method := range []string{"GET", "POST"} {
-			if code, _, raw := call(method, path, `{}`, guest); code != http.StatusForbidden || strings.Contains(raw, key) {
-				t.Errorf("shared-session guest %s %s: %d %s", method, path, code, raw)
+			if code, _, raw := call(method, path, `{}`, guest); code != http.StatusFound || strings.Contains(raw, key) {
+				t.Errorf("old guest cookie %s %s: %d %s", method, path, code, raw)
 			}
 			if code, _, _ := call(method, path, `{}`, ""); code != http.StatusFound {
 				t.Errorf("not logged in, %s %s: %d", method, path, code)

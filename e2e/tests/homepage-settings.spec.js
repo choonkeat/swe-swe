@@ -84,28 +84,18 @@ test('a session follows the name and icon set on the homepage', async ({ page })
   await home.close();
 });
 
-test('a share-link guest, who has no homepage, sets a name in the session', async ({ page, browser, baseURL }) => {
+test('Share session points to the team portal settings when there is no portal', async ({ page }) => {
   await openShell(page);
-  const id = new URL(page.url()).pathname.split('/')[2];
-  let share;
-  await expect(async () => { // the session starts a moment after its page
-    const answer = await page.request.post(`/api/session/${id}/share`);
-    expect(answer.ok()).toBe(true);
-    share = await answer.json();
-  }).toPass({ timeout: 20_000 });
-  const context = await browser.newContext({ baseURL, storageState: { cookies: [], origins: [] } });
-  const guest = await context.newPage();
-  const link = new URL(share.url);
-  await guest.goto(link.pathname + link.search);
-  await guest.locator('input[type="password"]').fill(share.password);
-  await guest.locator('button[type="submit"]').click();
-  await guest.locator('.terminal-ui__terminal').waitFor({ timeout: 30_000 });
-  await guest.locator('settings-gear button').first().click();
-  await guest.locator('#settings-you-change').click();
-  await guest.locator('#settings-username').fill('Visitor');
-  await guest.locator('#settings-profile-save').click();
-  await expect(guest.locator('#settings-profile-status')).toHaveText('Saved.');
-  await guest.locator('.settings-panel__nav-item[data-tab="session"]').click();
-  await expect(guest.locator('#settings-you-name')).toHaveText('Visitor');
-  await context.close();
+  await page.locator('settings-gear button').first().click();
+  await page.locator('.settings-panel__nav-item[data-tab="share"]').click();
+  const pane = page.locator('.settings-panel__pane[data-pane="share"]');
+  await expect(pane).toContainText('This machine is not on one yet');
+  await expect(pane.locator('#settings-portal-share')).toBeHidden();
+  await page.screenshot({ path: test.info().outputPath('share-no-portal.png') });
+  const [home] = await Promise.all([
+    page.context().waitForEvent('page'),
+    pane.locator('#settings-portal-setup').click(),
+  ]);
+  await expect(home.locator('#portal-join-link')).toBeVisible();
+  await home.close();
 });

@@ -1,7 +1,6 @@
 /**
- * The form for your username and icon. The homepage's Settings shows it; a
- * session shows it only to somebody who came by a share link, because they
- * cannot open the homepage. Everything is kept in this browser (profile.js).
+ * The form for your username and icon. The homepage's Settings shows it.
+ * Everything is kept in this browser (profile.js).
  * @module profile-editor
  */
 

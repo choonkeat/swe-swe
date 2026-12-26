@@ -117,15 +117,9 @@ const asideMaxBytes = 256 << 10
 // Ask aside opens <this path>#text=... in a new tab; the page's script
 // (static/modules/aside-launch.js) POSTs the fragment here from the same
 // origin and then replaces itself with the new session.
-//
-// Both are owner-only, like /api/session/new.
 func handleSessionAsideAPI(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost && r.Method != http.MethodGet {
 		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	if requestCookieScope(r) != "" {
-		http.Error(w, "forbidden", http.StatusForbidden)
 		return
 	}
 	parentUUID := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, "/api/session/"), "/aside")
