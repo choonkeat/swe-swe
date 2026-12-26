@@ -91,7 +91,7 @@ function init(root) {
         f.className = 'assistant-chat__frame';
         f.title = 'Assistant chat';
         f.setAttribute('sandbox', 'allow-same-origin allow-scripts allow-forms allow-popups allow-modals allow-downloads');
-        f.setAttribute('allow', 'microphone; autoplay; speech-synthesis; clipboard-write');
+        f.setAttribute('allow', 'microphone; autoplay; speech-synthesis; clipboard-write; screen-wake-lock');
         f.src = url;
         return f;
     }
