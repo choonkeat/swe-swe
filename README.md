@@ -1,8 +1,9 @@
 # swe-swe
 
 **Your agent:** containerized with its own browser for agentic testing.<br>
-**Your terminal:** pair live or share recordings with teammates.<br>
-**Your sessions:** run multiple in parallel, each on its own git worktree.
+**Your sessions:** run multiple in parallel, each on its own git worktree.<br>
+**Your assistant:** one chat that finds or starts the right session.<br>
+**Your team:** open the sessions your teammates share.
 
 Works with Claude, Codex, OpenCode, Gemini, Aider, Goose, and Pi. Not listed? [Let us know](https://github.com/choonkeat/swe-swe/issues)!
 
@@ -12,12 +13,14 @@ Works with Claude, Codex, OpenCode, Gemini, Aider, Goose, and Pi. Not listed? [L
 
 - **Containerized agent + browser**: each session runs in its own container with a browser for agentic testing (Playwright MCP plus a live Agent View).
 - **Parallel sessions on git worktrees**: run several agents at once, each isolated on its own worktree.
-- **Live pairing and recordings**: pair on a live terminal, or share session recordings with teammates.
+- **Assistant on the homepage**: tell one chat what you need; it searches earlier work and replies with a link to join, resume or start the right session.
+- **Team portal**: see and work in the sessions your teammates share -- terminal, chat, Preview, Files and Agent View -- while the agent keeps running on their machine. See [Team portal](docs/team-portal.md).
+- **Session recordings**: replay past sessions, or resume them.
 - **Remote access via tunnel mode**: reach a container over the public internet with no open ports and no TLS to manage -- the container dials out. See [Tunnel mode explained](docs/tunnel-explained.md), plus the runbooks for [laptop](docs/tunnel-laptop.md), [Fly.io](docs/tunnel-fly.md), and [PaaS](docs/tunnel-paas.md).
 - **One-container deploy**: ship to Fly.io / Railway / Render / Cloud Run.
 - **SSH commit signing**: sign commits with a per-session key that never touches disk.
 - **Skills from any git repo**: `swe-swe init --with-skills <alias>@<url>` clones external skill repos and surfaces them to the agent.
-- **Built-in panes**: live preview, a read-only Files browser, VS Code (code-server), and agent chat.
+- **Built-in panes**: live preview, a Files browser that edits markdown and other text files, VS Code (code-server), and agent chat.
 - **Multi-service apps without Docker**: declare your services in a `Procfile` and `swe-run` supervises them, each reachable in App Preview. See [Multi-service apps](docs/multi-service.md).
 - **Dockerless mode**: `swe-swe init --runtime=host` runs everything host-native from prebuilt binaries -- no Docker required. See [dockerless](docs/dockerless.md).
 
