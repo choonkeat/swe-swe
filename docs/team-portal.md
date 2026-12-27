@@ -62,7 +62,7 @@ Shared sessions are listed under **Shared by your team** on the homepage. Press
   current swe-swe and agent-chat 0.28.0 or later on the owner's machine.
 - Your saved logins and signing keys are not sent to it. The email saved with
   your git login is passed to the agent so it can credit you in commits, and it
-  is not shown in the chat; this needs a newer agent-chat than 0.33.0 on the
+  is not shown in the chat; this needs agent-chat 0.34.0 or later on the
   owner's machine.
 - **Leave** closes it on your machine only. **End** ends it for everyone.
 

@@ -1,6 +1,6 @@
 # CHANGELOG
 
-## Unreleased
+## v2.48.0 - Due Credit
 
 ### Features
 
