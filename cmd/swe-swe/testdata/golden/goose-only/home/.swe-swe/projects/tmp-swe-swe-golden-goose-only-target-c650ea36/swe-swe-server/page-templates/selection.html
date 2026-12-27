@@ -1075,25 +1075,19 @@
         #team-sessions-title { overflow-wrap: anywhere; }
         .team-session .session-card__actions { margin-top: 14px; }
         .team-session__why { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
-        /* On our own shared cards: the label, and what it opens. */
-        .shared-label {
-            max-width: 100%;
+        /* On our own shared cards. */
+        .shared-line {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+            gap: 12px;
             margin: 0 0 8px;
-            padding: 2px 8px;
-            background: var(--accent-10);
-            color: var(--accent-light);
-            font: inherit;
-            font-size: 12px;
-            text-align: left;
-            overflow-wrap: anywhere;
-            border: 1px solid var(--accent-20);
-            border-radius: 6px;
-            cursor: pointer;
+            font-size: 13px;
+            color: var(--text-secondary);
         }
-        .shared-label:hover { border-color: var(--accent-30); }
-        .shared-panel { margin: 0 0 10px; font-size: 13px; color: var(--text-secondary); }
-        .shared-panel[hidden] { display: none; }
-        .shared-panel p { margin: 0 0 8px; }
+        .shared-line__text { min-width: 0; overflow-wrap: anywhere; }
+        .shared-line__change { color: var(--accent-light); text-decoration: underline; }
+        .session-card--ending .shared-line__change { display: none; }
         .team-sessions__empty { font-size: 13px; color: var(--text-muted); margin: 0; word-break: break-word; }
         /* Public address row inside the Settings tunnel pane */
         .tunnel-url {

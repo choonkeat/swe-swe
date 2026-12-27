@@ -2234,6 +2234,8 @@ class TerminalUI extends HTMLElement {
                 this.updateUrlBarPrefix();
                 this.agentChatPort = msg.agentChatPort || null;
                 this.sessionUUID = msg.sessionUUID || null;
+                // The panel shows what this message brings: open it after that.
+                if (/^#settings\/[a-z]+$/.test(window.location.hash)) setTimeout(() => this._openSettingsFromHash());
                 this.previewProxyPort = msg.previewProxyPort || null;
                 this.agentChatProxyPort = msg.agentChatProxyPort || null;
                 this.filesProxyPort = msg.filesProxyPort || null;
@@ -3006,6 +3008,19 @@ class TerminalUI extends HTMLElement {
 
         // Store the element that opened the panel to restore focus on close
         this._settingsPanelOpener = document.activeElement;
+    }
+
+    // A link to /session/{uuid}#settings/{pane} opens that pane, as on the
+    // homepage. Once only: a reload does not open it again.
+    _openSettingsFromHash() {
+        const m = window.location.hash.match(/^#settings\/([a-z]+)$/);
+        if (!m) return;
+        history.replaceState(history.state, '', window.location.pathname + window.location.search);
+        const nav = this.querySelector(`.settings-panel__nav-item[data-tab="${m[1]}"]`);
+        if (!nav || nav.hidden) return;
+        this.openSettingsPanel();
+        this._switchSettingsTab(m[1]);
+        nav.focus();
     }
 
     closeSettingsPanel() {

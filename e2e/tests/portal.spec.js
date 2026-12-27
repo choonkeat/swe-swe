@@ -332,16 +332,23 @@ test('the homepage: one wording, Preview, and a machine with no room', async () 
   await expect(() => post(owner, `/api/portal/share?session=${agent}`, { shared: true })).toPass();
   const ownCard = owner.locator(`[data-session-uuid="${agent}"]`);
   const agentCard = guest.locator(`[data-team-session-uuid="${agent}"]`);
-  const label = ownCard.locator('.shared-label');
+  const label = ownCard.locator('.shared-line__text');
   await owner.goto('/');
   await expect(label).toHaveText(`Shared on ${HUB}`);
-  await label.click();
   await shot(owner, 'own-card.png');
   await guest.goto('/');
   await expect(guest.locator('#team-sessions-title')).toHaveText(`Shared on ${HUB}`);
   await expect(agentCard).toBeVisible();
   await shot(guest, 'team.png');
-  await ownCard.getByRole('button', { name: 'Stop sharing' }).click();
+  await ownCard.getByRole('link', { name: 'Change sharing' }).click();
+  const box = owner.locator('#settings-portal-share-box');
+  await expect(box).toBeChecked();
+  expect(new URL(owner.url()).hash).toBe(''); // a reload does not open it again
+  await shot(owner, 'change.png');
+  await box.uncheck();
+  await expect(owner.locator('#settings-portal-share-status')).toHaveText('Not shared any more.');
+  await owner.goto('/');
+  await expect(ownCard).toBeVisible();
   await expect(label).toHaveCount(0);
   await expect(agentCard).toHaveCount(0);
   await owner.request.post(`/api/session/${agent}/end`);

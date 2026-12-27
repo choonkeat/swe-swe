@@ -172,55 +172,29 @@ function openPreview(button, s) {
         .then(() => { button.disabled = false; return refresh(); });
 }
 
-// The label on our own shared cards. Run on every poll: cards come and go
-// without this file knowing.
+// The line on our own shared cards. Run on every poll: cards come and go
+// without this file knowing. Sharing is changed in one place, the session's
+// settings, so Change goes there.
 function labelOwnCards() {
     const shared = new Set(status.role === 'off' ? [] : status.shared || []);
     for (const card of document.querySelectorAll('.session-card[data-session-uuid]')) {
-        const id = card.dataset.sessionUuid;
-        let label = card.querySelector('.shared-label');
-        if (!shared.has(id)) {
-            label?.remove();
-            card.querySelector('.shared-panel')?.remove();
+        let line = card.querySelector('.shared-line');
+        if (!shared.has(card.dataset.sessionUuid)) {
+            line?.remove();
             continue;
         }
-        if (!label) {
-            const panel = sharedPanel(id);
-            label = el('button', 'shared-label');
-            label.type = 'button';
-            label.setAttribute('aria-expanded', 'false');
-            label.setAttribute('aria-controls', panel.id);
-            label.addEventListener('click', () => {
-                panel.hidden = !panel.hidden;
-                label.setAttribute('aria-expanded', String(!panel.hidden));
-            });
-            card.querySelector('.session-card__top').after(label, panel);
+        if (!line) {
+            line = el('div', 'shared-line');
+            line.appendChild(el('span', 'shared-line__text'));
+            const change = el('a', 'shared-line__change', 'Change');
+            change.href = card.querySelector('.btn-join').getAttribute('href') + '#settings/share';
+            change.setAttribute('aria-label', 'Change sharing');
+            line.appendChild(change);
+            card.querySelector('.session-card__top').after(line);
         }
-        const text = sharedLabel(status);
-        if (label.textContent !== text) label.textContent = text;
+        const text = line.firstChild;
+        if (text.textContent !== sharedLabel(status)) text.textContent = sharedLabel(status);
     }
-}
-
-function sharedPanel(id) {
-    const panel = el('div', 'shared-panel');
-    panel.id = 'shared-panel-' + id;
-    panel.hidden = true;
-    panel.appendChild(el('p', '', 'Everyone on the portal can open it and use its terminal.'));
-    const stop = el('button', 'settings-env__btn', 'Stop sharing');
-    stop.type = 'button';
-    stop.addEventListener('click', () => {
-        stop.disabled = true;
-        fetch('/api/portal/share?session=' + encodeURIComponent(id), {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ shared: false }),
-        })
-            .then((r) => { if (!r.ok) throw new Error('the server answered ' + r.status); })
-            .then(() => { generation++; return refresh(); })
-            .catch((err) => { stop.disabled = false; alert('Could not stop sharing: ' + err.message); });
-    });
-    panel.appendChild(stop);
-    return panel;
 }
 
 function leaveSession(button, s) {

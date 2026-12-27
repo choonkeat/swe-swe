@@ -51,8 +51,8 @@ The assistant chat on the homepage always starts private. Share it in its
 session's settings if you want to.
 
 On the homepage, the card of a session you share says **Shared on {address}**.
-Press that label to see what it means or to stop sharing. It adds "(offline)"
-while this machine is not connected to the portal.
+**Change** next to it opens the session's settings, where you untick the box.
+The card adds "(offline)" while this machine is not connected to the portal.
 
 ## Open a teammate's session
 
