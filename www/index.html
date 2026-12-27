@@ -59,13 +59,26 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   padding: 3rem 1.5rem;
 }
 
-/* Feature screenshots: one image per theme, following the theme button */
-.shot { margin: 0 0 2.5rem; }
-.shot h3 { font-size: 1.1rem; font-weight: 600; }
-.shot p { color: var(--text-secondary); margin-bottom: 0.75rem; }
-.shot img { width: 100%; height: auto; border: 1px solid var(--border-primary); border-radius: 10px; }
-[data-theme="light"] .shot .shot-dark, [data-theme="dark"] .shot .shot-light { display: none; }
-.shots-note { font-size: 0.85rem; color: var(--text-secondary); }
+/* Screenshots: a row that scrolls sideways, one per view. The buttons only
+   scroll it, so swiping works without them. */
+.shots { margin: 0 0 2.5rem; }
+.shots-nav { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.5rem; margin-bottom: 0.75rem; }
+.shots-nav button {
+  font: inherit; font-size: 0.9rem; padding: 0.35rem 0.85rem; cursor: pointer;
+  color: var(--text-secondary); background: none; border: 1px solid var(--border-primary); border-radius: 999px;
+}
+.shots-nav button[aria-current="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+.shots-row {
+  display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
+  border: 1px solid var(--border-primary); border-radius: 10px; background: var(--bg-secondary);
+}
+.shots-row::-webkit-scrollbar { display: none; }
+.shot { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; }
+.shot-frame { aspect-ratio: 2560 / 1872; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; }
+.shot img { width: 100%; height: auto; }
+.shot figcaption { padding: 0.6rem 1rem; text-align: center; font-size: 0.95rem; color: var(--text-secondary); border-top: 1px solid var(--border-primary); }
+[data-theme="light"] .shot-dark, [data-theme="dark"] .shot-light { display: none; }
+.shots-note { margin-top: 0.5rem; text-align: center; font-size: 0.8rem; color: var(--text-secondary); }
 
 /* Header */
 .header { text-align: center; margin-bottom: 2.5rem; }
@@ -359,9 +372,38 @@ code { font-family: var(--mono); color: var(--text-primary); }
     </div>
   </header>
 
-  <div class="screenshot" style="margin:0 0 2.5rem;text-align:center;">
-    <img src="images/swe-swe-screenshot.png" alt="swe-swe in action: agent chat, app preview, and a live docs pane side by side" loading="lazy" style="max-width:100%;height:auto;border-radius:10px;box-shadow:0 8px 30px rgba(0,0,0,0.18);">
-  </div>
+  <section class="shots" id="features" aria-label="Screenshots">
+    <div class="shots-nav">
+      <button type="button" aria-current="true">Overview</button>
+      <button type="button" aria-current="false">Assistant</button>
+      <button type="button" aria-current="false">Team portal</button>
+    </div>
+    <div class="shots-row" tabindex="0" aria-label="Screenshots, scroll sideways">
+      <figure class="shot">
+        <div class="shot-frame">
+          <img src="images/swe-swe-screenshot.png" width="2032" height="1162" alt="A swe-swe session: files, the agent's browser, chat and terminal, side by side">
+        </div>
+        <figcaption>Files, the agent's browser, chat and terminal, side by side.</figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="shot-frame">
+          <img class="shot-light" src="images/assistant-light.png" width="2560" height="1872" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+          <img class="shot-dark" src="images/assistant-dark.png" width="2560" height="1872" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+        </div>
+        <figcaption>Tell it what you need, and it finds the session you already have.</figcaption>
+      </figure>
+      <figure class="shot">
+        <div class="shot-frame">
+          <img class="shot-light" src="images/team-portal-light.png" width="2560" height="482" loading="lazy" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+          <img class="shot-dark" src="images/team-portal-dark.png" width="2560" height="482" loading="lazy" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+          <img class="shot-light" src="images/shared-session-light.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+          <img class="shot-dark" src="images/shared-session-dark.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+        </div>
+        <figcaption>It works on Ben's machine, so open Ben's machine.</figcaption>
+      </figure>
+    </div>
+    <p class="shots-note">Real screens. The Assistant and team conversations are scripted.</p>
+  </section>
 
   <!-- ============ Q1: WHAT THE MACHINE HAS ============ -->
   <section class="section">
@@ -648,29 +690,6 @@ code { font-family: var(--mono); color: var(--text-primary); }
     </div>
   </section>
 
-  <section class="section" id="features">
-    <h2 style="margin-bottom:0.85rem;">What you get</h2>
-    <div class="shot">
-      <h3>The Assistant</h3>
-      <p>Tell it what you need, and it finds the session you already have.</p>
-      <img class="shot-light" src="images/assistant-light.png" width="2560" height="1872" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
-      <img class="shot-dark" src="images/assistant-dark.png" width="2560" height="1872" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
-    </div>
-    <div class="shot">
-      <h3>Team portal</h3>
-      <p>See the sessions your teammates share, on every machine that joined.</p>
-      <img class="shot-light" src="images/team-portal-light.png" width="2560" height="482" loading="lazy" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
-      <img class="shot-dark" src="images/team-portal-dark.png" width="2560" height="482" loading="lazy" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
-    </div>
-    <div class="shot">
-      <h3>A shared session</h3>
-      <p>It works on Ben's machine, so open Ben's machine.</p>
-      <img class="shot-light" src="images/shared-session-light.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
-      <img class="shot-dark" src="images/shared-session-dark.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
-    </div>
-    <p class="shots-note">Real screens, scripted conversations.</p>
-  </section>
-
   <footer class="footer">
     Works with Claude, Codex, OpenCode, Gemini, Aider, Goose
   </footer>
@@ -697,6 +716,20 @@ code { font-family: var(--mono); color: var(--text-primary); }
     updateIcon();
   });
   updateIcon();
+
+  // ---------- Screenshots: the buttons scroll the row, the row marks the button ----------
+  var row = document.querySelector('.shots-row');
+  var tabs = document.querySelectorAll('.shots-nav button');
+  tabs.forEach(function(tab, i) {
+    tab.addEventListener('click', function() {
+      var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+      row.scrollTo({ left: i * row.clientWidth, behavior: still ? 'auto' : 'smooth' });
+    });
+  });
+  row.addEventListener('scroll', function() {
+    var at = Math.round(row.scrollLeft / row.clientWidth);
+    tabs.forEach(function(tab, i) { tab.setAttribute('aria-current', String(i === at)); });
+  }, { passive: true });
 
   // ---------- Copy buttons (delegated, so generated blocks work too) ----------
   function showCopied(b) {
