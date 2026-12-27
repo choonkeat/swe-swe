@@ -10,6 +10,8 @@ import {
     isAutoSendSafe,
     orderedCredHosts,
     pickPaneHost,
+    savedEmail,
+    loginToSave,
     planAutoSend,
     autoRestoreHint,
     pickCloneSigningFingerprint,
@@ -83,6 +85,49 @@ test('orderedCredHosts: no origin host falls back to sorted stored hosts', () =>
 
 test('orderedCredHosts: nothing stored yields an empty list', () => {
     assert.deepStrictEqual(orderedCredHosts('github.com', []), []);
+});
+
+// --- savedEmail ----------------------------------------------------------
+
+test('savedEmail: the login for the repo origin host wins', () => {
+    const creds = { 'a.example.com': { email: 'a@example.com' }, 'github.com': { email: 'ann@example.com' } };
+    assert.strictEqual(savedEmail('github.com', creds), 'ann@example.com');
+});
+
+test('savedEmail: falls back to the first other login with an email, by host name', () => {
+    const creds = {
+        'github.com': { token: 't', email: '  ' },
+        'z.example.com': { email: 'z@example.com' },
+        'b.example.com': { email: 'b@example.com' },
+        'a.example.com': { token: 't' },
+    };
+    assert.strictEqual(savedEmail('github.com', creds), 'b@example.com');
+    assert.strictEqual(savedEmail('gitlab.com', creds), 'b@example.com');
+    assert.strictEqual(savedEmail('', creds), 'b@example.com');
+});
+
+test('savedEmail: trims, and needs no token', () => {
+    assert.strictEqual(savedEmail('github.com', { 'github.com': { email: ' ann@example.com\n' } }), 'ann@example.com');
+});
+
+test('savedEmail: nothing saved, or nothing usable, yields an empty string', () => {
+    assert.strictEqual(savedEmail('github.com', {}), '');
+    assert.strictEqual(savedEmail('github.com', null), '');
+    assert.strictEqual(savedEmail('github.com', { 'github.com': null, 'a.com': { email: 7 }, 'b.com': { username: 'u', token: 't' } }), '');
+});
+
+// --- loginToSave ---------------------------------------------------------
+
+test('loginToSave: saves the author as typed', () => {
+    const form = { username: 'u', token: 't', name: 'Ann', email: 'ann@example.com' };
+    assert.deepStrictEqual(loginToSave(form, { name: 'Old', email: 'old@example.com' }, false), form);
+});
+
+test('loginToSave: an author the repo sets is not ours, so ours is kept', () => {
+    const form = { username: 'u2', token: 't2', name: 'Owner', email: 'owner@example.com' };
+    assert.deepStrictEqual(loginToSave(form, { username: 'u', token: 't', name: 'Ann', email: 'ann@example.com' }, true),
+        { username: 'u2', token: 't2', name: 'Ann', email: 'ann@example.com' });
+    assert.deepStrictEqual(loginToSave(form, null, true), { username: 'u2', token: 't2', name: '', email: '' });
 });
 
 // --- pickPaneHost --------------------------------------------------------
