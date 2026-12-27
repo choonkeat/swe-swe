@@ -2883,6 +2883,7 @@ func main() {
 			data := struct {
 				Agents               []AgentWithSessions
 				ActiveSessions       []SessionInfo
+				Full                 bool // no slot is free
 				Recordings           []RecordingInfo
 				RecordingsPage       int
 				RecordingsTotalPages int
@@ -2900,6 +2901,7 @@ func main() {
 			}{
 				Agents:               agents,
 				ActiveSessions:       activeSessions,
+				Full:                 noRoom(),
 				Recordings:           recordings,
 				RecordingsPage:       recordingsPage,
 				RecordingsTotalPages: recordingsTotalPages,
@@ -5442,6 +5444,42 @@ func stopSessionMdServe(sess *Session) {
 	sess.FilesPID = 0
 }
 
+// errNoRoom is told to the user as it is, by every way to start a session.
+var errNoRoom = errors.New("no room for another session: every place is taken. End one of yours or leave a teammate's first")
+
+// usedPreviewPortsLocked are the slots held by our sessions and by teammates'
+// sessions open here. Call with sessionsMu held.
+func usedPreviewPortsLocked() map[int]bool {
+	used := make(map[int]bool)
+	for _, sess := range sessions {
+		if sess.PreviewPort != 0 {
+			used[sess.PreviewPort] = true
+		}
+	}
+	for port := range joinedSlots {
+		used[port] = true
+	}
+	return used
+}
+
+// noRoomLocked reports whether every slot is held, so a new session or a
+// teammate's cannot be opened. Call with sessionsMu held.
+func noRoomLocked() bool {
+	used := usedPreviewPortsLocked()
+	for port := previewPortStart; port <= previewPortEnd; port++ {
+		if !used[port] {
+			return false
+		}
+	}
+	return true
+}
+
+func noRoom() bool {
+	sessionsMu.RLock()
+	defer sessionsMu.RUnlock()
+	return noRoomLocked()
+}
+
 // findAvailablePortQuintuple finds a preview port and its derived agent chat,
 // public, CDP, and VNC ports that are not already allocated to an existing
 // session and that nothing is listening on (see clearSessionPorts).
@@ -5449,15 +5487,10 @@ func stopSessionMdServe(sess *Session) {
 // Returns (previewPort, agentChatPort, publicPort, cdpPort, vncPort, error).
 func findAvailablePortQuintuple() (int, int, int, int, int, error) {
 	// Collect ports already assigned to live sessions.
-	usedPorts := make(map[int]bool)
-	for _, sess := range sessions {
-		if sess.PreviewPort != 0 {
-			usedPorts[sess.PreviewPort] = true
-		}
+	if noRoomLocked() {
+		return 0, 0, 0, 0, 0, errNoRoom
 	}
-	for port := range joinedSlots { // teammates' sessions open here
-		usedPorts[port] = true
-	}
+	usedPorts := usedPreviewPortsLocked()
 
 	for port := previewPortStart; port <= previewPortEnd; port++ {
 		if usedPorts[port] {
@@ -10063,6 +10096,7 @@ func handleLiveSessionsAPI(w http.ResponseWriter, r *http.Request) {
 		live = append(live, entry)
 		previewPorts = append(previewPorts, sess.PreviewPort)
 	}
+	full := noRoomLocked()
 	sessionsMu.RUnlock()
 
 	// Dial outside the lock, all at once, so one slow port cannot hold up
@@ -10081,7 +10115,7 @@ func handleLiveSessionsAPI(w http.ResponseWriter, r *http.Request) {
 	wg.Wait()
 
 	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{"sessions": live, "publicHostname": getLiveTunnelHostname()})
+	json.NewEncoder(w).Encode(map[string]any{"sessions": live, "publicHostname": getLiveTunnelHostname(), "full": full})
 }
 
 // handleBrowserStartAPI handles POST /api/session/{uuid}/browser/start

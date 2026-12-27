@@ -1,11 +1,13 @@
 // Team portal on the homepage: the Settings section (host, join, leave) and
-// the "Shared by your team" list. With no portal set up this asks the server
+// the "Shared on {hostname}" list and labels. With no portal set up this asks the server
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 import { chosenName, drawAvatar } from './modules/profile-editor.js';
 import { NAME_KEY } from './modules/profile.js';
+import { makeProbe } from './modules/proxy-base.js';
+import { resolvePreviewLink } from './modules/preview-link.js';
 import { validateUsername } from './modules/validation.js';
 
 const POLL_MS = 3000;
@@ -13,6 +15,10 @@ const $ = (id) => document.getElementById(id);
 
 let status = null;
 let timer = null;
+let full = !!$('btn-new-session')?.disabled; // no free slot; see showRoom()
+const probe = makeProbe();
+// The arrow on our own cards' Preview button, in selection.html.
+const PREVIEW_ICON = '<svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true"><path d="M7 17L17 7M9 7H17V15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
 function show(el, on) {
     if (el) el.hidden = !on;
@@ -90,7 +96,7 @@ function renderTeam() {
     if (!section) return;
     show(section, status.role !== 'off');
     if (status.role === 'off') return;
-    $('team-sessions-host').textContent = status.hostname;
+    $('team-sessions-title').textContent = sharedOnText(status);
     const list = $('team-sessions-list');
     list.textContent = '';
     const sessions = status.sessions || [];
@@ -117,18 +123,77 @@ function renderTeam() {
         if (teamSessionState(s)) meta.appendChild(el('span', 'session-card__meta-item', teamSessionState(s)));
         card.appendChild(meta);
         const actions = el('div', 'session-card__actions');
-        const open = el('a', 'btn-join', s.joined ? 'Back to session' : 'Open');
-        open.href = teamSessionUrl(s);
-        actions.appendChild(open);
-        if (s.joined) {
-            const leave = el('button', 'settings-env__btn', 'Leave');
+        const can = teamCardButtons(s, full);
+        const join = el(can.noRoom ? 'button' : 'a', 'btn-join', 'Join Session');
+        if (can.noRoom) join.disabled = true;
+        else join.href = teamSessionUrl(s);
+        actions.appendChild(join);
+        if (can.preview) {
+            const preview = el('button', 'btn-preview', 'Preview');
+            preview.type = 'button';
+            preview.title = "Open this session's running app in a new tab";
+            preview.disabled = can.noRoom;
+            preview.insertAdjacentHTML('beforeend', PREVIEW_ICON);
+            preview.addEventListener('click', () => openPreview(preview, s));
+            actions.appendChild(preview);
+        }
+        if (can.leave) {
+            const leave = el('button', 'btn-end', 'Leave');
             leave.type = 'button';
             leave.title = 'Close it on this machine only. It keeps running on ' + s.box + '.';
             leave.addEventListener('click', () => leaveSession(leave, s));
             actions.appendChild(leave);
         }
         card.appendChild(actions);
+        if (can.noRoom) card.appendChild(el('p', 'team-session__why', 'No room for another session.'));
         list.appendChild(card);
+    }
+}
+
+// Preview needs the session open here, which takes a slot, so it is opened
+// first. The tab opens at once: after a wait the browser would block it.
+function openPreview(button, s) {
+    const tab = window.open('about:blank', '_blank');
+    if (tab) tab.opener = null;
+    button.disabled = true;
+    fetch('/api/session/' + encodeURIComponent(s.uuid) + '/join', { method: 'POST' })
+        .then((r) => r.json().catch(() => ({})).then((data) => {
+            if (!r.ok) throw new Error(data.error || 'the server answered ' + r.status);
+            return resolvePreviewLink(window.location, data, data.publicHostname, probe);
+        }))
+        .then((url) => {
+            if (tab) tab.location.replace(url);
+            else window.location.href = url;
+        })
+        .catch((err) => {
+            if (tab) tab.close();
+            alert('Could not open the preview: ' + err.message);
+        })
+        .then(() => { button.disabled = false; return refresh(); });
+}
+
+// The line on our own shared cards. Run on every poll: cards come and go
+// without this file knowing. Sharing is changed in one place, the session's
+// settings, so Change goes there.
+function labelOwnCards() {
+    const shared = new Set(status.role === 'off' ? [] : status.shared || []);
+    for (const card of document.querySelectorAll('.session-card[data-session-uuid]')) {
+        let line = card.querySelector('.shared-line');
+        if (!shared.has(card.dataset.sessionUuid)) {
+            line?.remove();
+            continue;
+        }
+        if (!line) {
+            line = el('div', 'shared-line');
+            line.appendChild(el('span', 'shared-line__text'));
+            const change = el('a', 'shared-line__change', 'Change');
+            change.href = card.querySelector('.btn-join').getAttribute('href') + '#settings/share';
+            change.setAttribute('aria-label', 'Change sharing');
+            line.appendChild(change);
+            card.querySelector('.session-card__top').after(line);
+        }
+        const text = line.firstChild;
+        if (text.textContent !== sharedLabel(status)) text.textContent = sharedLabel(status);
     }
 }
 
@@ -137,7 +202,7 @@ function leaveSession(button, s) {
     fetch('/api/session/' + encodeURIComponent(s.uuid) + '/leave', { method: 'POST' })
         // 404 = already gone, which the refresh shows.
         .then((r) => { if (!r.ok && r.status !== 404) throw new Error('the server answered ' + r.status); })
-        .then(refresh)
+        .then(() => Promise.all([refresh(), window.pollLiveSessions()]))
         .catch((err) => { button.disabled = false; alert('Could not leave: ' + err.message); });
 }
 
@@ -150,6 +215,7 @@ function apply(st) {
         renderSettings();
         renderTeam();
     }
+    labelOwnCards();
     if (st.role === 'off') {
         clearInterval(timer);
         timer = null;
@@ -277,6 +343,11 @@ function wireSettings() {
     });
 }
 
+document.addEventListener('swe-swe:live-sessions', (e) => {
+    if (full === !!e.detail.full) return;
+    full = !!e.detail.full;
+    if (status) renderTeam();
+});
 wireSettings();
 refresh();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && timer) refresh(); });

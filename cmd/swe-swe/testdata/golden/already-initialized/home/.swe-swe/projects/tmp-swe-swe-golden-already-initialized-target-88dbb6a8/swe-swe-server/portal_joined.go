@@ -508,6 +508,8 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 		default:
 			return false
 		}
+	case r.URL.Path == "/api/session/"+id+"/join" && (isListed || j != nil && id == j.info.UUID):
+		p.serveJoin(w, r, j, listed)
 	case j == nil:
 		return false
 	case strings.HasPrefix(r.URL.Path, "/proxy/"):
@@ -566,6 +568,29 @@ func (p *portal) serveJoinedPage(w http.ResponseWriter, r *http.Request, j *join
 		d.UUID, d.Assistant, d.AssistantName, d.SessionMode = id, "shell", "Terminal", "terminal"
 	}
 	renderSessionPage(w, d)
+}
+
+// serveJoin opens a session here without its page, for the homepage's Preview
+// button, and says where Preview answers. The answer has the names of a
+// /api/sessions/live entry, which the button of our own sessions reads.
+func (p *portal) serveJoin(w http.ResponseWriter, r *http.Request, j *joinedSession, listed portalSession) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if j == nil {
+		var err error
+		if j, err = p.joinSession(r.Context(), listed); err != nil {
+			log.Printf("team portal: could not open session %s of %q: %v", listed.UUID, listed.Box, err)
+			writeJSONStatus(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	out := map[string]any{"uuid": j.info.UUID, "publicHostname": getLiveTunnelHostname()}
+	if port := j.panePorts["preview"]; port != 0 {
+		out["previewProxyPort"] = port
+	}
+	writeJSONStatus(w, http.StatusOK, out)
 }
 
 // whyGone asks the owner's box what happened to a session that left the list:

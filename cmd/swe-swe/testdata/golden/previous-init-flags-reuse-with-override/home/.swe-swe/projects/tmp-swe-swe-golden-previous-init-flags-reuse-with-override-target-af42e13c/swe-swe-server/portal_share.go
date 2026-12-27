@@ -34,6 +34,8 @@ type portalSession struct {
 	Mode      string `json:"mode"`
 	Repo      string `json:"repo"` // "owner/repo@branch", or the folder name
 	Busy      *bool  `json:"busy,omitempty"`
+	// Preview: its app is running. Boxes older than this field never say so.
+	Preview bool `json:"preview,omitempty"`
 	// BoxID and Box say whose it is. The host fills them in from the link the
 	// list came over, so a box can only speak for itself.
 	BoxID string `json:"box_id"`
@@ -251,6 +253,7 @@ func listSharedSessions(p *portal) []portalSession {
 	}
 	var out []portalSession
 	var workDirs, agentIDs []string
+	var previewPorts []int
 	sessionsMu.RLock()
 	for _, sess := range sessions {
 		if sess.ParentUUID != "" || !sess.sharedOn(hostname) {
@@ -260,16 +263,48 @@ func listSharedSessions(p *portal) []portalSession {
 		out = append(out, portalSession{UUID: sess.UUID, Name: sess.Name, Assistant: sess.Assistant, Mode: sess.SessionMode})
 		workDirs = append(workDirs, sess.WorkDir)
 		agentIDs = append(agentIDs, sess.AgentSessionID)
+		previewPorts = append(previewPorts, sess.PreviewPort)
 		sess.mu.RUnlock()
 	}
 	sessionsMu.RUnlock()
-	// Git and the agents' logs are read after the locks are released.
+	// Git, the agents' logs and the ports are asked after the locks are
+	// released, the ports all at once so that slow ones do not add up.
+	var wg sync.WaitGroup
+	for i, port := range previewPorts {
+		if port == 0 {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			out[i].Preview = portListening(port)
+		}()
+	}
+	wg.Wait()
 	for i := range out {
 		out[i].Repo = portalRepoLabels.get(workDirs[i])
 		out[i].Busy = sessionTailBusy(out[i].Assistant, workDirs[i], agentIDs[i])
 	}
 	sortPortalSessions(out)
 	return out
+}
+
+// sharedHere are the uuids of this box's own sessions shared on hostname, for
+// the label on their cards.
+func sharedHere(hostname string) []string {
+	ids := []string{}
+	if hostname == "" {
+		return ids
+	}
+	sessionsMu.RLock()
+	defer sessionsMu.RUnlock()
+	for id, sess := range sessions {
+		if sess.ParentUUID == "" && sess.sharedOn(hostname) {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+	return ids
 }
 
 // portalRepoLabels saves asking git for the same folder every few seconds.

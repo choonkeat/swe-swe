@@ -132,7 +132,7 @@ test('host, join and share', async () => {
   id = await openSessionViaPost(owner, { assistant: 'shell', session: 'chat', name: 'portal-e2e' });
   await owner.locator('.terminal-ui__terminal').waitFor();
   await guest.goto('/');
-  await expect(guest.locator('#team-sessions-list')).toContainText(`Nobody on ${HUB} is sharing`);
+  await expect(guest.locator('#team-sessions-list')).toContainText(`Nobody else on ${HUB} is sharing`);
   await share(true);
   await expect(card()).toContainText("On Owner's laptop", { timeout: 15_000 });
 
@@ -319,6 +319,86 @@ test('Preview and Files show the owner\'s', async () => {
     const files = await pane(guest, 'files'); // again: Preview can still come to the front
     await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 5000 });
   }).toPass({ timeout: 60_000 });
+});
+
+test('the homepage: one wording, Preview, and a machine with no room', async () => {
+  test.setTimeout(240_000);
+  const shot = (page, name) => page.screenshot({ path: test.info().outputPath(name), fullPage: true });
+  const back = owner.url();
+  // The shell of the other tests has no card on its own homepage; an agent does.
+  const agent = await openSessionViaPost(owner, { assistant: 'opencode', name: 'with-a-card' });
+  await owner.locator('.terminal-ui__terminal').waitFor();
+  // It exists once its page has connected.
+  await expect(() => post(owner, `/api/portal/share?session=${agent}`, { shared: true })).toPass();
+  const ownCard = owner.locator(`[data-session-uuid="${agent}"]`);
+  const agentCard = guest.locator(`[data-team-session-uuid="${agent}"]`);
+  const label = ownCard.locator('.shared-line__text');
+  await owner.goto('/');
+  await expect(label).toHaveText(`Shared on ${HUB}`);
+  await shot(owner, 'own-card.png');
+  await guest.goto('/');
+  await expect(guest.locator('#team-sessions-title')).toHaveText(`Shared on ${HUB}`);
+  await expect(agentCard).toBeVisible();
+  await shot(guest, 'team.png');
+  await ownCard.getByRole('link', { name: 'Change sharing' }).click();
+  const box = owner.locator('#settings-portal-share-box');
+  await expect(box).toBeChecked();
+  expect(new URL(owner.url()).hash).toBe(''); // a reload does not open it again
+  await shot(owner, 'change.png');
+  await box.uncheck();
+  await expect(owner.locator('#settings-portal-share-status')).toHaveText('Not shared any more.');
+  await owner.goto('/');
+  await expect(ownCard).toBeVisible();
+  await expect(label).toHaveCount(0);
+  await expect(agentCard).toHaveCount(0);
+  await owner.request.post(`/api/session/${agent}/end`);
+
+  // Preview opens a session that is not open here.
+  await guest.request.post(`/api/session/${id}/leave`);
+  const join = card().locator('.btn-join');
+  const preview = card().locator('.btn-preview');
+  await expect(preview).toBeEnabled();
+  await expect(card().getByRole('button', { name: 'Leave' })).toHaveCount(0);
+  const [tab] = await Promise.all([guest.waitForEvent('popup'), preview.click()]);
+  await expect(tab.getByText('Owner app')).toBeVisible();
+  await tab.close();
+
+  // The guest's machine has 5 places, and one is taken now.
+  const own = [];
+  const add = async () => {
+    own.push(await openSessionViaPost(guest, { assistant: 'shell', name: `own-${own.length}` }));
+    await guest.locator('.terminal-ui__terminal').waitFor();
+    await expect.poll(async () => (await (await guest.request.get('/api/sessions/live')).json()).sessions.length).toBe(own.length);
+  };
+  for (let i = 0; i < 4; i++) await add();
+  await guest.goto('/');
+  const newSession = guest.locator('#btn-new-session');
+  await expect(newSession).toBeDisabled();
+  await expect(guest.locator('#no-room')).toBeVisible();
+  await expect(join).toHaveAttribute('href', /session/); // it has its place
+  await shot(guest, 'full-joined.png');
+  await card().getByRole('button', { name: 'Leave' }).click();
+  await expect(newSession).toBeEnabled();
+  await expect(guest.locator('#no-room')).toBeHidden();
+
+  await add();
+  await guest.goto('/');
+  await expect(join).toBeDisabled();
+  await expect(preview).toBeDisabled();
+  await expect(card()).toContainText('No room for another session');
+  await shot(guest, 'full-not-joined.png');
+  const size = guest.viewportSize();
+  await guest.setViewportSize({ width: 390, height: 844 });
+  await shot(guest, 'full-phone.png');
+  await guest.setViewportSize(size);
+  for (const x of own) await guest.request.post(`/api/session/${x}/end`);
+  await expect(join).toBeEnabled({ timeout: 60_000 });
+  await expect(newSession).toBeEnabled();
+  await shot(guest, 'room-again.png');
+
+  await owner.goto(back);
+  await owner.locator('.terminal-ui__terminal').waitFor();
+  await openAsGuest();
 });
 
 test('Agent View shows the owner\'s browser', async () => {
