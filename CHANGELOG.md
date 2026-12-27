@@ -1,5 +1,13 @@
 # CHANGELOG
 
+## v2.49.0 - Room to Share
+
+### Features
+
+- **See which of your sessions are shared**: their homepage cards and the session's own header say "Shared on" with your team portal's address, and one click takes you to the setting.
+- **Preview button on teammates' session cards** while the session's app is running (the teammate's swe-swe needs this version too).
+- **The homepage says when there is no room for another session**: New Session and Join Session are disabled with the reason, and you can leave a teammate's session from its card.
+
 ## v2.48.0 - Due Credit
 
 ### Features
