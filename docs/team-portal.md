@@ -53,6 +53,7 @@ session's settings if you want to.
 On the homepage, the card of a session you share says **Shared on {address}**.
 **Change** next to it opens the session's settings, where you untick the box.
 The card adds "(offline)" while this machine is not connected to the portal.
+The session's own page says the same in its header; click it to change it.
 
 ## Open a teammate's session
 

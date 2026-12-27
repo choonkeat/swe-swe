@@ -16,7 +16,7 @@ import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
 import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
 import { DARK_XTERM_THEME, LIGHT_XTERM_THEME } from './theme-mode.js';
-import { teamSessionNotice, goneText } from './modules/portal-view.js';
+import { teamSessionNotice, goneText, sharedLabel } from './modules/portal-view.js';
 import { isApplePlatform, copyHint, isCopyShortcut } from './modules/copy-keys.js';
 
 // --- Tab title ---
@@ -827,6 +827,7 @@ class TerminalUI extends HTMLElement {
         // The post-event settle re-measure scheduled by _viewportHandler.
         clearTimeout(this._viewportSettleTimer);
         this._viewportSettleTimer = null;
+        clearTimeout(this._sharedLabelTimer);
         // Stop iframe load supervisors + their focus/visibility kick listeners.
         if (this._visibilityHandler) {
             document.removeEventListener('visibilitychange', this._visibilityHandler);
@@ -1142,6 +1143,7 @@ class TerminalUI extends HTMLElement {
                             <span class="terminal-ui__session-name" title="Click to rename session">Session</span>
                             <span class="terminal-ui__branch-badge desktop-only"></span>
                             <span class="terminal-ui__team-box" hidden></span>
+                            <button type="button" class="terminal-ui__shared" title="Change sharing" hidden></button>
                         </div>
                         <span class="terminal-ui__connection-status">
                             <span class="terminal-ui__status-dot"></span>
@@ -1770,6 +1772,7 @@ class TerminalUI extends HTMLElement {
             this.reconnectState = resetAttempts(this.reconnectState);
             this.updateStatus('connected', 'Connected');
             this._refreshTeamNotice();
+            this._refreshSharedLabel();
             this.startUptimeTimer();
             this.sendResize();
             this.startHeartbeat();
@@ -1843,6 +1846,7 @@ class TerminalUI extends HTMLElement {
             }
 
             this._refreshTeamNotice();
+            this._refreshSharedLabel();
             // Show close reason in status bar for debugging
             this.updateStatus('error', `Disconnected: ${reason}`);
             // Brief delay to show the error before scheduling reconnect
@@ -2607,6 +2611,30 @@ class TerminalUI extends HTMLElement {
         el.hidden = !text || (!notice.problem && sessionStorage.getItem(closed) === text);
     }
 
+    // On a session of our own: the header says while it is shared, where a
+    // teammate sees whose machine it is on. Sharing can change in another tab
+    // or by leaving the portal, so while there is a portal this asks again.
+    async _refreshSharedLabel() {
+        if (this.teamBox || window.self !== window.top) return;
+        clearTimeout(this._sharedLabelTimer);
+        const asked = this._sharedLabelAsked = (this._sharedLabelAsked || 0) + 1;
+        let st = null;
+        try {
+            const r = await fetch('/api/portal', { headers: { Accept: 'application/json' }, cache: 'no-store' });
+            if (r.ok) st = await r.json();
+        } catch (e) { /* this machine is not reachable; the status line says so */ }
+        const el = this.querySelector('.terminal-ui__shared');
+        if (!el || !this.isConnected || asked !== this._sharedLabelAsked) return;
+        if (st) {
+            const shared = st.role !== 'off' && (st.shared || []).includes(this.uuid);
+            if (shared) el.textContent = sharedLabel(st);
+            el.hidden = !shared;
+            if (st.role === 'off') return;
+        }
+        // A hidden tab asks when it is looked at again.
+        if (!document.hidden) this._sharedLabelTimer = setTimeout(() => this._refreshSharedLabel(), 5000);
+    }
+
     // renderSessionGone replaces the terminal UI with an "ended" screen shown
     // when the server reports session_gone (no live session, no creation intent
     // -- a stale tab, ended session, or bogus/bookmarked URL). It deliberately
@@ -3016,10 +3044,14 @@ class TerminalUI extends HTMLElement {
         const m = window.location.hash.match(/^#settings\/([a-z]+)$/);
         if (!m) return;
         history.replaceState(history.state, '', window.location.pathname + window.location.search);
-        const nav = this.querySelector(`.settings-panel__nav-item[data-tab="${m[1]}"]`);
+        this._openSettingsAt(m[1]);
+    }
+
+    _openSettingsAt(tab) {
+        const nav = this.querySelector(`.settings-panel__nav-item[data-tab="${tab}"]`);
         if (!nav || nav.hidden) return;
         this.openSettingsPanel();
-        this._switchSettingsTab(m[1]);
+        this._switchSettingsTab(tab);
         nav.focus();
     }
 
@@ -3844,6 +3876,7 @@ class TerminalUI extends HTMLElement {
                 if (changing) {
                     status.textContent = data.shared ? 'Shared.' : 'Not shared any more.';
                     status.setAttribute('data-state', 'ok');
+                    this._refreshSharedLabel();
                 }
             })
             .catch(err => {
@@ -4495,6 +4528,8 @@ class TerminalUI extends HTMLElement {
                 this.promptRenameSession();
             });
         }
+
+        this.querySelector('.terminal-ui__shared')?.addEventListener('click', () => this._openSettingsAt('share'));
 
         // Settings button -> open settings panel. The click is taken on the
         // <settings-gear> host rather than the button inside it, so the
@@ -5766,6 +5801,7 @@ class TerminalUI extends HTMLElement {
         this._visibilityHandler = () => {
             if (document.visibilityState === 'visible') {
                 this._kickVisibleSupervisors();
+                this._refreshSharedLabel();
                 // Returning to the tab is reading the reply too, and this
                 // fires even when the focus event does not -- e.g. focus came
                 // back to a pane iframe, or to browser chrome and nothing in

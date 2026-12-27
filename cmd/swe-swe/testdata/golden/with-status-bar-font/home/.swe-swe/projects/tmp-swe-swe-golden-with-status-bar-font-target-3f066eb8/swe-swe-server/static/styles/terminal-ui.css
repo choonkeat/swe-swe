@@ -961,7 +961,8 @@ terminal-ui.embedded-in-iframe .mobile-only {
     white-space: nowrap;
 }
 
-.terminal-ui__team-box {
+.terminal-ui__team-box,
+.terminal-ui__shared {
     font-size: 11px;
     padding: 2px 8px;
     border: 1px solid var(--border-color, currentColor);
@@ -1010,13 +1011,27 @@ terminal-ui.embedded-in-iframe .mobile-only {
     display: none;
 }
 
-/* Only on a teammate's session: make room for the box name. */
-.terminal-ui__branch-badge:empty:has(+ .terminal-ui__team-box:not([hidden])) {
+/* Only on a shared session: make room for the label. */
+.terminal-ui__branch-badge:empty:has(~ :is(.terminal-ui__team-box, .terminal-ui__shared):not([hidden])) {
     display: none;
 }
 
-.terminal-ui__team-box[hidden] {
+.terminal-ui__team-box[hidden],
+.terminal-ui__shared[hidden] {
     display: none;
+}
+
+/* On our own shared session. */
+.terminal-ui__shared {
+    font-family: inherit;
+    line-height: inherit;
+    background: transparent;
+    cursor: pointer;
+}
+
+.terminal-ui__shared:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
 }
 
 .terminal-ui__connection-status {

@@ -37,7 +37,7 @@ Works with Claude, Codex, OpenCode, Gemini, Aider, Goose, and Pi. Not listed? [L
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/team-portal-dark.png">
-  <img src="docs/images/team-portal-light.png" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+  <img src="docs/images/team-portal-light.png" alt="The homepage: your own sessions, one marked &quot;Shared on team-hq:9740&quot;, above the ones teammates share: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
 </picture>
 
 **A shared session**: it works on Ben's machine, so open Ben's machine.

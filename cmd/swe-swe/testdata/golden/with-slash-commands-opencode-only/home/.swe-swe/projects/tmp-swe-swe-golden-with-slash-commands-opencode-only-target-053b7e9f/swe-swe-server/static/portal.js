@@ -190,7 +190,8 @@ function labelOwnCards() {
             change.href = card.querySelector('.btn-join').getAttribute('href') + '#settings/share';
             change.setAttribute('aria-label', 'Change sharing');
             line.appendChild(change);
-            card.querySelector('.session-card__top').after(line);
+            // Last, so the rows above line up with the cards that are not shared.
+            card.querySelector('.session-card__actions').after(line);
         }
         const text = line.firstChild;
         if (text.textContent !== sharedLabel(status)) text.textContent = sharedLabel(status);
