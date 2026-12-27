@@ -68,11 +68,11 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   color: var(--text-secondary); background: none; border: 1px solid var(--border-primary); border-radius: 999px;
 }
 .shots-nav button[aria-current="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
-.shots-row { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; }
+.shots-row { display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .shots-row::-webkit-scrollbar { display: none; }
 .shot { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; }
 .shot-frame {
-  flex: 1; container-type: inline-size;
+  container-type: inline-size;
   display: flex; flex-direction: column; align-items: center; justify-content: space-evenly;
   border: 1px solid var(--border-primary); border-radius: 10px; background: var(--bg-secondary);
 }
@@ -747,7 +747,20 @@ code { font-family: var(--mono); color: var(--text-primary); }
       row.scrollTo({ left: i * row.clientWidth, behavior: still ? 'auto' : 'smooth' });
     });
   });
+  // Slides differ in height: the row is as tall as the one showing, and in
+  // between while moving from one to the next.
+  var shots = row.querySelectorAll('.shot');
+  function fitRow() {
+    var at = Math.max(0, Math.min(shots.length - 1, row.scrollLeft / row.clientWidth));
+    var from = shots[Math.floor(at)].offsetHeight, to = shots[Math.ceil(at)].offsetHeight;
+    row.style.height = Math.ceil(from + (to - from) * (at % 1)) + 'px';
+  }
+  if (window.ResizeObserver) {
+    var fit = new ResizeObserver(fitRow);
+    shots.forEach(function(shot) { fit.observe(shot); });
+  }
   row.addEventListener('scroll', function() {
+    fitRow();
     var at = Math.round(row.scrollLeft / row.clientWidth);
     tabs.forEach(function(tab, i) { tab.setAttribute('aria-current', String(i === at)); });
   }, { passive: true });
