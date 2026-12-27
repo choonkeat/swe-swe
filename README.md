@@ -47,8 +47,6 @@ Works with Claude, Codex, OpenCode, Gemini, Aider, Goose, and Pi. Not listed? [L
   <img src="docs/images/shared-session-light.png" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
 </picture>
 
-<sub>Real screens, scripted conversations.</sub>
-
 ## Quick Start
 
 1. **Install swe-swe**
