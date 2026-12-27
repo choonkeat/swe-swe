@@ -343,10 +343,24 @@ test('the homepage: one wording, Preview, and a machine with no room', async () 
   await ownCard.getByRole('link', { name: 'Change sharing' }).click();
   const box = owner.locator('#settings-portal-share-box');
   await expect(box).toBeChecked();
+  const header = owner.locator('.terminal-ui__shared');
+  await expect(header).toHaveText(`Shared on ${HUB}`);
   expect(new URL(owner.url()).hash).toBe(''); // a reload does not open it again
   await shot(owner, 'change.png');
   await box.uncheck();
   await expect(owner.locator('#settings-portal-share-status')).toHaveText('Not shared any more.');
+  await expect(header).toBeHidden();
+  // Shared from somewhere else: the page finds out by itself.
+  await owner.reload();
+  await post(owner, `/api/portal/share?session=${agent}`, { shared: true });
+  await expect(header).toBeVisible({ timeout: 15_000 });
+  await shot(owner, 'header.png');
+  await header.click();
+  await expect(box).toBeChecked();
+  await box.uncheck();
+  await expect(header).toBeHidden();
+  // The guest is told whose machine it is instead.
+  await expect(guest.locator('.terminal-ui__shared:visible')).toHaveCount(0);
   await owner.goto('/');
   await expect(ownCard).toBeVisible();
   await expect(label).toHaveCount(0);
