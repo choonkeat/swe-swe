@@ -235,6 +235,20 @@ function showServerDownAndPoll(message) {
 var liveSessionsFailStreak = 0;
 var LIVE_POLL_FAIL_THRESHOLD = 3;
 
+// Every slot is taken: what would need one is disabled, and the page says why.
+function showRoom(full) {
+    var btn = document.getElementById('btn-new-session');
+    if (btn) { btn.disabled = full; }
+    var why = document.getElementById('no-room');
+    if (why) { why.hidden = !full; }
+    document.querySelectorAll('[data-action="new-from-recording"]').forEach(function(b) {
+        if (b.disabled !== full) {
+            b.disabled = full;
+            b.title = full && why ? why.textContent : '';
+        }
+    });
+}
+
 function pollLiveSessions() {
     return fetch('/api/sessions/live', { headers: { 'Accept': 'application/json' } })
         .then(function(response) {
@@ -262,6 +276,7 @@ function pollLiveSessions() {
                     markCardCommitting(card);
                 }
             }
+            showRoom(!!body.full);
             // homepage-preview-link.js shows/hides the Preview buttons from this.
             document.dispatchEvent(new CustomEvent('swe-swe:live-sessions', { detail: body }));
         })
@@ -277,9 +292,10 @@ function pollLiveSessions() {
 
 (function() {
     // Checked on every tick, not once: homepage-assistant.js adds cards to a
-    // page that loaded without any.
+    // page that loaded without any. Without cards of our own, teammates'
+    // sessions can still fill the last slot, or free it.
     liveSessionsPollTimer = setInterval(function() {
-        if (document.querySelector('.session-card[data-session-uuid]')) { pollLiveSessions(); }
+        if (document.querySelector('.session-card, #btn-new-session:disabled')) { pollLiveSessions(); }
     }, 3000);
     // Catch up immediately on return to the tab rather than waiting a tick.
     document.addEventListener('visibilitychange', function() {

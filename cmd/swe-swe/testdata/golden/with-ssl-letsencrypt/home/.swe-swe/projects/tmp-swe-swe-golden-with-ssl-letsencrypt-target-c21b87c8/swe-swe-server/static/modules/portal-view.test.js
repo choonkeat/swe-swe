@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
+import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -49,9 +49,27 @@ test('summary names the portal and says what is wrong', () => {
 });
 
 test('an empty list says why', () => {
-    assert.match(emptyListText({ role: 'host', hostname: 'h' }), /Nobody on h is sharing/);
-    assert.match(emptyListText({ role: 'member', hostname: 'h', status: 'connected' }), /Nobody on h is sharing/);
+    assert.match(emptyListText({ role: 'host', hostname: 'h' }), /Nobody else on h is sharing/);
+    assert.match(emptyListText({ role: 'member', hostname: 'h', status: 'connected' }), /Nobody else on h is sharing/);
     assert.match(emptyListText({ role: 'member', hostname: 'h', status: 'reconnecting' }), /Trying to reach h/);
+});
+
+test('the heading and the label say the same', () => {
+    const host = { role: 'host', hostname: 'h' };
+    assert.equal(sharedOnText(host), 'Shared on h');
+    assert.equal(sharedLabel(host), 'Shared on h');
+    assert.equal(sharedLabel({ role: 'member', hostname: 'h', status: 'connected' }), 'Shared on h');
+    assert.equal(sharedLabel({ role: 'member', hostname: 'h', status: 'reconnecting' }), 'Shared on h (offline)');
+});
+
+test('buttons on a teammate\'s card', () => {
+    const none = { noRoom: false, preview: false, leave: false };
+    assert.deepEqual(teamCardButtons({}, false), none);
+    assert.deepEqual(teamCardButtons({ joined: true }, false), none);
+    assert.deepEqual(teamCardButtons({ preview: true }, false), { ...none, preview: true });
+    assert.deepEqual(teamCardButtons({ preview: true, joined: true, offline: true }, false), none);
+    assert.deepEqual(teamCardButtons({ preview: true }, true), { noRoom: true, preview: true, leave: false });
+    assert.deepEqual(teamCardButtons({ joined: true }, true), { ...none, leave: true });
 });
 
 test('team cards', () => {

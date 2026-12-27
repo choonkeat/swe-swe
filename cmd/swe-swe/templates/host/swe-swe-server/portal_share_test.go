@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -194,6 +195,23 @@ func TestPortalShareAPIAndListing(t *testing.T) {
 	want("a Terminal child shows its parent's", "GET", "session="+child, "", yes)
 	if got := names(); got != "one|repo|chat" {
 		t.Errorf("listed: %q", got)
+	}
+	if got := p.status().Shared; len(got) != 1 || got[0] != one {
+		t.Errorf("shared here: %v", got)
+	}
+	ln, err := net.Listen("tcp", "localhost:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionsMu.Lock()
+	sessions[one].PreviewPort = ln.Addr().(*net.TCPAddr).Port
+	sessionsMu.Unlock()
+	if got := listSharedSessions(p); len(got) != 1 || !got[0].Preview {
+		t.Errorf("its app is running: %+v", got)
+	}
+	ln.Close()
+	if got := listSharedSessions(p); len(got) != 1 || got[0].Preview {
+		t.Errorf("its app stopped: %+v", got)
 	}
 	want("untick through the child", "POST", "session="+child, `{"shared":false}`, no)
 	if names() != "" || p.defaultShared(repo) {

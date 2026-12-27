@@ -290,16 +290,19 @@ type portalStatus struct {
 	Boxes []portalBoxStatus `json:"boxes"`
 	// Sessions are what the other boxes share, and what is still open here.
 	Sessions []teamSession `json:"sessions"`
+	// Shared are the uuids of this box's own shared sessions.
+	Shared []string `json:"shared"`
 }
 
 func (p *portal) status() portalStatus {
+	shared := sharedHere(p.hostname()) // before p.mu: it takes sessionsMu
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	out := portalStatus{
 		Role: p.state.Role, Name: p.state.Name, DefaultName: p.state.nameOrDefault(), Address: p.state.Address,
 		Hostname: portalHostname(p.state.Address),
 		Version:  p.opts.version, Protocol: portalProtocol,
-		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(),
+		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(), Shared: shared,
 	}
 	switch p.state.Role {
 	case portalHost:

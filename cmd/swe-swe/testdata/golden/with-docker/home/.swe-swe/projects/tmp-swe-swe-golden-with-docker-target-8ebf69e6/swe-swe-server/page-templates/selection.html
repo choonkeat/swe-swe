@@ -565,6 +565,7 @@
             display: flex;
             gap: 8px;
         }
+        .section-header--sessions { flex-wrap: wrap; }
         .section-header--sessions .section-header__title,
         .section-header__buttons > button {
             white-space: nowrap;
@@ -627,6 +628,18 @@
             background: var(--accent-gradient-hover);
             transform: translateY(-1px);
         }
+        .btn-new-session:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+            transform: none;
+        }
+        .no-room {
+            flex-basis: 100%;
+            margin: 8px 0 0;
+            font-size: 13px;
+            color: var(--text-secondary);
+        }
+        .no-room[hidden] { display: none; }
         .btn-new-session svg {
             width: 16px;
             height: 16px;
@@ -942,6 +955,12 @@
             background: var(--accent-20);
             border-color: var(--accent-30);
         }
+        button.btn-join, button.btn-preview { font-family: inherit; }
+        button.btn-preview { background: transparent; cursor: pointer; }
+        .btn-join:disabled, .btn-preview:disabled, .btn-view:disabled {
+            opacity: 0.45;
+            cursor: not-allowed;
+        }
         .btn-join svg {
             width: 16px;
             height: 16px;
@@ -1053,7 +1072,28 @@
         .portal__warning { font-size: 12px; color: #ef4444; margin: 6px 0 0; }
         #portal-host-tools { margin-bottom: 8px; }
         #portal-regenerate { margin-top: 8px; }
+        #team-sessions-title { overflow-wrap: anywhere; }
         .team-session .session-card__actions { margin-top: 14px; }
+        .team-session__why { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
+        /* On our own shared cards: the label, and what it opens. */
+        .shared-label {
+            max-width: 100%;
+            margin: 0 0 8px;
+            padding: 2px 8px;
+            background: var(--accent-10);
+            color: var(--accent-light);
+            font: inherit;
+            font-size: 12px;
+            text-align: left;
+            overflow-wrap: anywhere;
+            border: 1px solid var(--accent-20);
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .shared-label:hover { border-color: var(--accent-30); }
+        .shared-panel { margin: 0 0 10px; font-size: 13px; color: var(--text-secondary); }
+        .shared-panel[hidden] { display: none; }
+        .shared-panel p { margin: 0 0 8px; }
         .team-sessions__empty { font-size: 13px; color: var(--text-muted); margin: 0; word-break: break-word; }
         /* Public address row inside the Settings tunnel pane */
         .tunnel-url {
@@ -2074,6 +2114,7 @@
                 padding-left: 8px;
                 padding-right: 8px;
             }
+            .no-room { order: -1; margin: 0 0 16px; }
             .assistant-chat {
                 order: -1;
                 margin-bottom: 20px;
@@ -2876,13 +2917,15 @@
                         </svg>
                         Assistant
                     </button>
-                    <button class="btn-new-session" id="btn-new-session" data-uuid="{{.NewUUID}}" data-debug="{{.Debug}}">
+                    <button class="btn-new-session" id="btn-new-session" data-uuid="{{.NewUUID}}" data-debug="{{.Debug}}" aria-describedby="no-room"{{if .Full}} disabled{{end}}>
                         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
                         </svg>
                         New Session
                     </button>
                 </div>
+                <!-- Every slot is taken; kept up to date by homepage-main.js. -->
+                <p class="no-room" id="no-room" role="status"{{if not .Full}} hidden{{end}}>No room for another session. End one of yours or leave a teammate's first.</p>
             </div>
             <!-- Assistant chat (homepage-assistant.js), shown and hidden by the
                  Assistant button; the session list never depends on it. -->
@@ -2978,9 +3021,9 @@
                             <path d="M2 21V19C2 16.8 3.8 15 6 15H12C14.2 15 16 16.8 16 19V21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                             <path d="M16 4.1C17.8 4.6 19 6.2 19 8C19 9.8 17.8 11.4 16 11.9M19 15.1C20.8 15.6 22 17.2 22 19V21" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
                         </svg>
-                        <h2 class="section-header__title">Shared by your team</h2>
+                        <!-- The words of the label on our own shared cards. -->
+                        <h2 class="section-header__title" id="team-sessions-title"></h2>
                     </div>
-                    <span class="session-card__meta-item" id="team-sessions-host"></span>
                 </div>
                 <div class="sessions-list" id="team-sessions-list"></div>
             </section>

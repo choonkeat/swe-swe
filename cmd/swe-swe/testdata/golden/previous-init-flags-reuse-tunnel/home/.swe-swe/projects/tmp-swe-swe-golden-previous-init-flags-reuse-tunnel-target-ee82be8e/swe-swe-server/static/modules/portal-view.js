@@ -79,6 +79,30 @@ export function teamSessionUrl(s) {
     return '/session/' + encodeURIComponent(s.uuid) + '?' + q;
 }
 
+/** The one wording for sharing: checkbox, list heading and card label. */
+export function sharedOnText(st) {
+    return 'Shared on ' + st.hostname;
+}
+
+/** The label on a card of our own that is shared. */
+export function sharedLabel(st) {
+    return sharedOnText(st) + (st.role === 'member' && st.status !== 'connected' ? ' (offline)' : '');
+}
+
+/**
+ * Which buttons a teammate's card has. Opening one takes a slot here, so
+ * without a free one only sessions already open can be joined, and leaving
+ * those is offered because it makes room.
+ */
+export function teamCardButtons(s, full) {
+    const noRoom = !!full && !s.joined;
+    return {
+        noRoom,
+        preview: !!s.preview && !s.offline,
+        leave: !!full && !!s.joined,
+    };
+}
+
 /** What a team card says about its session, beyond name and machine. */
 export function teamSessionState(s) {
     if (s.offline) return 'Not connected right now';
@@ -89,7 +113,7 @@ export function teamSessionState(s) {
 /** Text for the team list when it has no cards. */
 export function emptyListText(st) {
     if (st.role === 'member' && st.status !== 'connected') return portalSummary(st);
-    return 'Nobody on ' + st.hostname + ' is sharing a session right now.';
+    return 'Nobody else on ' + st.hostname + ' is sharing a session right now.';
 }
 
 /** Warning when another box runs a different swe-swe, '' when it does not. */

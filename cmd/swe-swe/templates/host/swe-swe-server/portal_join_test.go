@@ -509,6 +509,45 @@ func TestPortalLeaveKeepsOwnersSession(t *testing.T) {
 	}
 }
 
+func (rig *joinRig) post(t *testing.T, path string) (int, string) {
+	t.Helper()
+	resp, err := rig.client.Post(rig.guestSrv.URL+path, "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(body)
+}
+
+// The homepage's Preview button opens the session without going to its page.
+func TestPortalJoinWithoutThePage(t *testing.T) {
+	rig := newJoinRig(t)
+	path := "/api/session/" + rig.sess.UUID + "/join"
+	if code, _, _ := rig.get(t, path); code != http.StatusMethodNotAllowed || rig.joined() {
+		t.Errorf("GET: %d, joined %v", code, rig.joined())
+	}
+	for _, what := range []string{"first", "again"} {
+		code, body := rig.post(t, path)
+		var got struct {
+			UUID string `json:"uuid"`
+			Port int    `json:"previewProxyPort"`
+		}
+		if err := json.Unmarshal([]byte(body), &got); err != nil || code != 200 || got.UUID != rig.sess.UUID {
+			t.Fatalf("%s: %d %s %v", what, code, body, err)
+		}
+		if !singlePortMode && got.Port == 0 {
+			t.Errorf("%s: no preview port in %s", what, body)
+		}
+		if !rig.joined() || slotsInUse() != 1 {
+			t.Errorf("%s: joined %v, %d slots", what, rig.joined(), slotsInUse())
+		}
+	}
+	if code, _ := rig.post(t, "/api/session/"+uuid.New().String()+"/join"); code != http.StatusNotFound {
+		t.Errorf("a session nobody shares: %d", code)
+	}
+}
+
 func TestPortalJoinedSlotSurvivesLinkLoss(t *testing.T) {
 	rig := newJoinRig(t)
 	rig.open(t)
@@ -558,8 +597,14 @@ func TestPortalJoinWhenFullOrLocal(t *testing.T) {
 	rig := newJoinRig(t)
 	previewPortEnd = previewPortStart // the owner's session has the only slot
 	code, body, _ := rig.get(t, rig.page)
-	if code != http.StatusServiceUnavailable || !strings.Contains(body, "no available port") || rig.joined() {
+	if code != http.StatusServiceUnavailable || !strings.Contains(body, "no room for another session") || rig.joined() {
 		t.Errorf("full box: %d %s", code, body)
+	}
+	if !noRoom() {
+		t.Error("a full box says it has room")
+	}
+	if code, body := rig.post(t, "/api/session/"+rig.sess.UUID+"/join"); code != http.StatusServiceUnavailable || !strings.Contains(body, "no room for another session") || rig.joined() {
+		t.Errorf("join a full box: %d %s", code, body)
 	}
 	previewPortEnd = previewPortStart + 1
 	rig.open(t)

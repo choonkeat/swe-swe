@@ -50,10 +50,16 @@ it keeps running for you.
 The assistant chat on the homepage always starts private. Share it in its
 session's settings if you want to.
 
+On the homepage, the card of a session you share says **Shared on {address}**.
+Press that label to see what it means or to stop sharing. It adds "(offline)"
+while this machine is not connected to the portal.
+
 ## Open a teammate's session
 
-Shared sessions are listed under **Shared by your team** on the homepage. Press
-**Open**. The header shows whose machine it runs on.
+Your team's sessions are listed under **Shared on {address}** on the homepage.
+Press **Join Session**. The header shows whose machine it runs on. **Preview**
+opens the session's app in a new tab; it is there while the app is running, if
+the owner's swe-swe is recent enough to say so.
 
 - What you type and change happens on the owner's machine: a file edited in
   Files is their file.
@@ -64,7 +70,12 @@ Shared sessions are listed under **Shared by your team** on the homepage. Press
   your git login is passed to the agent so it can credit you in commits, and it
   is not shown in the chat; this needs agent-chat 0.34.0 or later on the
   owner's machine.
-- **Leave** closes it on your machine only. **End** ends it for everyone.
+- **Leave**, in the session's settings, closes it on your machine only. **End**
+  ends it for everyone.
+- A teammate's session you open takes up a place on your machine, as one of
+  your own does, until you leave it. With every place taken (20 unless you
+  changed the preview ports), **New Session** and **Join Session** are disabled,
+  and the homepage offers **Leave** on the sessions you have open.
 
 ## When something is wrong
 
