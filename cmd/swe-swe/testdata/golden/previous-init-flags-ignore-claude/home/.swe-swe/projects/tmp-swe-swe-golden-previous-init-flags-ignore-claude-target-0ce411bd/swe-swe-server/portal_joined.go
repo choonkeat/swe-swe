@@ -21,7 +21,6 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
-	"os"
 	"strings"
 	"time"
 
@@ -424,7 +423,7 @@ func (j *joinedSession) startPanes() {
 	}
 	for pane, port := range ports {
 		prefix := portalPanePath + j.info.UUID + "/" + pane
-		handler := corsWrapper(requireAuthCookie(os.Getenv("SWE_SWE_PASSWORD"),
+		handler := corsWrapper(requireAuthCookie(serverPassword(),
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ctx := context.WithValue(r.Context(), browserHostKey{}, r.Host)
 				if pane == "preview" {
