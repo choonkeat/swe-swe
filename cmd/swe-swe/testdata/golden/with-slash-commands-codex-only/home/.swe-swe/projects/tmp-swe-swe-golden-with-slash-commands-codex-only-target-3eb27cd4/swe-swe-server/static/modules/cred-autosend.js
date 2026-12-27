@@ -113,6 +113,20 @@ export function savedEmail(resolvedHost, creds) {
 }
 
 /**
+ * What to keep in this browser when the git login form is saved. When the
+ * repo's own .git/config sets the author, the form shows that one, read-only.
+ * It may be somebody else's, so the author saved before stays.
+ * @param {{username: string, token: string, name: string, email: string}} form
+ * @param {{name?: string, email?: string}|null} stored - The login saved for this host so far.
+ * @param {boolean} repoSetsAuthor
+ * @returns {{username: string, token: string, name: string, email: string}}
+ */
+export function loginToSave(form, stored, repoSetsAuthor) {
+    if (!repoSetsAuthor) return form;
+    return { ...form, name: (stored && stored.name) || '', email: (stored && stored.email) || '' };
+}
+
+/**
  * @typedef {Object} AutoSendPlan
  * @property {string} reason - One of REASON.
  * @property {boolean} clearTrust - Caller should delete the trust entry.

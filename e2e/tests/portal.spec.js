@@ -164,6 +164,24 @@ test('renaming a machine keeps everyone connected', async () => {
   await owner.locator('.terminal-ui__terminal').waitFor();
 });
 
+test('saving a login does not take over the author the owner\'s repo sets', async () => {
+  docker('exec', `${NAME}-owner`, 'git', '-C', '/workspace', 'config', 'user.name', 'Repo Owner');
+  docker('exec', `${NAME}-owner`, 'git', '-C', '/workspace', 'config', 'user.email', 'repo-owner@example.com');
+  await openAsGuest();
+  await guest.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
+    JSON.stringify({ username: 'ann-login', token: 'old-token', name: 'Ann', email: 'ann@example.com' })));
+  await guest.locator('settings-gear button').first().click();
+  await guest.locator('.settings-panel__nav-item[data-tab="git"]').click();
+  await expect(guest.locator('#settings-cred-host')).toHaveValue('git.example.com');
+  await expect(guest.locator('#settings-cred-email')).toHaveValue('repo-owner@example.com');
+  await guest.locator('#settings-cred-token').fill('new-token');
+  await guest.locator('#settings-cred-save').click();
+  await expect(guest.locator('#settings-cred-status')).toContainText('Stored on server for: git.example.com');
+  expect(await guest.evaluate(() => JSON.parse(localStorage.getItem('swe-swe-creds:git.example.com'))))
+    .toEqual({ username: 'ann-login', token: 'new-token', name: 'Ann', email: 'ann@example.com' });
+  await guest.keyboard.press('Escape');
+});
+
 test('the guest types in the terminal and chats', async () => {
   await openAsGuest();
   await typingWorks();

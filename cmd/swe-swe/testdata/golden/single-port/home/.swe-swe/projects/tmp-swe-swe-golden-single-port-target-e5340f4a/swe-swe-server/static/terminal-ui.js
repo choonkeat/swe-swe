@@ -14,7 +14,7 @@ import { createAssembler, addChunk, isComplete, getReceivedCount, assemble, rese
 import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustomLinks, renderAssistantLink } from './modules/status-renderer.js';
 import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
-import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail } from './modules/cred-autosend.js';
+import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
 import { DARK_XTERM_THEME, LIGHT_XTERM_THEME } from './theme-mode.js';
 import { teamSessionNotice, goneText } from './modules/portal-view.js';
 import { isApplePlatform, copyHint, isCopyShortcut } from './modules/copy-keys.js';
@@ -3928,7 +3928,8 @@ class TerminalUI extends HTMLElement {
             }
             return;
         }
-        this._writeCredsLocal(host, { username, token, name, email });
+        const repoSetsAuthor = !!(this.dataset.localUserName || this.dataset.localUserEmail);
+        this._writeCredsLocal(host, loginToSave({ username, token, name, email }, this._readCredsLocal(host), repoSetsAuthor));
         this._savedLoginsChanged();
         // Mark this as a user-initiated save so the credentials_stored ack
         // can offer to trust this browser for auto-send (vs an auto-send,

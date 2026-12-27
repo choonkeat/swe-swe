@@ -6,6 +6,10 @@
 
 - **The agent can credit teammates in commits**: when you join a teammate's session, it is told the email saved with your git login.
 
+### Fixes
+
+- **Saving a git login no longer replaces your author name and email with the repo's own** when the repo's git config sets them.
+
 ## v2.47.0 - Good Company
 
 ### Features
