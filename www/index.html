@@ -68,15 +68,31 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   color: var(--text-secondary); background: none; border: 1px solid var(--border-primary); border-radius: 999px;
 }
 .shots-nav button[aria-current="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
-.shots-row {
-  display: flex; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none;
-  border: 1px solid var(--border-primary); border-radius: 10px; background: var(--bg-secondary);
-}
+.shots-row { display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .shots-row::-webkit-scrollbar { display: none; }
 .shot { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; }
-.shot-frame { aspect-ratio: 2560 / 1872; display: flex; flex-direction: column; align-items: center; justify-content: space-evenly; }
-.shot img { width: 100%; height: auto; }
-.shot figcaption { padding: 0.6rem 1rem; text-align: center; font-size: 0.95rem; color: var(--text-secondary); border-top: 1px solid var(--border-primary); }
+.shot-frame {
+  container-type: inline-size;
+  display: flex; flex-direction: column; align-items: center;
+}
+.shot img { display: block; width: 100%; height: auto; }
+.shot figcaption { padding: 0.75rem 1rem 0; text-align: center; font-size: 0.95rem; color: var(--text-secondary); }
+/* A browser window drawn around a plain capture, to match the first
+   screenshot, whose window is part of the image. --px is one pixel of that
+   image, where the window is 1920 wide, so the frame scales with the slide. */
+.shot-window {
+  --share: 94.5; --px: calc(var(--share) * 1cqw / 1920);
+  --bar: #fcfcfc url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1920 52%22%3E%3Cg fill=%22%23ffffff%22 stroke=%22%23ececee%22%3E%3Crect x=%2296%22 y=%228%22 width=%2266%22 height=%2236%22 rx=%2218%22/%3E%3Crect x=%22171%22 y=%228%22 width=%2273%22 height=%2236%22 rx=%2218%22/%3E%3Crect x=%22570%22 y=%228%22 width=%22780%22 height=%2236%22 rx=%2218%22/%3E%3Crect x=%221801%22 y=%228%22 width=%22108%22 height=%2236%22 rx=%2218%22/%3E%3C/g%3E%3Ccircle cx=%2226%22 cy=%2226%22 r=%227%22 fill=%22%23f75c59%22/%3E%3Ccircle cx=%2249%22 cy=%2226%22 r=%227%22 fill=%22%23f4c333%22/%3E%3Ccircle cx=%2272%22 cy=%2226%22 r=%227%22 fill=%22%233fbd57%22/%3E%3Cg fill=%22none%22 stroke=%22%233a3a3c%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%22107%22 y=%2219%22 width=%2218%22 height=%2214%22 rx=%223%22/%3E%3Cpath d=%22M113 19v14M141 24l4 4 4-4M193 19l-7 7 7 7M1815 23h-2v11h13v-11h-2M1819.500 29v-13M1816 19l3.500-3.500 3.500 3.500M1855 19v14M1848 26h14%22/%3E%3Crect x=%221884%22 y=%2218%22 width=%2212%22 height=%2212%22 rx=%222%22/%3E%3Cpath d=%22M1888 34h9q3 0 3-3v-9%22/%3E%3C/g%3E%3Cg fill=%22none%22 stroke=%22%23a0a0a5%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M221 19l7 7-7 7M581 21h11M581 26h11M581 31h7M1341 23a6 6 0 1 0 1 5M1342 18v5h-5%22/%3E%3C/g%3E%3C/svg%3E");
+  width: calc(var(--share) * 1%); margin: calc(38 * var(--px)) 0 calc(46 * var(--px)); overflow: hidden;
+  border-radius: calc(26 * var(--px));
+  box-shadow: 0 calc(18 * var(--px)) calc(50 * var(--px)) rgba(0, 0, 0, 0.45);
+}
+.shot-window::before { content: ""; display: block; aspect-ratio: 1920 / 52; background: var(--bar); background-size: 100% 100%; }
+[data-theme="dark"] .shot-window {
+  --bar: #2a2c31 url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 1920 52%22%3E%3Cg fill=%22%233a3c42%22 stroke=%22%23484a51%22%3E%3Crect x=%2296%22 y=%228%22 width=%2266%22 height=%2236%22 rx=%2218%22/%3E%3Crect x=%22171%22 y=%228%22 width=%2273%22 height=%2236%22 rx=%2218%22/%3E%3Crect x=%22570%22 y=%228%22 width=%22780%22 height=%2236%22 rx=%2218%22/%3E%3Crect x=%221801%22 y=%228%22 width=%22108%22 height=%2236%22 rx=%2218%22/%3E%3C/g%3E%3Ccircle cx=%2226%22 cy=%2226%22 r=%227%22 fill=%22%23f75c59%22/%3E%3Ccircle cx=%2249%22 cy=%2226%22 r=%227%22 fill=%22%23f4c333%22/%3E%3Ccircle cx=%2272%22 cy=%2226%22 r=%227%22 fill=%22%233fbd57%22/%3E%3Cg fill=%22none%22 stroke=%22%23d6d6da%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Crect x=%22107%22 y=%2219%22 width=%2218%22 height=%2214%22 rx=%223%22/%3E%3Cpath d=%22M113 19v14M141 24l4 4 4-4M193 19l-7 7 7 7M1815 23h-2v11h13v-11h-2M1819.500 29v-13M1816 19l3.500-3.500 3.500 3.500M1855 19v14M1848 26h14%22/%3E%3Crect x=%221884%22 y=%2218%22 width=%2212%22 height=%2212%22 rx=%222%22/%3E%3Cpath d=%22M1888 34h9q3 0 3-3v-9%22/%3E%3C/g%3E%3Cg fill=%22none%22 stroke=%22%2385858b%22 stroke-width=%222%22 stroke-linecap=%22round%22 stroke-linejoin=%22round%22%3E%3Cpath d=%22M221 19l7 7-7 7M581 21h11M581 26h11M581 31h7M1341 23a6 6 0 1 0 1 5M1342 18v5h-5%22/%3E%3C/g%3E%3C/svg%3E");
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.14), 0 calc(18 * var(--px)) calc(50 * var(--px)) rgba(0, 0, 0, 0.6);
+}
+.shot-window-half { --share: 84; }
 [data-theme="light"] .shot-dark, [data-theme="dark"] .shot-light { display: none; }
 
 /* Header */
@@ -386,17 +402,23 @@ code { font-family: var(--mono); color: var(--text-primary); }
       </figure>
       <figure class="shot">
         <div class="shot-frame">
-          <img class="shot-light" src="images/assistant-light.png" width="2560" height="1934" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
-          <img class="shot-dark" src="images/assistant-dark.png" width="2560" height="1934" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+          <div class="shot-window">
+            <img class="shot-light" src="images/assistant-light.png" width="2560" height="1934" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+            <img class="shot-dark" src="images/assistant-dark.png" width="2560" height="1934" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+          </div>
         </div>
         <figcaption>Tell it what you need, and it finds the session you already have.</figcaption>
       </figure>
       <figure class="shot">
         <div class="shot-frame">
-          <img class="shot-light" src="images/team-portal-light.png" width="2560" height="1128" loading="lazy" alt="The homepage: your own sessions, one marked &quot;Shared on team-hq:9740&quot;, above the ones teammates share: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
-          <img class="shot-dark" src="images/team-portal-dark.png" width="2560" height="1128" loading="lazy" alt="The homepage: your own sessions, one marked &quot;Shared on team-hq:9740&quot;, above the ones teammates share: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
-          <img class="shot-light" src="images/shared-session-light.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
-          <img class="shot-dark" src="images/shared-session-dark.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+          <div class="shot-window shot-window-half">
+            <img class="shot-light" src="images/team-portal-light.png" width="2560" height="1128" loading="lazy" alt="The homepage: your own sessions, one marked &quot;Shared on team-hq:9740&quot;, above the ones teammates share: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+            <img class="shot-dark" src="images/team-portal-dark.png" width="2560" height="1128" loading="lazy" alt="The homepage: your own sessions, one marked &quot;Shared on team-hq:9740&quot;, above the ones teammates share: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+          </div>
+          <div class="shot-window shot-window-half">
+            <img class="shot-light" src="images/shared-session-light.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+            <img class="shot-dark" src="images/shared-session-dark.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+          </div>
         </div>
         <figcaption>It works on Ben's machine, so open Ben's machine.</figcaption>
       </figure>
@@ -724,7 +746,20 @@ code { font-family: var(--mono); color: var(--text-primary); }
       row.scrollTo({ left: i * row.clientWidth, behavior: still ? 'auto' : 'smooth' });
     });
   });
+  // Slides differ in height: the row is as tall as the one showing, and in
+  // between while moving from one to the next.
+  var shots = row.querySelectorAll('.shot');
+  function fitRow() {
+    var at = Math.max(0, Math.min(shots.length - 1, row.scrollLeft / row.clientWidth));
+    var from = shots[Math.floor(at)].offsetHeight, to = shots[Math.ceil(at)].offsetHeight;
+    row.style.height = Math.ceil(from + (to - from) * (at % 1)) + 'px';
+  }
+  if (window.ResizeObserver) {
+    var fit = new ResizeObserver(fitRow);
+    shots.forEach(function(shot) { fit.observe(shot); });
+  }
   row.addEventListener('scroll', function() {
+    fitRow();
     var at = Math.round(row.scrollLeft / row.clientWidth);
     tabs.forEach(function(tab, i) { tab.setAttribute('aria-current', String(i === at)); });
   }, { passive: true });
