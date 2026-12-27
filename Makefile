@@ -1,4 +1,4 @@
-.PHONY: build test browser-backend-image test-browser-backend-image test-js test-www test-cli test-mcp-lazy-init test-mcp-cli-proxy check-mcp-cli-proxy-sync sync-mcp-cli-proxy test-mcp check-mcp-sync sync-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx check-prctx-sync sync-prctx test-swe-run check-swe-run-sync sync-swe-run test-e2e test-e2e-single-port test-e2e-portal test-e2e-llm test-full-e2e clean swe-swe-init swe-swe-test swe-swe-run swe-swe-stop swe-swe-clean golden-update deploy/digitalocean check-gomod-sync build-platforms publish publish-dry bump docs ascii-check ascii-fix e2e-up-simple e2e-up-compose e2e-up-single-port e2e-test e2e-down tunnel-up-manual tunnel-down-manual
+.PHONY: build test test-build-tmp _golden-update browser-backend-image test-browser-backend-image test-js test-www test-cli test-mcp-lazy-init test-mcp-cli-proxy check-mcp-cli-proxy-sync sync-mcp-cli-proxy test-mcp check-mcp-sync sync-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx check-prctx-sync sync-prctx test-swe-run check-swe-run-sync sync-swe-run test-e2e test-e2e-single-port test-e2e-portal test-e2e-llm test-full-e2e clean swe-swe-init swe-swe-test swe-swe-run swe-swe-stop swe-swe-clean golden-update deploy/digitalocean check-gomod-sync build-platforms publish publish-dry bump docs ascii-check ascii-fix e2e-up-simple e2e-up-compose e2e-up-single-port e2e-test e2e-down tunnel-up-manual tunnel-down-manual
 
 build: build-cli
 
@@ -9,9 +9,15 @@ build: build-cli
 # builds running in other sessions alone.
 PRUNE_GO_CACHE = find "$$(go env GOCACHE)" -type f -size +20M -mmin +120 -delete || true
 
+# Scratch folder for the targets below that copy sources out of the tree. It is
+# named after this checkout: with one fixed folder, builds running in two
+# worktrees at once mixed their sources, which could put one branch's code into
+# the other's release binaries.
+BUILD_TMP := /tmp/swe-swe-build-$(shell printf %s '$(CURDIR)' | cksum | cut -d' ' -f1)
+
 CONTAINER_TEMPLATES := cmd/swe-swe/templates/container
 
-test: ascii-check check-gomod-sync check-prctx-sync check-mcp-cli-proxy-sync check-mcp-sync check-swe-run-sync test-cli test-js test-www test-mcp-lazy-init test-mcp-cli-proxy test-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx test-swe-run test-browser-backend-image
+test: ascii-check check-gomod-sync check-prctx-sync check-mcp-cli-proxy-sync check-mcp-sync check-swe-run-sync test-cli test-js test-www test-mcp-lazy-init test-mcp-cli-proxy test-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx test-swe-run test-browser-backend-image test-build-tmp
 	@$(PRUNE_GO_CACHE)
 
 # ASCII-only lint: fail if source files contain non-ASCII characters not in per-file allowlist
@@ -161,18 +167,18 @@ sync-swe-run:
 SERVER_TEMPLATE := cmd/swe-swe/templates/host/swe-swe-server
 TEST_SERVER_ARGS ?=
 test-server:
-	@rm -rf /tmp/swe-swe-server-test
-	@mkdir -p /tmp/swe-swe-server-test
-	@cp -r $(SERVER_TEMPLATE)/* /tmp/swe-swe-server-test/
-	@mkdir -p /tmp/swe-swe-server-test/testdata
-	@cp cmd/swe-swe/templates/host/swe-swe-env.sh /tmp/swe-swe-server-test/testdata/
-	@mkdir -p /tmp/swe-swe-server-test/container-templates/.swe-swe/docs
-	@cp $(CONTAINER_TEMPLATES)/.swe-swe/docs/* /tmp/swe-swe-server-test/container-templates/.swe-swe/docs/
-	@mv /tmp/swe-swe-server-test/go.mod.txt /tmp/swe-swe-server-test/go.mod
-	@mv /tmp/swe-swe-server-test/go.sum.txt /tmp/swe-swe-server-test/go.sum
-	cd /tmp/swe-swe-server-test && go mod tidy && go test -v $(TEST_SERVER_ARGS) ./...
-	@cp /tmp/swe-swe-server-test/go.sum $(SERVER_TEMPLATE)/go.sum.txt
-	@rm -rf /tmp/swe-swe-server-test
+	@rm -rf $(BUILD_TMP)/swe-swe-server-test
+	@mkdir -p $(BUILD_TMP)/swe-swe-server-test
+	@cp -r $(SERVER_TEMPLATE)/* $(BUILD_TMP)/swe-swe-server-test/
+	@mkdir -p $(BUILD_TMP)/swe-swe-server-test/testdata
+	@cp cmd/swe-swe/templates/host/swe-swe-env.sh $(BUILD_TMP)/swe-swe-server-test/testdata/
+	@mkdir -p $(BUILD_TMP)/swe-swe-server-test/container-templates/.swe-swe/docs
+	@cp $(CONTAINER_TEMPLATES)/.swe-swe/docs/* $(BUILD_TMP)/swe-swe-server-test/container-templates/.swe-swe/docs/
+	@mv $(BUILD_TMP)/swe-swe-server-test/go.mod.txt $(BUILD_TMP)/swe-swe-server-test/go.mod
+	@mv $(BUILD_TMP)/swe-swe-server-test/go.sum.txt $(BUILD_TMP)/swe-swe-server-test/go.sum
+	cd $(BUILD_TMP)/swe-swe-server-test && go mod tidy && go test -v $(TEST_SERVER_ARGS) ./...
+	@cp $(BUILD_TMP)/swe-swe-server-test/go.sum $(SERVER_TEMPLATE)/go.sum.txt
+	@rm -rf $(BUILD_TMP)/swe-swe-server-test
 
 # Build the standalone swe-swe-fork-convo CLI for local iteration.
 # The source lives inside the swe-swe-server template (so the server can
@@ -180,14 +186,14 @@ test-server:
 # copy out, rename go.mod.txt -> go.mod, then `go build`.
 .PHONY: swe-swe-fork-convo
 swe-swe-fork-convo:
-	@rm -rf /tmp/swe-swe-fork-convo-build
-	@mkdir -p /tmp/swe-swe-fork-convo-build
-	@cp -r $(SERVER_TEMPLATE)/. /tmp/swe-swe-fork-convo-build/
-	@mv /tmp/swe-swe-fork-convo-build/go.mod.txt /tmp/swe-swe-fork-convo-build/go.mod
-	@mv /tmp/swe-swe-fork-convo-build/go.sum.txt /tmp/swe-swe-fork-convo-build/go.sum
+	@rm -rf $(BUILD_TMP)/swe-swe-fork-convo-build
+	@mkdir -p $(BUILD_TMP)/swe-swe-fork-convo-build
+	@cp -r $(SERVER_TEMPLATE)/. $(BUILD_TMP)/swe-swe-fork-convo-build/
+	@mv $(BUILD_TMP)/swe-swe-fork-convo-build/go.mod.txt $(BUILD_TMP)/swe-swe-fork-convo-build/go.mod
+	@mv $(BUILD_TMP)/swe-swe-fork-convo-build/go.sum.txt $(BUILD_TMP)/swe-swe-fork-convo-build/go.sum
 	@mkdir -p bin
-	cd /tmp/swe-swe-fork-convo-build && go build -o $(CURDIR)/bin/swe-swe-fork-convo ./cmd/swe-swe-fork-convo
-	@rm -rf /tmp/swe-swe-fork-convo-build
+	cd $(BUILD_TMP)/swe-swe-fork-convo-build && go build -o $(CURDIR)/bin/swe-swe-fork-convo ./cmd/swe-swe-fork-convo
+	@rm -rf $(BUILD_TMP)/swe-swe-fork-convo-build
 	@echo "built: bin/swe-swe-fork-convo"
 
 # --- Dockerless embedded payload ---
@@ -214,18 +220,18 @@ dockerless-payload:
 	@# server + fork-convo share the swe-swe-server module; mirror the
 	@# test-server copy-out flow (go.mod.txt -> go.mod) so the build sees the
 	@# same module shape the container build produces.
-	@rm -rf /tmp/swe-swe-payload-server
-	@mkdir -p /tmp/swe-swe-payload-server
-	@cp -r $(SERVER_TEMPLATE)/. /tmp/swe-swe-payload-server/
-	@mkdir -p /tmp/swe-swe-payload-server/container-templates/.swe-swe/docs
-	@cp $(CONTAINER_TEMPLATES)/.swe-swe/docs/* /tmp/swe-swe-payload-server/container-templates/.swe-swe/docs/
-	@mv /tmp/swe-swe-payload-server/go.mod.txt /tmp/swe-swe-payload-server/go.mod
-	@mv /tmp/swe-swe-payload-server/go.sum.txt /tmp/swe-swe-payload-server/go.sum
-	cd /tmp/swe-swe-payload-server && go mod tidy && \
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-server
+	@mkdir -p $(BUILD_TMP)/swe-swe-payload-server
+	@cp -r $(SERVER_TEMPLATE)/. $(BUILD_TMP)/swe-swe-payload-server/
+	@mkdir -p $(BUILD_TMP)/swe-swe-payload-server/container-templates/.swe-swe/docs
+	@cp $(CONTAINER_TEMPLATES)/.swe-swe/docs/* $(BUILD_TMP)/swe-swe-payload-server/container-templates/.swe-swe/docs/
+	@mv $(BUILD_TMP)/swe-swe-payload-server/go.mod.txt $(BUILD_TMP)/swe-swe-payload-server/go.mod
+	@mv $(BUILD_TMP)/swe-swe-payload-server/go.sum.txt $(BUILD_TMP)/swe-swe-payload-server/go.sum
+	cd $(BUILD_TMP)/swe-swe-payload-server && go mod tidy && \
 		CGO_ENABLED=0 GOOS=$(DOCKERLESS_OS) GOARCH=$(DOCKERLESS_ARCH) go build -ldflags="-s -w" -o $(CURDIR)/$(DOCKERLESS_BIN)/swe-swe-server . && \
 		CGO_ENABLED=0 GOOS=$(DOCKERLESS_OS) GOARCH=$(DOCKERLESS_ARCH) go build -ldflags="-s -w" -o $(CURDIR)/$(DOCKERLESS_BIN)/swe-swe-fork-convo ./cmd/swe-swe-fork-convo
-	@cp /tmp/swe-swe-payload-server/go.sum $(SERVER_TEMPLATE)/go.sum.txt
-	@rm -rf /tmp/swe-swe-payload-server
+	@cp $(BUILD_TMP)/swe-swe-payload-server/go.sum $(SERVER_TEMPLATE)/go.sum.txt
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-server
 	@# stdlib-only helpers: each is a standalone `go mod init` build, exactly
 	@# as the Dockerfile builds them.
 	@$(MAKE) _payload-helper NAME=mcp-lazy-init
@@ -243,14 +249,14 @@ dockerless-payload:
 	@# in dockerless. Built in a throwaway module via `go build -o` rather than
 	@# `go install` so it cross-compiles (go install refuses cross-builds when
 	@# GOBIN is set); resolves via GOPROXY, matching the Dockerfile.
-	@rm -rf /tmp/swe-swe-payload-tunnel
-	@mkdir -p /tmp/swe-swe-payload-tunnel
-	cd /tmp/swe-swe-payload-tunnel && go mod init tunnelbuild >/dev/null 2>&1 && \
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-tunnel
+	@mkdir -p $(BUILD_TMP)/swe-swe-payload-tunnel
+	cd $(BUILD_TMP)/swe-swe-payload-tunnel && go mod init tunnelbuild >/dev/null 2>&1 && \
 		go get github.com/choonkeat/swe-swe-tunnel/cmd/swe-swe-tunnel@$(SWE_SWE_TUNNEL_REF) >/dev/null 2>&1 && \
 		CGO_ENABLED=0 GOOS=$(DOCKERLESS_OS) GOARCH=$(DOCKERLESS_ARCH) go build -ldflags="-s -w" \
 		-o $(CURDIR)/$(DOCKERLESS_BIN)/swe-swe-tunnel \
 		github.com/choonkeat/swe-swe-tunnel/cmd/swe-swe-tunnel
-	@rm -rf /tmp/swe-swe-payload-tunnel
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-tunnel
 	@echo "dockerless payload built: $(DOCKERLESS_BIN)"
 
 # Thin swe-swe/browser-backend image: the relocatable Agent View allocation
@@ -266,25 +272,29 @@ browser-backend-image:
 test-browser-backend-image:
 	bash scripts/build-browser-backend-image_test.sh
 
+# Builds in two checkouts must not share a scratch folder.
+test-build-tmp:
+	bash scripts/build-tmp_test.sh
+
 _payload-helper:
-	@rm -rf /tmp/swe-swe-payload-$(NAME)
-	@mkdir -p /tmp/swe-swe-payload-$(NAME)
-	@cp cmd/swe-swe/templates/host/$(NAME)/main.go /tmp/swe-swe-payload-$(NAME)/main.go
-	@cp cmd/swe-swe/templates/host/$(NAME)/go.mod.txt /tmp/swe-swe-payload-$(NAME)/go.mod
-	cd /tmp/swe-swe-payload-$(NAME) && \
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-$(NAME)
+	@mkdir -p $(BUILD_TMP)/swe-swe-payload-$(NAME)
+	@cp cmd/swe-swe/templates/host/$(NAME)/main.go $(BUILD_TMP)/swe-swe-payload-$(NAME)/main.go
+	@cp cmd/swe-swe/templates/host/$(NAME)/go.mod.txt $(BUILD_TMP)/swe-swe-payload-$(NAME)/go.mod
+	cd $(BUILD_TMP)/swe-swe-payload-$(NAME) && \
 		CGO_ENABLED=0 GOOS=$(DOCKERLESS_OS) GOARCH=$(DOCKERLESS_ARCH) go build -ldflags="-s -w" -o $(CURDIR)/$(DOCKERLESS_BIN)/$(NAME) .
-	@rm -rf /tmp/swe-swe-payload-$(NAME)
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-$(NAME)
 
 # Like _payload-helper but for multi-file stdlib-only packages: copies every
 # *.go plus go.mod.txt from the bundled template dir.
 _payload-helper-multi:
-	@rm -rf /tmp/swe-swe-payload-$(NAME)
-	@mkdir -p /tmp/swe-swe-payload-$(NAME)
-	@cp cmd/swe-swe/templates/host/$(NAME)/*.go /tmp/swe-swe-payload-$(NAME)/
-	@cp cmd/swe-swe/templates/host/$(NAME)/go.mod.txt /tmp/swe-swe-payload-$(NAME)/go.mod
-	cd /tmp/swe-swe-payload-$(NAME) && \
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-$(NAME)
+	@mkdir -p $(BUILD_TMP)/swe-swe-payload-$(NAME)
+	@cp cmd/swe-swe/templates/host/$(NAME)/*.go $(BUILD_TMP)/swe-swe-payload-$(NAME)/
+	@cp cmd/swe-swe/templates/host/$(NAME)/go.mod.txt $(BUILD_TMP)/swe-swe-payload-$(NAME)/go.mod
+	cd $(BUILD_TMP)/swe-swe-payload-$(NAME) && \
 		CGO_ENABLED=0 GOOS=$(DOCKERLESS_OS) GOARCH=$(DOCKERLESS_ARCH) go build -ldflags="-s -w" -o $(CURDIR)/$(DOCKERLESS_BIN)/$(NAME) .
-	@rm -rf /tmp/swe-swe-payload-$(NAME)
+	@rm -rf $(BUILD_TMP)/swe-swe-payload-$(NAME)
 
 # Test the git-sign-swe-swe wrapper template (stdlib only).
 # The wrapper ships as a standalone binary built inside Dockerfile;
@@ -292,12 +302,12 @@ _payload-helper-multi:
 # test runs against the same module shape that the container build produces.
 GIT_SIGN_TEMPLATE := cmd/swe-swe/templates/host/git-sign-swe-swe
 test-git-sign-swe-swe:
-	@rm -rf /tmp/git-sign-swe-swe-test
-	@mkdir -p /tmp/git-sign-swe-swe-test
-	@cp $(GIT_SIGN_TEMPLATE)/*.go /tmp/git-sign-swe-swe-test/
-	@cp $(GIT_SIGN_TEMPLATE)/go.mod.txt /tmp/git-sign-swe-swe-test/go.mod
-	@cd /tmp/git-sign-swe-swe-test && go test -v ./...
-	@rm -rf /tmp/git-sign-swe-swe-test
+	@rm -rf $(BUILD_TMP)/git-sign-swe-swe-test
+	@mkdir -p $(BUILD_TMP)/git-sign-swe-swe-test
+	@cp $(GIT_SIGN_TEMPLATE)/*.go $(BUILD_TMP)/git-sign-swe-swe-test/
+	@cp $(GIT_SIGN_TEMPLATE)/go.mod.txt $(BUILD_TMP)/git-sign-swe-swe-test/go.mod
+	@cd $(BUILD_TMP)/git-sign-swe-swe-test && go test -v ./...
+	@rm -rf $(BUILD_TMP)/git-sign-swe-swe-test
 
 # Test the swe-npx helper template (stdlib only). Like git-sign-swe-swe, the
 # helper ships as a standalone binary built inside Dockerfile / the dockerless
@@ -305,25 +315,26 @@ test-git-sign-swe-swe:
 # against the same module shape the real builds produce.
 SWE_NPX_TEMPLATE := cmd/swe-swe/templates/host/swe-npx
 test-swe-npx:
-	@rm -rf /tmp/swe-npx-test
-	@mkdir -p /tmp/swe-npx-test
-	@cp $(SWE_NPX_TEMPLATE)/*.go /tmp/swe-npx-test/
-	@cp $(SWE_NPX_TEMPLATE)/go.mod.txt /tmp/swe-npx-test/go.mod
-	@cd /tmp/swe-npx-test && go test -v ./...
-	@rm -rf /tmp/swe-npx-test
+	@rm -rf $(BUILD_TMP)/swe-npx-test
+	@mkdir -p $(BUILD_TMP)/swe-npx-test
+	@cp $(SWE_NPX_TEMPLATE)/*.go $(BUILD_TMP)/swe-npx-test/
+	@cp $(SWE_NPX_TEMPLATE)/go.mod.txt $(BUILD_TMP)/swe-npx-test/go.mod
+	@cd $(BUILD_TMP)/swe-npx-test && go test -v ./...
+	@rm -rf $(BUILD_TMP)/swe-npx-test
 
 # Check that common dependencies between go.mod and template go.mod.txt have matching versions
 TEMPLATE_GOMOD := cmd/swe-swe/templates/host/swe-swe-server/go.mod.txt
 check-gomod-sync:
+	@mkdir -p $(BUILD_TMP)
 	@# Extract "module version" pairs, stripping comments and whitespace
 	@grep -E '^\s*[a-z][a-z0-9.-]*\.[a-z]+/[^ ]+\s+v' go.mod | \
-		sed 's|//.*||; s/^[[:space:]]*//' | awk '{print $$1, $$2}' | sort > /tmp/gomod-main.txt
+		sed 's|//.*||; s/^[[:space:]]*//' | awk '{print $$1, $$2}' | sort > $(BUILD_TMP)/gomod-main.txt
 	@grep -E '^\s*[a-z][a-z0-9.-]*\.[a-z]+/[^ ]+\s+v' $(TEMPLATE_GOMOD) | \
-		sed 's|//.*||; s/^[[:space:]]*//' | awk '{print $$1, $$2}' | sort > /tmp/gomod-template.txt
+		sed 's|//.*||; s/^[[:space:]]*//' | awk '{print $$1, $$2}' | sort > $(BUILD_TMP)/gomod-template.txt
 	@# Find mismatches in common modules (go.mod is source of truth)
 	@failed=0; \
 	while IFS=' ' read -r mod ver; do \
-		template_ver=$$(awk -v m="$$mod" '$$1 == m {print $$2}' /tmp/gomod-template.txt); \
+		template_ver=$$(awk -v m="$$mod" '$$1 == m {print $$2}' $(BUILD_TMP)/gomod-template.txt); \
 		if [ -n "$$template_ver" ] && [ "$$ver" != "$$template_ver" ]; then \
 			if [ $$failed -eq 0 ]; then \
 				echo "ERROR: go.mod.txt has version mismatches with go.mod:"; \
@@ -333,8 +344,8 @@ check-gomod-sync:
 			echo "    go.mod:     $$ver"; \
 			echo "    go.mod.txt: $$template_ver"; \
 		fi; \
-	done < /tmp/gomod-main.txt; \
-	rm -f /tmp/gomod-main.txt /tmp/gomod-template.txt; \
+	done < $(BUILD_TMP)/gomod-main.txt; \
+	rm -f $(BUILD_TMP)/gomod-main.txt $(BUILD_TMP)/gomod-template.txt; \
 	if [ $$failed -ne 0 ]; then exit 1; fi
 	@echo "go.mod.txt in sync with go.mod"
 
@@ -552,7 +563,12 @@ build-cli: dockerless-payload
 # Golden file generation for testing
 GOLDEN_TESTDATA := ./cmd/swe-swe/testdata/golden
 
+# The golden files contain the path /tmp/swe-swe-golden, so every checkout has to
+# use that one symlink: a second run waits for the first instead of moving it.
 golden-update: build-cli
+	@scripts/with-lock.sh /tmp/swe-swe-golden.lock $(MAKE) _golden-update
+
+_golden-update:
 	@rm -rf /tmp/swe-swe-golden
 	@ln -sfn $(abspath $(GOLDEN_TESTDATA)) /tmp/swe-swe-golden
 	@$(MAKE) _golden-variant NAME=default FLAGS=
