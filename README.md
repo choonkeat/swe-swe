@@ -24,6 +24,31 @@ Works with Claude, Codex, OpenCode, Gemini, Aider, Goose, and Pi. Not listed? [L
 - **Multi-service apps without Docker**: declare your services in a `Procfile` and `swe-run` supervises them, each reachable in App Preview. See [Multi-service apps](docs/multi-service.md).
 - **Dockerless mode**: `swe-swe init --runtime=host` runs everything host-native from prebuilt binaries -- no Docker required. See [dockerless](docs/dockerless.md).
 
+## See it in action
+
+**The Assistant**: tell it what you need, and it finds the session you already have.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/assistant-dark.png">
+  <img src="docs/images/assistant-light.png" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+</picture>
+
+**Team portal**: see the sessions your teammates share, on every machine that joined.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/team-portal-dark.png">
+  <img src="docs/images/team-portal-light.png" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+</picture>
+
+**A shared session**: it works on Ben's machine, so open Ben's machine.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/shared-session-dark.png">
+  <img src="docs/images/shared-session-light.png" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+</picture>
+
+<sub>Real screens, scripted conversations.</sub>
+
 ## Quick Start
 
 1. **Install swe-swe**

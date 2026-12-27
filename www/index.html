@@ -59,6 +59,14 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   padding: 3rem 1.5rem;
 }
 
+/* Feature screenshots: one image per theme, following the theme button */
+.shot { margin: 0 0 2.5rem; }
+.shot h3 { font-size: 1.1rem; font-weight: 600; }
+.shot p { color: var(--text-secondary); margin-bottom: 0.75rem; }
+.shot img { width: 100%; height: auto; border: 1px solid var(--border-primary); border-radius: 10px; }
+[data-theme="light"] .shot .shot-dark, [data-theme="dark"] .shot .shot-light { display: none; }
+.shots-note { font-size: 0.85rem; color: var(--text-secondary); }
+
 /* Header */
 .header { text-align: center; margin-bottom: 2.5rem; }
 
@@ -638,6 +646,29 @@ code { font-family: var(--mono); color: var(--text-primary); }
         <li>The dot on the gear turns amber while it connects, then green. The link appears under "Tunnel secrets" in Settings, with a Copy button. Open that link. Every pane works there, and it is the same link every boot.</li>
       </ol>
     </div>
+  </section>
+
+  <section class="section" id="features">
+    <h2 style="margin-bottom:0.85rem;">What you get</h2>
+    <div class="shot">
+      <h3>The Assistant</h3>
+      <p>Tell it what you need, and it finds the session you already have.</p>
+      <img class="shot-light" src="images/assistant-light.png" width="2560" height="1872" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+      <img class="shot-dark" src="images/assistant-dark.png" width="2560" height="1872" loading="lazy" alt="The homepage Assistant answers &quot;The login button is 2px off again&quot; with links to two earlier sessions, &quot;Login button final&quot; and &quot;Login button FINAL v2&quot;">
+    </div>
+    <div class="shot">
+      <h3>Team portal</h3>
+      <p>See the sessions your teammates share, on every machine that joined.</p>
+      <img class="shot-light" src="images/team-portal-light.png" width="2560" height="482" loading="lazy" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+      <img class="shot-dark" src="images/team-portal-dark.png" width="2560" height="482" loading="lazy" alt="Sessions shared by the team: &quot;Do not delete this comment&quot;, &quot;Works on my machine&quot; and &quot;Quick 5-minute refactor (day 3)&quot;">
+    </div>
+    <div class="shot">
+      <h3>A shared session</h3>
+      <p>It works on Ben's machine, so open Ben's machine.</p>
+      <img class="shot-light" src="images/shared-session-light.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+      <img class="shot-dark" src="images/shared-session-dark.png" width="2880" height="1480" loading="lazy" alt="Ann in Ben&#x27;s session &quot;Works on my machine&quot;: Claude suggests committing the fix or shipping Ben&#x27;s machine, next to a preview showing checkout works only there">
+    </div>
+    <p class="shots-note">Real screens, scripted conversations.</p>
   </section>
 
   <footer class="footer">
