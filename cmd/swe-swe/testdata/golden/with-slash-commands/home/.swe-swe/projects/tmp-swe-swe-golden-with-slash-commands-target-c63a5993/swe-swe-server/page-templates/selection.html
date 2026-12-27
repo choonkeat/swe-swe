@@ -1077,16 +1077,12 @@
         .team-session__why { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
         /* On our own shared cards. */
         .shared-line {
-            display: flex;
-            justify-content: space-between;
-            align-items: baseline;
-            gap: 12px;
             margin: 0 0 8px;
             font-size: 13px;
             color: var(--text-secondary);
+            overflow-wrap: anywhere;
         }
-        .shared-line__text { min-width: 0; overflow-wrap: anywhere; }
-        .shared-line__change { color: var(--accent-light); text-decoration: underline; }
+        .shared-line__change { margin-left: 8px; color: var(--accent-light); text-decoration: underline; }
         .session-card--ending .shared-line__change { display: none; }
         .team-sessions__empty { font-size: 13px; color: var(--text-muted); margin: 0; word-break: break-word; }
         /* Public address row inside the Settings tunnel pane */
