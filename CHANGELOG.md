@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Features
+
+- **The agent can credit teammates in commits**: when you join a teammate's session, it is told the email saved with your git login.
+
 ## v2.47.0 - Good Company
 
 ### Features

@@ -97,6 +97,22 @@ export function pickPaneHost(resolvedHost, storedHosts) {
 }
 
 /**
+ * The email saved with this browser's git logins, for the agent in a
+ * teammate's session to credit us with. The login for the repo's origin host
+ * wins; if it has no email, the first other login that has one, by host name.
+ * @param {string} resolvedHost - Host of the workdir's origin remote, or "".
+ * @param {Object<string, {email?: string}>} creds - Stored bags by host.
+ * @returns {string} Trimmed; "" when no login has an email.
+ */
+export function savedEmail(resolvedHost, creds) {
+    const emailOf = (h) => {
+        const email = creds[h] && creds[h].email;
+        return typeof email === 'string' ? email.trim() : '';
+    };
+    return orderedCredHosts(resolvedHost, Object.keys(creds || {})).map(emailOf).find(Boolean) || '';
+}
+
+/**
  * @typedef {Object} AutoSendPlan
  * @property {string} reason - One of REASON.
  * @property {boolean} clearTrust - Caller should delete the trust entry.

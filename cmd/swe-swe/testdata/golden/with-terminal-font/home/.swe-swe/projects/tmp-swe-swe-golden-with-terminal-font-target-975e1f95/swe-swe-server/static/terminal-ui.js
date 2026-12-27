@@ -14,7 +14,7 @@ import { createAssembler, addChunk, isComplete, getReceivedCount, assemble, rese
 import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustomLinks, renderAssistantLink } from './modules/status-renderer.js';
 import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
-import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint } from './modules/cred-autosend.js';
+import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail } from './modules/cred-autosend.js';
 import { DARK_XTERM_THEME, LIGHT_XTERM_THEME } from './theme-mode.js';
 import { teamSessionNotice, goneText } from './modules/portal-view.js';
 import { isApplePlatform, copyHint, isCopyShortcut } from './modules/copy-keys.js';
@@ -3426,6 +3426,7 @@ class TerminalUI extends HTMLElement {
         const panel = this.querySelector('.settings-panel');
         const host = (panel?.querySelector('#settings-cred-host')?.value || '').trim() || this._resolvedCredHost();
         try { localStorage.removeItem(this._credsLocalKey(host)); } catch (e) {}
+        this._savedLoginsChanged();
         this._refreshCredsForgetButton();
         this._refreshSigningForgetButton();
         this._refreshTrustControls();
@@ -3683,10 +3684,21 @@ class TerminalUI extends HTMLElement {
         if (!frame || !frame.contentWindow || !this.currentUserName) return;
         let profile;
         try { profile = readProfile(localStorage, this.currentUserName); } catch (e) { return; }
+        if (this.teamBox) {
+            // For the agent, to credit us in commits. Only the email: never
+            // anything else from a saved login.
+            const email = savedEmail(this._resolvedCredHost(), this._readAllCredsLocal());
+            if (email) profile.email = email;
+        }
         let origin;
         try { origin = new URL(frame.src, window.location.href).origin; } catch (e) { return; }
         if (origin === 'null') return; // about:blank
         frame.contentWindow.postMessage({ type: 'agent-chat-profile', profile }, origin);
+    }
+
+    // A git login was saved or removed, here or in another tab.
+    _savedLoginsChanged() {
+        if (this.teamBox) this._sendChatProfile();
     }
 
     // The chat is shared and this browser still has the name it was given.
@@ -3917,6 +3929,7 @@ class TerminalUI extends HTMLElement {
             return;
         }
         this._writeCredsLocal(host, { username, token, name, email });
+        this._savedLoginsChanged();
         // Mark this as a user-initiated save so the credentials_stored ack
         // can offer to trust this browser for auto-send (vs an auto-send,
         // which must not re-prompt).
@@ -5759,6 +5772,7 @@ class TerminalUI extends HTMLElement {
         window.addEventListener('storage', (e) => {
             if (e.key === 'swe-swe-username' && e.newValue) this.setUsername(e.newValue);
             else if (e.key === ICON_KEY) this._profileChanged();
+            else if (e.key && e.key.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
         });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel

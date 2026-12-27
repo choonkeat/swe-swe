@@ -60,7 +60,10 @@ Shared sessions are listed under **Shared by your team** on the homepage. Press
 - In the chat, everyone's messages carry their username and icon, also in the
   saved chat log and for the agent, and you see who is typing. This needs a
   current swe-swe and agent-chat 0.28.0 or later on the owner's machine.
-- Your saved logins and signing keys are not sent to it.
+- Your saved logins and signing keys are not sent to it. The email saved with
+  your git login is passed to the agent so it can credit you in commits, and it
+  is not shown in the chat; this needs a newer agent-chat than 0.30.0 on the
+  owner's machine.
 - **Leave** closes it on your machine only. **End** ends it for everyone.
 
 ## When something is wrong

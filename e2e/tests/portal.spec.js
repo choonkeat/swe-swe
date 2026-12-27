@@ -168,10 +168,16 @@ test('the guest types in the terminal and chats', async () => {
   await openAsGuest();
   await typingWorks();
   await expect(notice()).toBeHidden(); // same version everywhere
+  // Saved git logins: the agent is to get the email, and nothing else.
+  await guest.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
+    JSON.stringify({ username: 'ann-login', token: 'ann-token', email: ' ann@example.com ' })));
+  await owner.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
+    JSON.stringify({ username: 'ben-login', token: 'ben-token', email: 'ben@example.com' })));
 
   // An agent starts its chat server itself; here the shell stands in for it.
   const local = process.env.E2E_AGENT_CHAT_BIN;
-  await type(guest, `(sleep 3600 | ${local ? '/tmp/agent-chat' : 'swe-npx -y @choonkeat/agent-chat'} >/dev/null 2>&1) &`);
+  // What is added to /tmp/agent-in reaches it as if from the agent.
+  await type(guest, `: > /tmp/agent-in; (tail -f /tmp/agent-in | ${local ? '/tmp/agent-chat' : 'swe-npx -y @choonkeat/agent-chat'} >/tmp/agent-out 2>/dev/null) &`);
   const [guestChat, ownerChat] = [guest, owner].map((p) => p.frameLocator('.terminal-ui__agent-chat-iframe'));
   await expect(guestChat.locator('#chat-input')).toBeVisible({ timeout: 90_000 });
   await guestChat.locator('#chat-input').fill('hello from the guest');
@@ -231,7 +237,7 @@ test('the guest types in the terminal and chats', async () => {
   });
 
   // The guest has written already; the owner had not.
-  for (const c of [guestChat, ownerChat]) await expect(c.locator('.renamed')).toHaveText([`${given} is now Ann`]);
+  for (const c of [guestChat, ownerChat]) await expect(c.locator('.renamed', { hasText: 'is now' })).toHaveText([`${given} is now Ann`]);
 
   await box(guestChat).pressSequentially('typed by');
   await expect(ownerChat.locator('#typing-line')).toHaveText('Ann is typing');
@@ -260,6 +266,24 @@ test('the guest types in the terminal and chats', async () => {
   }).toPass({ intervals: [5000] });
   for (const page of [owner, guest]) await page.reload();
   await check();
+
+  // The agent reads them: the guest's come with an email, the owner's do not.
+  const asAgent = (msg) => execFileSync('docker', ['exec', '-i', `${NAME}-owner`, 'sh', '-c', 'cat >> /tmp/agent-in'],
+    { input: JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n' });
+  asAgent({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } } });
+  asAgent({ method: 'notifications/initialized' });
+  asAgent({ id: 2, method: 'tools/call', params: { name: 'check_messages', arguments: {} } });
+  let answer;
+  await expect.poll(() => {
+    answer = docker('exec', `${NAME}-owner`, 'cat', '/tmp/agent-out').split('\n').filter(Boolean).map((l) => JSON.parse(l)).find((m) => m.id === 2);
+    return !!answer;
+  }).toBe(true);
+  const heard = answer.result.content.map((c) => c.text).join('\n');
+  expect(heard).toMatch(/Another user, Ann <ann@example\.com>, said:\s+typed by the guest/);
+  expect(heard).toContain('typed by the owner');
+  expect(heard).not.toMatch(/ben@example|-login|-token/);
+  // Nobody sees it in the chat.
+  for (const c of [guestChat, ownerChat]) expect(await c.locator('html').innerHTML()).not.toContain('ann@example.com');
 });
 
 test('Preview and Files show the owner\'s', async () => {
