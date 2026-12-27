@@ -840,9 +840,10 @@ type SessionEnvParams struct {
 }
 
 func buildSessionEnv(p SessionEnvParams) []string {
-	// SWE_TUNNEL_IDENTITY_KEY is the server's own secret (tunnel_runtime.go)
-	// and must never reach an agent, whichever way it arrived.
-	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", "SWE_TUNNEL_IDENTITY_KEY")
+	// SWE_TUNNEL_IDENTITY_KEY (tunnel_runtime.go) and the login password
+	// (server_secrets.go) are the server's own secrets and must never reach an
+	// agent, whichever way they arrived.
+	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", passwordEnvKey, "SWE_TUNNEL_IDENTITY_KEY")
 	env = append(env,
 		"TERM=xterm-256color",
 		fmt.Sprintf("PORT=%d", p.PreviewPort),
@@ -2379,6 +2380,7 @@ func main() {
 			"use (open CDP connections and live tunnels always count as use). "+
 			"0 disables reaping. Env: SWE_BROWSER_BACKEND_IDLE.")
 	flag.Parse()
+	takeServerSecrets()
 
 	// Resolve the Agent View backend (flag -> env -> default "local"). On a
 	// lean host with no display stack, local mode reports the tab unavailable
@@ -3293,7 +3295,7 @@ func main() {
 	// Set up embedded auth if SWE_SWE_PASSWORD is set (dockerfile-only mode).
 	// In compose mode, Traefik + auth service handle authentication externally.
 	var handler http.Handler
-	if authPassword := os.Getenv("SWE_SWE_PASSWORD"); authPassword != "" {
+	if authPassword := serverPassword(); authPassword != "" {
 		handler = setupEmbeddedAuth(authPassword)
 		log.Printf("Embedded auth enabled (SWE_SWE_PASSWORD set)")
 	}
@@ -6305,7 +6307,7 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	// in requireAuthCookie so the apex login cookie is validated before
 	// any traffic reaches the upstream. No-op when SWE_SWE_PASSWORD is
 	// empty (legacy compose mode where Traefik handles auth externally).
-	authPassword := os.Getenv("SWE_SWE_PASSWORD")
+	authPassword := serverPassword()
 
 	previewPP := previewProxyPort(d.PreviewPort)
 	previewHandler := corsWrapper(requireAuthCookie(authPassword, panes["preview"]))

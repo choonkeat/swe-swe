@@ -1046,7 +1046,7 @@ class TerminalUI extends HTMLElement {
                                             <input type="checkbox" id="settings-portal-share-box">
                                             <span>Shared on <span id="settings-portal-share-host"></span></span>
                                         </label>
-                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can see this session and has full control of it. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
+                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can see this session and has full control of it. <strong>Through it they can reach everything on this machine, not just this session.</strong> New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
                                     </div>
                                     <div id="settings-portal-none" hidden>
                                         <h3 class="settings-panel__pane-title">Share this session</h3>

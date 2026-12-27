@@ -494,7 +494,7 @@ var starterCommand = func() *exec.Cmd {
 // the starter must not write a chat log or an event log.
 func starterEnv(port int) []string {
 	env := filterEnv(os.Environ(), "PORT", "PATH", "SESSION_UUID", "MCP_AUTH_KEY", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE",
-		"AGENT_CHAT_EVENT_LOG", "AGENT_CHAT_EXPORT_DIR", chatUploadMaxEnvKey, "SWE_SWE_PASSWORD", "SWE_TUNNEL_IDENTITY_KEY")
+		"AGENT_CHAT_EVENT_LOG", "AGENT_CHAT_EXPORT_DIR", chatUploadMaxEnvKey, passwordEnvKey, "SWE_TUNNEL_IDENTITY_KEY")
 	return append(env,
 		fmt.Sprintf("AGENT_CHAT_PORT=%d", port),
 		chatUploadMaxEnvKey+"="+os.Getenv(uploadMaxEnvKey),

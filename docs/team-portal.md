@@ -26,6 +26,10 @@ old link stops working and everyone has to join again with the new one.
 > its terminal, on the machine it runs on. Send it like a password. If it gets
 > out, regenerate it.
 
+> **A shared session is not walled off from the rest of its machine.** Its agent
+> and terminal can reach the machine's other repos and sessions. Share only from
+> a machine where that is fine.
+
 ### Your name and icon
 
 Set them under **Settings > Profile** on the homepage. Shared chats show them
