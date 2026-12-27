@@ -33,7 +33,7 @@ On the Mac, from a checkout of this repo (needs Go 1.24+ and Docker):
 ```sh
 make browser-backend-image
 # = make dockerless-payload DOCKERLESS_OS=linux
-#   docker build -f docker/browser-backend/Dockerfile -t swe-swe/browser-backend .
+#   scripts/build-browser-backend-image.sh arm64   (or amd64)
 ```
 
 Apple Silicon note: the payload arch follows your host (`arm64`); the image

@@ -8,13 +8,10 @@
 #       -e SWE_BROWSER_BACKEND_TOKEN=secret swe-swe/browser-backend
 #   swe-swe up --agent-view=https://browser-box.internal:9333
 #
-# Build from the REPO ROOT after `make dockerless-payload` (which builds the
-# static swe-swe-server into the payload):
-#
-#   docker build -f docker/browser-backend/Dockerfile \
-#       --build-arg ARCH=amd64 -t swe-swe/browser-backend .
-#
-# (or `make browser-backend-image`)
+# Build with `make browser-backend-image`. It builds the static swe-swe-server
+# and sends Docker only the files copied below; `docker build ... .` from the
+# repo root would send the whole checkout. A new COPY source must also be added
+# to scripts/build-browser-backend-image.sh.
 FROM debian:bookworm-slim
 
 # Display stack only -- no agent CLIs, no Go toolchain, no web assets beyond

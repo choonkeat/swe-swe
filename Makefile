@@ -1,4 +1,4 @@
-.PHONY: build test test-js test-www test-cli test-mcp-lazy-init test-mcp-cli-proxy check-mcp-cli-proxy-sync sync-mcp-cli-proxy test-mcp check-mcp-sync sync-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx check-prctx-sync sync-prctx test-swe-run check-swe-run-sync sync-swe-run test-e2e test-e2e-single-port test-e2e-portal test-e2e-llm test-full-e2e clean swe-swe-init swe-swe-test swe-swe-run swe-swe-stop swe-swe-clean golden-update deploy/digitalocean check-gomod-sync build-platforms publish publish-dry bump docs ascii-check ascii-fix e2e-up-simple e2e-up-compose e2e-up-single-port e2e-test e2e-down tunnel-up-manual tunnel-down-manual
+.PHONY: build test browser-backend-image test-browser-backend-image test-js test-www test-cli test-mcp-lazy-init test-mcp-cli-proxy check-mcp-cli-proxy-sync sync-mcp-cli-proxy test-mcp check-mcp-sync sync-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx check-prctx-sync sync-prctx test-swe-run check-swe-run-sync sync-swe-run test-e2e test-e2e-single-port test-e2e-portal test-e2e-llm test-full-e2e clean swe-swe-init swe-swe-test swe-swe-run swe-swe-stop swe-swe-clean golden-update deploy/digitalocean check-gomod-sync build-platforms publish publish-dry bump docs ascii-check ascii-fix e2e-up-simple e2e-up-compose e2e-up-single-port e2e-test e2e-down tunnel-up-manual tunnel-down-manual
 
 build: build-cli
 
@@ -11,7 +11,7 @@ PRUNE_GO_CACHE = find "$$(go env GOCACHE)" -type f -size +20M -mmin +120 -delete
 
 CONTAINER_TEMPLATES := cmd/swe-swe/templates/container
 
-test: ascii-check check-gomod-sync check-prctx-sync check-mcp-cli-proxy-sync check-mcp-sync check-swe-run-sync test-cli test-js test-www test-mcp-lazy-init test-mcp-cli-proxy test-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx test-swe-run
+test: ascii-check check-gomod-sync check-prctx-sync check-mcp-cli-proxy-sync check-mcp-sync check-swe-run-sync test-cli test-js test-www test-mcp-lazy-init test-mcp-cli-proxy test-mcp test-server test-git-sign-swe-swe test-swe-npx test-prctx test-swe-run test-browser-backend-image
 	@$(PRUNE_GO_CACHE)
 
 # ASCII-only lint: fail if source files contain non-ASCII characters not in per-file allowlist
@@ -260,9 +260,11 @@ dockerless-payload:
 # payload (the server is CGO-free and cross-compiles to linux from macOS too).
 browser-backend-image:
 	$(MAKE) dockerless-payload DOCKERLESS_OS=linux
-	docker build -f docker/browser-backend/Dockerfile \
-		--build-arg ARCH=$(DOCKERLESS_ARCH) \
-		-t swe-swe/browser-backend .
+	scripts/build-browser-backend-image.sh $(DOCKERLESS_ARCH)
+
+# The image must be built from a small context, never the whole checkout.
+test-browser-backend-image:
+	bash scripts/build-browser-backend-image_test.sh
 
 _payload-helper:
 	@rm -rf /tmp/swe-swe-payload-$(NAME)

@@ -10,15 +10,16 @@ It is the **same `swe-swe-server` binary** as the main image, started with
 
 ## Build
 
-From the repo root, after building the dockerless payload (which compiles the
-static `swe-swe-server`):
+From the repo root:
 
 ```sh
-make dockerless-payload
-make browser-backend-image            # or the docker build below
-docker build -f docker/browser-backend/Dockerfile --build-arg ARCH=amd64 \
-    -t swe-swe/browser-backend .
+make browser-backend-image
 ```
+
+This compiles the static `swe-swe-server`, then runs
+`scripts/build-browser-backend-image.sh`, which sends Docker only the files the
+Dockerfile copies. Do not run `docker build ... .` from the repo root: it sends
+the whole checkout.
 
 ## Run without Docker
 
