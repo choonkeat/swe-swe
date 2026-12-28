@@ -311,14 +311,16 @@ test.describe('per-session SSH commit signing UI', () => {
 
     // localStorage round-trip: the key + label persist; passphrase
     // does NOT persist (consumed once on save, not retained).
-    const stored = await page.evaluate(() => {
-      const raw = localStorage.getItem('swe-swe-signing:default');
+    const stored = await page.evaluate((fp) => {
+      const raw = localStorage.getItem('swe-swe:signing-key:' + fp);
       return raw ? JSON.parse(raw) : null;
-    });
+    }, TEST_SIGNING_FINGERPRINT);
     expect(stored).toMatchObject({
-      privateKey: TEST_SIGNING_KEY_PEM,
+      pem: TEST_SIGNING_KEY_PEM,
       label: 'e2e-signing-key',
     });
+    // One copy only.
+    expect(await page.evaluate(() => localStorage.getItem('swe-swe-signing:default'))).toBeNull();
     expect(stored).not.toHaveProperty('passphrase');
 
     // Close + re-open: key + label rehydrate from localStorage.
@@ -585,6 +587,8 @@ test.describe('per-session SSH commit signing UI', () => {
         fingerprint: opts.fp,
         savedAt: Date.now(),
       }));
+      // The second copy older versions wrote.
+      localStorage.setItem('swe-swe-signing:default', JSON.stringify({ privateKey: opts.pem, label: 'forget-test' }));
       if (window.terminalUI) window.terminalUI._signingFingerprint = '';
     }, { fp: TEST_SIGNING_FINGERPRINT, pem: TEST_SIGNING_KEY_PEM, initSha });
 
@@ -602,6 +606,11 @@ test.describe('per-session SSH commit signing UI', () => {
       return localStorage.getItem(key);
     }, initSha);
     expect(trustAfter).toBeNull();
+    // So is the key itself, in every copy, and the form no longer shows it.
+    const holders = await page.evaluate(() => Object.keys(localStorage).filter((k) => localStorage.getItem(k).includes('PRIVATE KEY')));
+    expect(holders).toEqual([]);
+    await expect(page.locator('#settings-cred-signing-key')).toHaveValue('');
+    await expect(forgetBtn).toBeHidden();
 
     // Reload: nothing auto-sends, fingerprint stays empty.
     await page.reload();

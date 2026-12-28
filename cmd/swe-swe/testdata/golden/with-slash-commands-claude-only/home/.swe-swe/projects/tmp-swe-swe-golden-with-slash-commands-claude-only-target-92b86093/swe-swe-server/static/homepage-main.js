@@ -617,6 +617,12 @@ document.addEventListener('DOMContentLoaded', function() {
             showEditor('');
             setStatus('Forgotten on this device. The server keeps what was last applied until you apply again or it restarts.');
         };
+        // "Forget all secrets saved in this browser" (homepage-secrets.js).
+        document.addEventListener('swe-swe-secrets-forgotten', function() {
+            remember.checked = false;
+            showEditor('');
+            setStatus('');
+        });
         apply.onclick = function() {
             var raw = textarea.value;
             apply.disabled = true;
