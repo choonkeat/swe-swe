@@ -423,7 +423,11 @@ func (j *joinedSession) startPanes() {
 	}
 	for pane, port := range ports {
 		prefix := portalPanePath + j.info.UUID + "/" + pane
-		handler := corsWrapper(requireAuthCookie(serverPassword(),
+		cors := corsWrapper
+		if pane == "preview" {
+			cors = previewCORS
+		}
+		handler := cors(requireAuthCookie(serverPassword(),
 			http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				ctx := context.WithValue(r.Context(), browserHostKey{}, r.Host)
 				if pane == "preview" {

@@ -191,9 +191,57 @@ function parseTableAlign(sep) {
 
 // --- Markdown rendering ---
 
+// --- sanitize:begin (same text as in agent-chat's client-dist/app.js) ---
+// Markdown is written by anybody in the chat, guests included, and one missed
+// escape in a renderer lets it run as script in the reader's page. So rendered
+// HTML goes through this list last: what is not named here does not get in.
+var SAFE_TAGS = ('a abbr b blockquote br caption code del details div em h1 h2 h3 h4 h5 h6 hr i img input ins kbd li mark ol p pre q s '
+  + 'samp small span strike strong sub summary sup table tbody td tfoot th thead tr u ul var').split(' ');
+var SAFE_ATTRS = ('align alt checked class colspan data-files-path disabled height href open rel rowspan src start style target title type width').split(' ');
+// Shown as the text that was typed. Any other unknown tag gives way to its contents.
+var TAGS_AS_TEXT = ('applet base embed form frame frameset iframe link math meta noembed noframes noscript object plaintext script select '
+  + 'style svg template textarea title xmp').split(' ');
+var SAFE_STYLE_RE = /^\s*(?:text-align|display|flex|flex-wrap|gap|width|max-width|height|border-radius)\s*:[\w\s.%()+-]*$/;
+
+function safeAttr(tag, name, value) {
+  if (SAFE_ATTRS.indexOf(name) < 0) return false;
+  if (name === 'style') {
+    return value.split(';').every(function(part) { return !part.trim() || SAFE_STYLE_RE.test(part); });
+  }
+  if (name !== 'href' && name !== 'src') return true;
+  var scheme;
+  // The browser's own parser, so " java\nscript:" is seen as what it is.
+  try { scheme = new URL(value, 'http://relative.invalid/').protocol; } catch (e) { return false; }
+  if (scheme === 'data:') return tag === 'img' && /^\s*data:image\//i.test(value);
+  return scheme !== 'javascript:' && scheme !== 'vbscript:';
+}
+
+function sanitizeHTML(html) {
+  var holder = document.createElement('template'); // inert: nothing in it loads or runs
+  holder.innerHTML = html;
+  Array.prototype.forEach.call(holder.content.querySelectorAll('*'), function(el) {
+    var tag = el.localName;
+    if (TAGS_AS_TEXT.indexOf(tag) >= 0) {
+      el.replaceWith(document.createTextNode(el.outerHTML));
+      return;
+    }
+    if (SAFE_TAGS.indexOf(tag) < 0 || (tag === 'input' && el.type !== 'checkbox')) {
+      el.replaceWith.apply(el, Array.prototype.slice.call(el.childNodes));
+      return;
+    }
+    Array.prototype.slice.call(el.attributes).forEach(function(attr) {
+      if (!safeAttr(tag, attr.name, attr.value)) el.removeAttribute(attr.name);
+    });
+    if (tag === 'input') el.setAttribute('disabled', '');
+  });
+  return holder.innerHTML;
+}
+// --- sanitize:end ---
+
 function renderMarkdown(text) {
-  // Escape HTML
-  var html = text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  // Escape HTML. Code spans are held back behind \u0000 marks, so a message must
+  // not bring its own.
+  var html = text.replace(/\u0000/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
   // Code blocks with syntax highlighting; use &#10; for newlines to prevent table regex matching inside
   html = html.replace(/```(\w*)\n?([\s\S]*?)```/g, function(_, lang, code) {
     var highlighted = lang ? highlightCode(code, lang) : code;
@@ -284,7 +332,7 @@ function renderMarkdown(text) {
   html = html.replace(/\u0000CODE(\d+)\u0000/g, function(_, idx) {
     return codeSpans[parseInt(idx, 10)];
   });
-  return html;
+  return sanitizeHTML(html);
 }
 
 function renderFileAttachments(files) {
