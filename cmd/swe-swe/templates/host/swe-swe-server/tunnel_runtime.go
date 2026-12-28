@@ -33,6 +33,8 @@ type tunnelRuntime struct {
 	configured bool
 	serverURL  string
 	unique     string
+	// identityKey is the one typed in Settings, if any. Never log it.
+	identityKey string
 }
 
 var liveTunnelRuntime = &tunnelRuntime{}
@@ -66,9 +68,16 @@ func (rt *tunnelRuntime) start(parent context.Context, opts tunnelSupervisorOpts
 	rt.configured = true
 	rt.serverURL = opts.ServerURL
 	rt.unique = opts.Unique
+	rt.identityKey = opts.IdentityKey
 	// Never carry a previous instance's fatal marker into the new one.
 	opts.fatalReason = nil
 	go runTunnelSupervisor(ctx, opts)
+}
+
+func (rt *tunnelRuntime) currentIdentityKey() string {
+	rt.mu.Lock()
+	defer rt.mu.Unlock()
+	return rt.identityKey
 }
 
 // validateTunnelConfig checks the operator-supplied fields. The identity key

@@ -3,7 +3,9 @@ set -euo pipefail
 
 # Team portal e2e: three real containers -- a host ("hub"), a session owner and
 # a guest. The owner and the guest are on separate networks and share only the
-# hub, as two laptops behind their own routers would.
+# hub, as two laptops behind their own routers would. A small server in front of
+# the hub (e2e/mtls-front) also offers it behind mTLS; only the owner has a
+# certificate for that.
 #
 # Usage: ./scripts/e2e-portal.sh [playwright-args...]
 #
@@ -23,27 +25,30 @@ HOST_IP="${HOST_IP:-host.docker.internal}"
 HUB_PORT=9740
 OWNER_PORT=9741
 GUEST_PORT=9742
+MTLS_PORT=9743 # inside the test networks only
 
 BUILD_DIR=""
+MTLS_DIR=""
 cleanup() {
     local rc=$?
     if [[ "$rc" -ne 0 ]]; then
-        for box in hub owner guest; do
+        for box in hub mtls owner guest; do
             echo "--- last lines of $box ---"
             docker logs --tail 25 "$NAME-$box" 2>&1 || true
         done
     fi
     if [[ -n "${E2E_PORTAL_KEEP:-}" ]]; then
-        echo "Leaving the containers running: $NAME-hub, $NAME-owner, $NAME-guest"
+        echo "Leaving the containers running: $NAME-hub, $NAME-mtls, $NAME-owner, $NAME-guest"
     else
         remove_boxes
     fi
     [[ -z "$BUILD_DIR" ]] || rm -rf "$BUILD_DIR"
+    [[ -z "$MTLS_DIR" ]] || rm -rf "$MTLS_DIR"
     return "$rc"
 }
 
 remove_boxes() {
-    docker container rm -f -v "$NAME-hub" "$NAME-owner" "$NAME-guest" >/dev/null 2>&1 || true
+    docker container rm -f -v "$NAME-hub" "$NAME-mtls" "$NAME-owner" "$NAME-guest" >/dev/null 2>&1 || true
     docker network rm "$NAME-owner" "$NAME-guest" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
@@ -61,6 +66,11 @@ if [[ -z "$IMAGE" ]]; then
     docker build -q -t "$IMAGE" "$BUILD_DIR/home/.swe-swe/projects/"*/
 fi
 
+MTLS_DIR="$(mktemp -d)"
+chmod 755 "$MTLS_DIR"
+(cd "$REPO_DIR" && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$MTLS_DIR/mtls-front" ./e2e/mtls-front)
+"$MTLS_DIR/mtls-front" gen "$MTLS_DIR" hub-mtls
+
 # box NAME NETWORK PORT [docker run args...]
 box() {
     local name="$1" network="$2" port="$3"
@@ -72,6 +82,9 @@ box() {
     # A normal install mounts a repo of the user's here. The server creates
     # its folders in it when it starts, hence the restart.
     docker exec -u 0 "$NAME-$name" chown -R app /workspace
+    # Trust the CA of the server in front of the hub.
+    docker cp -q "$MTLS_DIR/ca.crt" "$NAME-$name:/usr/local/share/ca-certificates/e2e.crt"
+    docker exec -u 0 "$NAME-$name" update-ca-certificates >/dev/null 2>&1
     docker exec "$NAME-$name" sh -c 'cd /workspace && git init -q -b main && git -c user.name=e2e -c user.email=e2e@test.local commit -q --allow-empty -m initial'
     docker restart -t 2 "$NAME-$name" >/dev/null
 }
@@ -82,7 +95,15 @@ docker network create "$NAME-owner" >/dev/null
 docker network create "$NAME-guest" >/dev/null
 box hub "$NAME-owner" "$HUB_PORT"
 docker network connect --alias hub "$NAME-guest" "$NAME-hub"
-box owner "$NAME-owner" "$OWNER_PORT"
+docker create --name "$NAME-mtls" --network "$NAME-owner" --network-alias hub-mtls \
+    --entrypoint /mtls/mtls-front "$IMAGE" serve /mtls ":$MTLS_PORT" "hub:$HUB_PORT" >/dev/null
+docker cp -q "$MTLS_DIR" "$NAME-mtls:/mtls"
+docker network connect --alias hub-mtls "$NAME-guest" "$NAME-mtls"
+docker start "$NAME-mtls" >/dev/null
+box owner "$NAME-owner" "$OWNER_PORT" -e SWE_TUNNEL_CLIENT_CERT=/tmp/mtls/client.crt -e SWE_TUNNEL_KEY=/tmp/mtls/client.key
+docker exec "$NAME-owner" mkdir -p /tmp/mtls
+docker cp -q "$MTLS_DIR/client.crt" "$NAME-owner:/tmp/mtls/client.crt"
+docker cp -q "$MTLS_DIR/client.key" "$NAME-owner:/tmp/mtls/client.key"
 # The guest's pane ports are published, so its page uses them; nobody else's
 # are needed.
 box guest "$NAME-guest" "$GUEST_PORT" \
@@ -123,5 +144,6 @@ E2E_PORTAL="$NAME" \
 E2E_PORTAL_OWNER_URL="http://$HOST_IP:$OWNER_PORT" \
 E2E_PORTAL_GUEST_URL="http://$HOST_IP:$GUEST_PORT" \
 E2E_PORTAL_ADDRESS="http://hub:$HUB_PORT" \
+E2E_PORTAL_MTLS_ADDRESS="https://hub-mtls:$MTLS_PORT" \
     npx playwright test portal.spec.js "$@"
 echo "=== e2e-portal: PASSED ==="

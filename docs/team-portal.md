@@ -150,6 +150,8 @@ place on your machine.
 | It has ended / it is not shared any more | Ask the owner to share it again, or start your own. |
 | The host refused the team key | The link was regenerated. Ask for the new one and join again. |
 | This machine does not trust the host's certificate | The host uses a self-signed certificate. Give it a trusted one, or install its certificate on this machine. |
+| This portal requires a client certificate, and this machine has none | The portal's server uses mTLS. This machine shows the certificate of its [tunnel](tunnel-explained.md#mtls-when-the-tunnel-server-requires-client-certificates), so set that up. Portals that do not ask for one need none. |
+| The portal did not accept this machine's client certificate, or it expired | Get a new certificate from whoever runs the portal's server. It is used at the next try, without a restart. |
 | The host asks for a login on the portal address | The host's swe-swe was set up before this feature. On the host, run `swe-swe init` again and restart. |
 | {machine} runs swe-swe X, this machine runs Y | Only a warning. If something does not work, update the older one. |
 

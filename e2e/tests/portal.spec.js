@@ -810,3 +810,22 @@ test('a new join link shuts out the old one, and says so', async () => {
   await guest.goto('/');
   await expect(guest.locator('#team-sessions-list')).toContainText('ask for a new link', { timeout: 45_000 });
 });
+
+test('a portal behind mTLS: joining needs a certificate, and says so', async () => {
+  const address = process.env.E2E_PORTAL_MTLS_ADDRESS;
+  const { join_link: link } = await post(hub, '/api/portal/host', { address, name: 'Hub' });
+  expect(link).toContain(`${address}/`); // the port stays in the link
+  const status = (page) => page.request.get('/api/portal').then((r) => r.json());
+  await post(owner, '/api/portal/join', { link, name: "Owner's laptop" });
+  await post(guest, '/api/portal/join', { link, name: "Guest's laptop" });
+  await expect.poll(() => status(owner).then((s) => s.status)).toBe('connected');
+  await expect.poll(() => status(hub).then((s) => s.boxes.map((b) => b.name))).toEqual(["Owner's laptop"]);
+  await guest.goto('/#settings/team');
+  await expect(guest.locator('#portal-summary')).toContainText('this portal requires a client certificate, and this machine has none');
+  await guest.screenshot({ path: test.info().outputPath('no-client-certificate.png') });
+
+  // The same machine still joins a portal without mTLS.
+  const plain = await post(hub, '/api/portal/host', { address: process.env.E2E_PORTAL_ADDRESS, name: 'Hub' });
+  await post(guest, '/api/portal/join', { link: plain.join_link, name: "Guest's laptop" });
+  await expect.poll(() => status(guest).then((s) => s.status)).toBe('connected');
+});
