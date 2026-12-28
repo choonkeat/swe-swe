@@ -1,9 +1,9 @@
 // Team portal on the homepage: the Settings section (host, join, leave) and
-// the "Shared on {hostname}" list and labels. With no portal set up this asks the server
+// the "Shared on {hostname}" lists and labels. With no portal set up this asks the server
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 import { chosenName, drawAvatar } from './modules/profile-editor.js';
 import { NAME_KEY } from './modules/profile.js';
 import { makeProbe } from './modules/proxy-base.js';
@@ -150,6 +150,83 @@ function renderTeam() {
     }
 }
 
+// Teammates' recordings. The list can be long, so it is fetched only when its
+// tag in the status changes, and only its first cards are shown.
+const RECORDINGS_SHOWN = 10;
+const BADGES = ['claude', 'codex', 'gemini', 'goose', 'aider']; // agentBadgeClass in main.go
+let recordings = [];
+let recordingsTag = '';
+let allRecordings = false;
+let fetchingRecordings = false;
+
+function syncRecordings() {
+    const tag = status.role === 'off' ? '' : status.recordings_tag || '';
+    if (tag === recordingsTag || fetchingRecordings) return;
+    if (!tag) {
+        recordingsTag = '';
+        recordings = [];
+        renderRecordings();
+        return;
+    }
+    fetchingRecordings = true;
+    fetch('/api/portal/recordings', { headers: { Accept: 'application/json' }, cache: 'no-store' })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+            if (!data) return;
+            recordingsTag = data.tag;
+            recordings = data.recordings || [];
+            renderRecordings();
+        })
+        .catch(() => {}) // the next poll tries again
+        .then(() => { fetchingRecordings = false; });
+}
+
+function renderRecordings() {
+    const section = $('team-recordings');
+    if (!section) return;
+    show(section, recordings.length > 0);
+    $('team-recordings-title').textContent = 'Recordings shared on ' + status.hostname;
+    const list = $('team-recordings-list');
+    list.textContent = '';
+    for (const r of allRecordings ? recordings : recordings.slice(0, RECORDINGS_SHOWN)) {
+        const card = el('div', 'recording-card');
+        card.dataset.teamRecordingUuid = r.uuid;
+        const info = el('div', 'recording-card__info');
+        const title = el('h3', 'recording-card__title', r.name || 'session-' + r.uuid.slice(0, 8));
+        title.appendChild(el('span', 'recording-card__uuid', r.uuid.slice(0, 8)));
+        info.appendChild(title);
+        const meta = el('div', 'recording-card__meta');
+        const badge = (r.agent || '').toLowerCase();
+        [
+            el('span', '', 'On ' + r.box),
+            el('span', '', timeAgo(r.ended_at)),
+            el('span', 'agent-badge agent-badge--' + (BADGES.includes(badge) ? badge : 'custom'), r.agent || 'Unknown'),
+        ].forEach((item, i) => {
+            if (i) meta.appendChild(el('span', 'recording-card__dot', '\u2022'));
+            meta.appendChild(item);
+        });
+        info.appendChild(meta);
+        if (r.summary) {
+            const summary = el('div', 'recording-card__summary', r.summary);
+            summary.title = r.summary;
+            info.appendChild(summary);
+        }
+        card.appendChild(info);
+        const right = el('div', 'recording-card__right');
+        right.appendChild(el('span', 'recording-card__view-label', 'View'));
+        for (const link of recordingLinks(r)) {
+            const a = el('a', 'btn-view', link.label);
+            a.href = link.href;
+            right.appendChild(a);
+        }
+        card.appendChild(right);
+        list.appendChild(card);
+    }
+    const more = $('team-recordings-more');
+    show(more, !allRecordings && recordings.length > RECORDINGS_SHOWN);
+    more.textContent = 'Show all ' + recordings.length;
+}
+
 // Preview needs the session open here, which takes a slot, so it is opened
 // first. The tab opens at once: after a wait the browser would block it.
 function openPreview(button, s) {
@@ -217,6 +294,7 @@ function apply(st) {
         renderTeam();
     }
     labelOwnCards();
+    syncRecordings();
     if (st.role === 'off') {
         clearInterval(timer);
         timer = null;
@@ -348,6 +426,10 @@ document.addEventListener('swe-swe:live-sessions', (e) => {
     if (full === !!e.detail.full) return;
     full = !!e.detail.full;
     if (status) renderTeam();
+});
+$('team-recordings-more')?.addEventListener('click', () => {
+    allRecordings = true;
+    renderRecordings();
 });
 wireSettings();
 refresh();

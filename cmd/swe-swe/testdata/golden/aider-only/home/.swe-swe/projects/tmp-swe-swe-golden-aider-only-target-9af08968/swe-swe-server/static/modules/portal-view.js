@@ -110,6 +110,26 @@ export function teamSessionState(s) {
     return '';
 }
 
+/** Where a teammate's recording plays: the URLs our own recordings have. */
+export function recordingLinks(r) {
+    const base = '/recording/' + encodeURIComponent(r.uuid);
+    const links = (r.terminals || []).map((id) => ({ label: 'Terminal', href: base + '-' + encodeURIComponent(id) }));
+    if (r.chat) links.push({ label: 'Chat', href: base + '/chat' });
+    links.push({ label: 'Agent', href: base });
+    return links;
+}
+
+/** How long ago, in the words of formatTimeAgo in main.go. */
+export function timeAgo(when, now = Date.now()) {
+    const mins = Math.floor((now - new Date(when).getTime()) / 60000);
+    if (!(mins >= 1)) return 'just now';
+    if (mins < 60) return mins + 'm ago';
+    const hours = Math.floor(mins / 60);
+    if (hours < 24) return hours + 'h ago';
+    if (hours < 48) return 'yesterday';
+    return Math.floor(hours / 24) + ' days ago';
+}
+
 /** Text for the team list when it has no cards. */
 export function emptyListText(st) {
     if (st.role === 'member' && st.status !== 'connected') return portalSummary(st);

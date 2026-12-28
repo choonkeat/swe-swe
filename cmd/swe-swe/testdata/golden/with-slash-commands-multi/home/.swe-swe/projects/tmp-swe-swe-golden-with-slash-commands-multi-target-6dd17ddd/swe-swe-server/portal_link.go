@@ -105,15 +105,17 @@ func (c *portalConn) handshake(self portalPeer) (portalPeer, error) {
 }
 
 // cleanPortalName makes a peer's text safe to log and list.
-func cleanPortalName(s string) string {
+func cleanPortalName(s string) string { return cleanPortalText(s, 80) }
+
+func cleanPortalText(s string, max int) string {
 	s = strings.TrimSpace(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
 			return -1
 		}
 		return r
 	}, s))
-	if r := []rune(s); len(r) > 80 {
-		s = string(r[:80])
+	if r := []rune(s); len(r) > max {
+		s = string(r[:max])
 	}
 	return s
 }
@@ -127,7 +129,9 @@ type portalLink struct {
 	mux   *tunnelMux
 	// sessions is the last list the other end sent. Guarded by portal.mu.
 	sessions []portalSession
-	listed   bool              // a list has arrived
-	boxes    []string          // from the host: the boxes it covers
-	names    map[string]string // from the host: see tunnelControl.Names
+	listed   bool // a list has arrived
+	// recordings likewise: see portal_recordings.go. Guarded by portal.mu.
+	recordings []portalRecording
+	boxes      []string          // from the host: the boxes it covers
+	names      map[string]string // from the host: see tunnelControl.Names
 }

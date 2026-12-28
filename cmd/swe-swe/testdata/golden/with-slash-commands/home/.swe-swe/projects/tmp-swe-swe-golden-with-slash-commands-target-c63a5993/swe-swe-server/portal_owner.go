@@ -1,13 +1,13 @@
 package main
 
 // portal_owner.go -- the owner's side of a joined session: requests that other
-// boxes send over the link are answered here, for shared sessions only.
+// boxes send over the link are answered here, for shared sessions and their
+// recordings only.
 //
 // A stream carries plain HTTP/1.1. Its target is the id of the box it is for;
 // the host passes streams for other boxes on. There is no login on this side:
 // holding the team key is what lets a box in, and everyone on the portal has
-// full control of a shared session. Everything that is not such a session is
-// 404.
+// full control of a shared session. Everything else is 404.
 
 import (
 	"context"
@@ -170,6 +170,10 @@ func (s *Session) sharedOn(hostname string) bool {
 
 func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 	path := r.URL.Path
+	if strings.HasPrefix(path, "/recording/") {
+		p.serveOwnerRecording(w, r)
+		return
+	}
 	var id string
 	var serve func()
 	switch {

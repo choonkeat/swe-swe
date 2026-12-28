@@ -471,6 +471,9 @@ func sessionUUIDFromPath(path string) (string, bool) {
 // routeJoined serves the paths of teammates' sessions and reports whether r was
 // one. A session of our own with the same uuid always wins.
 func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
+	if p.routeTeamRecording(w, r) {
+		return true
+	}
 	id, ok := sessionUUIDFromPath(r.URL.Path)
 	if !ok || id == "" {
 		return false

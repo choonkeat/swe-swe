@@ -1057,7 +1057,7 @@
            above must not resurrect them. */
         .settings-env [hidden] { display: none !important; }
         /* Team portal: Settings section and homepage list */
-        #portal-pane [hidden], #team-sessions[hidden] { display: none !important; }
+        #portal-pane [hidden], #team-sessions[hidden], #team-recordings[hidden], #team-recordings [hidden] { display: none !important; }
         .portal__label {
             display: block;
             font-size: 12px;
@@ -1072,7 +1072,8 @@
         .portal__warning { font-size: 12px; color: #ef4444; margin: 6px 0 0; }
         #portal-host-tools { margin-bottom: 8px; }
         #portal-regenerate { margin-top: 8px; }
-        #team-sessions-title { overflow-wrap: anywhere; }
+        #team-sessions-title, #team-recordings-title { overflow-wrap: anywhere; }
+        #team-recordings-more { margin-top: 12px; }
         .team-session .session-card__actions { margin-top: 14px; }
         .team-session__why { font-size: 12px; color: var(--text-secondary); margin: 8px 0 0; }
         /* On our own shared cards. */
@@ -3111,6 +3112,22 @@
                 {{end}}
             </section>
             {{end}}
+
+            <!-- Recordings of sessions teammates shared; filled and shown by
+                 portal.js only when there are any. -->
+            <section class="recordings-section" id="team-recordings" hidden>
+                <div class="section-header">
+                    <div class="section-header__left">
+                        <svg class="section-header__icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+                            <path d="M21 8V21H3V8M1 3H23V8H1V3Z" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            <path d="M10 12H14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+                        </svg>
+                        <h2 class="section-header__title" id="team-recordings-title"></h2>
+                    </div>
+                </div>
+                <div class="recordings-list" id="team-recordings-list"></div>
+                <button type="button" class="btn-view" id="team-recordings-more" hidden></button>
+            </section>
         </main>
 
         <footer class="footer">
