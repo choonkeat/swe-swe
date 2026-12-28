@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
+import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, refusedLines, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -137,4 +137,23 @@ test('times read as on our own recordings', () => {
 test('the question before unsharing says who keeps the recording', () => {
     assert.match(stopSharingQuestion('Ann'), /for everyone .*not deleted: Ann keeps it/);
     assert.match(stopSharingQuestion(''), /not deleted: this machine keeps it/);
+});
+
+test('a machine the portal refuses is told so, everywhere it says "shared"', () => {
+    const st = { role: 'member', hostname: 'h', status: 'refused', error: 'too old; update it' };
+    assert.equal(portalSummary(st), 'Not connected to h: too old; update it.');
+    assert.equal(emptyListText(st), portalSummary(st));
+    assert.equal(sharedLabel(st), 'Not shared on h: update swe-swe');
+    assert.deepEqual(teamSessionNotice(st, 'u', 'Ann'), { problem: true, text: portalSummary(st) });
+});
+
+test('the host is told who was refused and what to ask them', () => {
+    const now = Date.parse('2026-12-29T12:00:00Z');
+    const ann = { name: 'Ann', version: '2.49.0', last_try: '2026-12-29T11:55:00Z' };
+    assert.deepEqual(refusedLines({ role: 'host', refused: [ann, { ...ann, name: 'Ben', version: '' }] }, now), [
+        'Ann was refused: its swe-swe (2.49.0) is too old, so it would give everyone full control of its shared sessions. Ask them to update it. Last try: 5m ago.',
+        'Ben was refused: its swe-swe is too old, so it would give everyone full control of its shared sessions. Ask them to update it. Last try: 5m ago.',
+    ]);
+    assert.deepEqual(refusedLines({ role: 'member', status: 'connected' }), []);
+    assert.deepEqual(refusedLines(null), []);
 });

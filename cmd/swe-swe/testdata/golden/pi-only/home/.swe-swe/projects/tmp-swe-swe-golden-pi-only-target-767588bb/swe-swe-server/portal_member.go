@@ -24,6 +24,7 @@ const (
 	portalConnected    = "connected"
 	portalReconnecting = "reconnecting"
 	portalWrongKey     = "wrong_key" // final: only joining again helps
+	portalRefused      = "refused"   // the host says this swe-swe is too old
 )
 
 // errPortalWrongKey stops the retry loop: the same key will never work.
@@ -91,7 +92,11 @@ func (m *portalMemberLink) run(ctx context.Context) {
 		if errors.Is(err, errPortalLost) {
 			shown = errPortalLost
 		}
-		m.set(portalReconnecting, shown, nil)
+		status := portalReconnecting
+		if errors.As(err, new(portalRefusal)) {
+			status = portalRefused
+		}
+		m.set(status, shown, nil)
 		if time.Since(start) > m.opts.steadyAfter {
 			wait = m.opts.retryMin
 		}
@@ -122,7 +127,7 @@ func (m *portalMemberLink) connectOnce(ctx context.Context) error {
 
 	host, err := conn.handshake(m.portal.currentSelf())
 	if err != nil {
-		return err
+		return explainPortalRefusal(err)
 	}
 	l := &portalLink{peer: host, since: time.Now()}
 	mux := newPortalMux(conn, true, func(s *tunnelStream, target string) { m.portal.handleStream(l, s, target) }, func(ctl tunnelControl) { m.portal.receive(l, ctl) })

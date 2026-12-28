@@ -50,7 +50,7 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := newPortalConn(ws, p.opts.deadAfter)
-	peer, err := conn.handshake(p.self(st))
+	peer, err := conn.readHello()
 	if err != nil {
 		log.Printf("team portal: dropped %s: %v", r.RemoteAddr, err)
 		conn.Close()
@@ -58,6 +58,16 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 	}
 	if peer.BoxID == st.BoxID {
 		log.Printf("team portal: dropped %s: it has this box's own id", r.RemoteAddr)
+		conn.Close()
+		return
+	}
+	if peer.Protocol < portalOldestProtocol {
+		p.noteRefused(peer)
+		conn.refuseTooOld()
+		return
+	}
+	if err := conn.sendHello(p.self(st)); err != nil {
+		log.Printf("team portal: dropped %s: %v", r.RemoteAddr, err)
 		conn.Close()
 		return
 	}
@@ -80,6 +90,7 @@ func (p *portal) serveLink(l *portalLink, key string) {
 	}
 	old := p.links[l.peer.BoxID]
 	p.links[l.peer.BoxID] = l
+	delete(p.refused, l.peer.BoxID) // it was updated
 	p.mu.Unlock()
 	if old != nil {
 		log.Printf("team portal: %q reconnected; closing its previous link", l.peer.Name)
