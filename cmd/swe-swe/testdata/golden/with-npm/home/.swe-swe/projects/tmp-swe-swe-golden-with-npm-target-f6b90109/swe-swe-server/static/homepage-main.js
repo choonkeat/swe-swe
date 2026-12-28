@@ -628,9 +628,9 @@ document.addEventListener('DOMContentLoaded', function() {
                 if (remember.checked) {
                     writeSaved(kind.key, raw);
                     showCollapsed(raw);
-                } else {
+                } else if (window.sweSecrets.lockedNames().indexOf(kind.key) < 0) {
                     writeSaved(kind.key, '');
-                }
+                } // else: a saved copy that cannot be read now is not lost by this
                 setStatus(msg);
             }).catch(function(err) {
                 setStatus('Not applied: ' + err.message, true);
