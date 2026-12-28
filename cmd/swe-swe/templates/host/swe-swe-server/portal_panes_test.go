@@ -138,14 +138,14 @@ func testJoinedPanes(t *testing.T, ownerSingle, guestSingle bool) {
 			}
 			c.WriteMessage(websocket.BinaryMessage, []byte(send))
 			until(t, c, "echo", func(_ int, b []byte) bool { return string(b) == pane+" "+want })
-			if pane != "preview" {
-				resp, err := rig.client.Post(base+"/a.md?edit=1", "text/plain", strings.NewReader("x"))
+			if pane != "preview" { // saving a file has tests of its own
+				resp, err := rig.client.Post(base+"/a.md", "text/plain", strings.NewReader("x"))
 				if err != nil {
 					t.Fatal(err)
 				}
 				resp.Body.Close()
 				if resp.StatusCode != http.StatusNotFound {
-					t.Errorf("%s: a guest saved a file: %d", base, resp.StatusCode)
+					t.Errorf("%s: a guest's POST got through: %d", base, resp.StatusCode)
 				}
 			}
 			req, _ := http.NewRequest("GET", base+"/big", nil)

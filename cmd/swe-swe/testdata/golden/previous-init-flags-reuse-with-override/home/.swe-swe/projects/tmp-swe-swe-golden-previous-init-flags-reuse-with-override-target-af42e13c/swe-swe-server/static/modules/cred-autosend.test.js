@@ -10,6 +10,7 @@ import {
     isAutoSendSafe,
     orderedCredHosts,
     pickPaneHost,
+    savedEmail,
     loginToSave,
     planAutoSend,
     autoRestoreHint,
@@ -84,6 +85,35 @@ test('orderedCredHosts: no origin host falls back to sorted stored hosts', () =>
 
 test('orderedCredHosts: nothing stored yields an empty list', () => {
     assert.deepStrictEqual(orderedCredHosts('github.com', []), []);
+});
+
+// --- savedEmail ----------------------------------------------------------
+
+test('savedEmail: the login for the repo origin host wins', () => {
+    const creds = { 'a.example.com': { email: 'a@example.com' }, 'github.com': { email: 'ann@example.com' } };
+    assert.strictEqual(savedEmail('github.com', creds), 'ann@example.com');
+});
+
+test('savedEmail: falls back to the first other login with an email, by host name', () => {
+    const creds = {
+        'github.com': { token: 't', email: '  ' },
+        'z.example.com': { email: 'z@example.com' },
+        'b.example.com': { email: 'b@example.com' },
+        'a.example.com': { token: 't' },
+    };
+    assert.strictEqual(savedEmail('github.com', creds), 'b@example.com');
+    assert.strictEqual(savedEmail('gitlab.com', creds), 'b@example.com');
+    assert.strictEqual(savedEmail('', creds), 'b@example.com');
+});
+
+test('savedEmail: trims, and needs no token', () => {
+    assert.strictEqual(savedEmail('github.com', { 'github.com': { email: ' ann@example.com\n' } }), 'ann@example.com');
+});
+
+test('savedEmail: nothing saved, or nothing usable, yields an empty string', () => {
+    assert.strictEqual(savedEmail('github.com', {}), '');
+    assert.strictEqual(savedEmail('github.com', null), '');
+    assert.strictEqual(savedEmail('github.com', { 'github.com': null, 'a.com': { email: 7 }, 'b.com': { username: 'u', token: 't' } }), '');
 });
 
 // --- loginToSave ---------------------------------------------------------

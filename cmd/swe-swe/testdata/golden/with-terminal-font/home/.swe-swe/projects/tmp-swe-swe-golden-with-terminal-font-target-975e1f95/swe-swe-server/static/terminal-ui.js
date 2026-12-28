@@ -14,7 +14,7 @@ import { createAssembler, addChunk, isComplete, getReceivedCount, assemble, rese
 import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustomLinks, renderAssistantLink } from './modules/status-renderer.js';
 import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
-import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, loginToSave } from './modules/cred-autosend.js';
+import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
 import { dropOldSigningCopy, forgetSigningKey, pickSigningKey, signingKeyInUse } from './modules/saved-secrets.js';
 import { secrets } from './secrets.js';
 import { PROTECTION } from './modules/secret-store.js';
@@ -602,8 +602,8 @@ class TerminalUI extends HTMLElement {
     }
 
     // The machine a teammate's session runs on, '' for a session of our own.
-    // On a teammate's we are a guest: we watch, chat with people and use
-    // Preview. That machine refuses the rest; this page leaves it out.
+    // On a teammate's we are a guest: we watch, chat with people, edit files
+    // and use Preview. That machine refuses the rest; this page leaves it out.
     get teamBox() {
         return this.dataset.teamBox || '';
     }
@@ -1053,7 +1053,7 @@ class TerminalUI extends HTMLElement {
                                             <input type="checkbox" id="settings-portal-share-box">
                                             <span>Shared on <span id="settings-portal-share-host"></span></span>
                                         </label>
-                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can open this session as a guest: watch it, read its files, use the app in Preview, and chat with you. <strong>The agent does not see their messages, and they cannot type in its terminals.</strong> If it is still shared when it ends, they can also view its whole recording. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
+                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can open this session as a guest: watch it, edit its files, use the app in Preview, and chat with you. Each edit shows in the chat, where you can undo it. <strong>The agent does not see their messages, and they cannot type in its terminals.</strong> If it is still shared when it ends, they can also view its whole recording. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
                                     </div>
                                     <div id="settings-portal-none" hidden>
                                         <h3 class="settings-panel__pane-title">Share this session</h3>
@@ -1816,6 +1816,7 @@ class TerminalUI extends HTMLElement {
             secrets.ready.then(() => {
                 if (this.ws !== opened || opened.readyState !== WebSocket.OPEN) return;
                 this._maybeAutoConnectSecrets();
+                this._savedLoginsChanged();
             });
         };
 
@@ -3771,10 +3772,21 @@ class TerminalUI extends HTMLElement {
         if (!frame || !frame.contentWindow || !this.currentUserName) return;
         let profile;
         try { profile = readProfile(localStorage, this.currentUserName); } catch (e) { return; }
+        if (this.teamBox) {
+            // For the agent, to credit us in commits when the user quotes us.
+            // Only the email: never anything else from a saved login.
+            const email = savedEmail(this._resolvedCredHost(), this._readAllCredsLocal());
+            if (email) profile.email = email;
+        }
         let origin;
         try { origin = new URL(frame.src, window.location.href).origin; } catch (e) { return; }
         if (origin === 'null') return; // about:blank
         frame.contentWindow.postMessage({ type: 'agent-chat-profile', profile }, origin);
+    }
+
+    // The saved git logins can be read, or changed in another tab.
+    _savedLoginsChanged() {
+        if (this.teamBox) this._sendChatProfile();
     }
 
     // The chat is shared and this browser still has the name it was given.
@@ -5856,6 +5868,9 @@ class TerminalUI extends HTMLElement {
             this.populateCredentialsSection();
             this.populateEnvSection();
         });
+        secrets.onChange((name) => {
+            if (name.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
+        });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel
             if (e.data && e.data.type === 'swe-swe-session-ended') {
@@ -5931,6 +5946,20 @@ class TerminalUI extends HTMLElement {
                         source.postMessage({ type: 'agent-chat-interrupt-failed' }, origin);
                     }
                 });
+            }
+            // Undo next to a guest's "Edited README.md". On success the server has the
+            // chat redraw that line, so only a failure is answered.
+            if (e.data && e.data.type === 'agent-chat-undo-guest-edit' && !this.teamBox) {
+                const { source, origin } = e;
+                const frame = this.querySelector('.terminal-ui__agent-chat-iframe');
+                if (!frame || source !== frame.contentWindow) return;
+                const { id } = e.data;
+                fetch(`/api/session/${this.uuid}/guest-edits/${encodeURIComponent(id)}/undo`, { method: 'POST' })
+                    .then(async (res) => { if (!res.ok) throw new Error((await res.text()).trim()); })
+                    .catch((err) => source.postMessage({
+                        type: 'agent-chat-undo-guest-edit-failed', id,
+                        error: err instanceof TypeError ? 'Could not reach the server' : err.message,
+                    }, origin));
             }
             // When user confirms "clear context" in Agent Chat, run /clear
             if (e.data && e.data.type === 'agent-chat-clear') {

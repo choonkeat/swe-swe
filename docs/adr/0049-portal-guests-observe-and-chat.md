@@ -15,10 +15,13 @@ people does not know whose word counts.
 
 There are two kinds of people. A **user** is logged in on the swe-swe that runs
 the session and has full control. A **guest** is anyone whose request came over
-a portal link. Guests watch, chat with people, and use the session's own app in
-Preview. There are no levels to choose from, and no accounts behind this.
+a portal link. Guests watch, chat with people, edit files, and use the session's own
+app in Preview. There are no levels to choose from, and no accounts behind this.
 
 - The agent does not receive what guests write. A user passes it on by quoting it.
+- Guests edit files directly, with no approval first. Every edit shows in the
+  chat with Undo for the user, and a save the chat cannot show is taken back. The
+  agent is not told.
 - The rules are enforced on the machine that runs the session. The guest's page
   leaves out what would not work, for clarity only.
 - What a guest may request is a list, in portal_guest.go. Anything not on it is
@@ -39,6 +42,8 @@ Good:
 Bad:
 
 - A teammate cannot take over. They need a login on the machine for that.
+- A guest's edit to something that runs, or to the agent's instructions, takes
+  effect before the user has seen it.
 - Guests still see everything in the session: terminal output, and files such
   as `.env`. The app in Preview may let them do more, as it is the real one.
 - The VNC filter knows the messages of the viewer we ship. A new viewer that

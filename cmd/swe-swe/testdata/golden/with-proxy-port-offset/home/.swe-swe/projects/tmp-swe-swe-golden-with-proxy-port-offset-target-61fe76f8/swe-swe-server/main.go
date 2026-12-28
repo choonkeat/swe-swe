@@ -661,6 +661,7 @@ type Session struct {
 	// guestChatReadOnly: this session's agent-chat is older than guests, so what
 	// they send it is dropped. Their page says so.
 	guestChatReadOnly atomic.Bool
+	guestEdits        guestEdits // guests' changes to files, for Undo
 	// closed is set true by Close() (under mu). trackProxyServer consults it so a
 	// per-port listener started while/after the session is torn down is shut down
 	// immediately instead of being stored to outlive the session and squat its
@@ -2240,8 +2241,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 	defer backendConn.Close()
 	// An older agent-chat would hand a guest's words to the agent.
 	dropInput := sender != nil && resp.Header.Get(chatKnowsGuestsHeader) == ""
-	if told, _ := r.Context().Value(chatReadOnlyKey{}).(func(bool)); told != nil {
-		told(dropInput)
+	guestSess, _ := r.Context().Value(guestChatKey{}).(*Session)
+	if guestSess != nil {
+		guestSess.setGuestChatReadOnly(dropInput)
 	}
 	if dropInput {
 		log.Printf("Agent chat proxy: this agent-chat does not know guests; a guest can only read")
@@ -2254,6 +2256,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 		return
 	}
 	defer clientConn.Close()
+	if guestSess != nil {
+		defer guestSess.guestEdits.forget(clientConn)
+	}
 
 	// Bidirectional frame relay
 	errc := make(chan error, 2)
@@ -2279,6 +2284,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 			mt, msg, err := clientConn.ReadMessage()
 			if err == nil && dropInput {
 				continue
+			}
+			if err == nil && guestSess != nil {
+				guestSess.guestEdits.learn(clientConn, sender.name, msg)
 			}
 			if err == nil {
 				err = sender.tell(backendConn)
@@ -3127,6 +3135,15 @@ func main() {
 		// Session end API endpoint
 		if strings.HasPrefix(r.URL.Path, "/api/session/") && strings.HasSuffix(r.URL.Path, "/end") {
 			handleSessionEndAPI(w, r)
+			return
+		}
+
+		// Undo of a guest's change to a file.
+		if id, edit, ok := guestEditPath(r.URL.Path); ok {
+			sessionsMu.RLock()
+			sess := sessions[id]
+			sessionsMu.RUnlock()
+			handleGuestEditUndoAPI(w, r, sess, edit)
 			return
 		}
 
@@ -11248,6 +11265,10 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 // callAgentChatOrchestrator makes a JSON-RPC call to the agent-chat's
 // /mcp/orchestrator StreamableHTTP endpoint.
 func callAgentChatOrchestrator(port int, toolName string, args any) (string, error) {
+	return callAgentChatOrchestratorContext(context.Background(), port, toolName, args)
+}
+
+func callAgentChatOrchestratorContext(ctx context.Context, port int, toolName string, args any) (string, error) {
 	// Build MCP tools/call JSON-RPC request
 	type mcpCallParams struct {
 		Name      string `json:"name"`
@@ -11271,7 +11292,7 @@ func callAgentChatOrchestrator(port int, toolName string, args any) (string, err
 	}
 
 	url := fmt.Sprintf("http://localhost:%d/mcp/orchestrator", port)
-	req, err := http.NewRequest("POST", url, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
 	if err != nil {
 		return "", fmt.Errorf("create request: %w", err)
 	}

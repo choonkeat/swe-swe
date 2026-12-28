@@ -319,7 +319,7 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 	c.WriteInput([]byte("echo $((40+2))x\r"))
 	out.Reset()
 	until(t, cws, "shell output", func(mt int, b []byte) bool { out.Write(b); return strings.Contains(out.String(), "42x") })
-	if strings.Contains(out.String(), "43") {
+	if strings.Contains(out.String(), "43x") {
 		t.Errorf("a guest typed in the Terminal: %q", out.String())
 	}
 

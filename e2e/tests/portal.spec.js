@@ -73,6 +73,24 @@ async function watchingWorks(timeout = 20_000) {
   }
 }
 
+// Browsers encrypt saved secrets, and md-serve offers its editor, only on https
+// or localhost, so this puts the guest's box on localhost.
+async function guestOnLocalhost(browser, use) {
+  const { hostname, port } = new URL(GUEST);
+  const forward = net.createServer((from) => {
+    const to = net.connect(port, hostname);
+    for (const [a, b] of [[from, to], [to, from]]) a.on('error', () => b.destroy()).pipe(b);
+  });
+  await new Promise((resolve) => forward.listen(0, '127.0.0.1', resolve));
+  const context = await browser.newContext({ baseURL: `http://localhost:${forward.address().port}`, storageState: { cookies: [], origins: [] } });
+  try {
+    await use(await context.newPage());
+  } finally {
+    await context.close();
+    forward.close();
+  }
+}
+
 async function pane(page, name) {
   const frame = page.locator(`iframe[data-pane="${name}"]`);
   await expect(async () => {
@@ -184,18 +202,8 @@ test('saving a login does not take over the author the owner\'s repo sets', asyn
   await owner.locator('.settings-panel__footer-close').click();
 });
 
-// Pages send saved secrets by themselves only on https or localhost, and
-// browsers encrypt only there too, so the guest's box is put on localhost.
 test('a teammate\'s session does not get the secrets saved here', async ({ browser }) => {
-  const { hostname, port } = new URL(GUEST);
-  const forward = net.createServer((from) => {
-    const to = net.connect(port, hostname);
-    for (const [a, b] of [[from, to], [to, from]]) a.on('error', () => b.destroy()).pipe(b);
-  });
-  await new Promise((resolve) => forward.listen(0, '127.0.0.1', resolve));
-  const context = await browser.newContext({ baseURL: `http://localhost:${forward.address().port}`, storageState: { cookies: [], origins: [] } });
-  try {
-    const page = await context.newPage();
+  await guestOnLocalhost(browser, async (page) => {
     let sent = [];
     page.on('websocket', (ws) => ws.on('framesent', (f) => sent.push(String(f.payload))));
     page.on('request', (r) => sent.push(r.url() + ' ' + (r.postData() || '')));
@@ -236,10 +244,7 @@ test('a teammate\'s session does not get the secrets saved here', async ({ brows
     await page.waitForTimeout(2000);
     expect(sent.length).toBeGreaterThan(0);
     expect(sentText()).not.toMatch(/FAKE-/);
-  } finally {
-    await context.close();
-    forward.close();
-  }
+  });
 });
 
 test('a guest watches the terminals and cannot use them', async () => {
@@ -296,20 +301,28 @@ test('a guest watches the terminals and cannot use them', async () => {
   for (const [method, path] of [
     ['POST', `/api/session/${id}/end`], ['GET', `/api/session/${id}/chatlog`],
     ['POST', `/proxy/${id}/agentchat/mcp`], ['POST', `/proxy/${id}/agentchat/api/secret`],
-    ['POST', `/proxy/${id}/files/e2e-notes.txt?edit=1`], ['PUT', `/proxy/${id}/files/e2e-notes.txt?edit=1`],
+    ['POST', `/proxy/${id}/files/e2e-notes.txt`], ['PUT', `/proxy/${id}/files/e2e-notes.txt?edit=1`],
+    ['POST', `/api/session/${id}/guest-edits/1/undo`],
     ['POST', `/proxy/${id}/preview/__agent-reverse-proxy-debug__/vhost-pin`],
   ]) expect(await status(method, path), `${method} ${path}`).toBe(404);
+  // No agent has started the chat yet, so nobody would see an edit.
+  expect(await status('POST', `/proxy/${id}/files/e2e-notes.txt?edit=1`)).toBe(503);
   expect(docker('exec', `${NAME}-owner`, 'cat', '/workspace/e2e-notes.txt')).toBe('from-the-owner\n');
 });
 
 test('people chat, and the agent hears only the user', async () => {
   await watchingWorks();
   await expect(notice()).toBeHidden(); // same version everywhere
-  // Saved git logins stay where they are.
+  // Of the saved git logins only a guest's email leaves, for when the user quotes them.
   await guest.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
     JSON.stringify({ username: 'ann-login', token: 'ann-token', email: ' ann@example.com ' })));
   await owner.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
     JSON.stringify({ username: 'ben-login', token: 'ben-token', email: 'ben@example.com' })));
+  for (const page of [owner, guest]) {
+    await page.reload(); // saved logins are read when the page opens
+    await page.locator('.terminal-ui__terminal').waitFor();
+  }
+  await watchingWorks();
 
   // An agent starts its chat server itself; here the shell stands in for it.
   const local = process.env.E2E_AGENT_CHAT_BIN;
@@ -407,7 +420,19 @@ test('people chat, and the agent hears only the user', async () => {
   for (const page of [owner, guest]) await page.reload();
   await check();
 
-  // The agent reads the user's, and nothing of the guest's.
+  // The user passes on what the guest said.
+  const draft = async (text) => {
+    await bubble(ownerChat, text).locator('.bubble-menu-btn, .bubble-pending-menu').click();
+    await ownerChat.locator('[data-action="draft-reply"]').click();
+    await expect(box(ownerChat)).toHaveValue(`> ${text}\n\n`);
+  };
+  await draft('typed by the guest');
+  await box(ownerChat).press('End');
+  await box(ownerChat).pressSequentially('passed on');
+  await box(ownerChat).press('Enter');
+  await expect(bubble(guestChat, 'passed on')).toBeVisible();
+
+  // The agent reads the user's messages, and of the guest's what was quoted.
   const asAgent = (msg) => execFileSync('docker', ['exec', '-i', `${NAME}-owner`, 'sh', '-c', 'cat >> /tmp/agent-in'],
     { input: JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n' });
   asAgent({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } } });
@@ -420,7 +445,9 @@ test('people chat, and the agent hears only the user', async () => {
   }).toBe(true);
   const heard = answer.result.content.map((c) => c.text).join('\n');
   expect(heard).toContain('typed by the owner');
-  expect(heard).not.toMatch(/the guest|Ann|@example|-login|-token/);
+  expect(heard).toContain('> typed by the guest\n\npassed on');
+  expect(heard).toContain('(Quotes Ann <ann@example.com>, a guest)');
+  expect(heard).not.toMatch(/hello from|ben@example|-login|-token/);
   for (const c of [guestChat, ownerChat]) expect(await c.locator('html').innerHTML()).not.toContain('ann@example.com');
 });
 
@@ -439,6 +466,63 @@ test('Preview and Files show the owner\'s', async () => {
     const files = await pane(guest, 'files'); // again: Preview can still come to the front
     await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 5000 });
   }).toPass({ timeout: 60_000 });
+});
+
+test('a guest edits a file, the chat says so, and the user undoes it', async ({ browser }) => {
+  test.skip(!process.env.E2E_AGENT_CHAT_BIN, 'the published agent-chat may not know guests yet');
+  const file = (text) => expect.poll(() => docker('exec', `${NAME}-owner`, 'cat', '/workspace/e2e-notes.txt')).toBe(text);
+  const chat = owner.frameLocator('.terminal-ui__agent-chat-iframe');
+  const line = chat.locator('.guest-edit');
+  await guest.goto('/'); // with one person of that machine in the chat, the line has their name
+  await guestOnLocalhost(browser, async (page) => {
+    await login(page);
+    await page.evaluate(() => localStorage.setItem('swe-swe-username', 'Cat'));
+    await page.goto('/');
+    await page.locator(`[data-team-session-uuid="${id}"] a.btn-join`).click();
+    const files = (await pane(page, 'files')).contentFrame();
+    await files.getByText('e2e-notes.txt').first().click();
+    const open = async () => {
+      await files.getByRole('button', { name: 'Edit' }).click();
+      return files.frameLocator('.md-serve-edit-frame');
+    };
+    const save = async (editor, text) => {
+      await editor.locator('#text').fill(text);
+      await editor.locator('#save').click();
+      await expect(editor.locator('#save')).toHaveText(/Saved/);
+    };
+    const editor = await open();
+    await save(editor, 'from-the-guest\n');
+    await file('from-the-guest\n');
+    await expect(line.locator('summary')).toHaveText(/^Edited e2e-notes\.txt, \+1 -1$/);
+    // A second save adds to the same line.
+    await save(editor, 'from-the-guest\nand more\n');
+    await expect(line.locator('summary')).toHaveText(/^Edited e2e-notes\.txt, \+2 -1$/);
+    await expect(line).toHaveCount(1);
+    await expect(line.locator('.from-name')).toHaveText('Cat');
+    await show(owner, 'agent-chat');
+    await line.locator('summary').click();
+    await expect(line.locator('.removed')).toHaveText('-from-the-owner');
+    await owner.screenshot({ path: test.info().outputPath('edit-owner.png') });
+    // Guests see the line, without Undo.
+    const theirs = page.frameLocator('.terminal-ui__agent-chat-iframe').locator('.guest-edit');
+    await expect(theirs).toHaveCount(1);
+    await expect(theirs.locator('button')).toHaveCount(0);
+    await page.screenshot({ path: test.info().outputPath('edit-guest.png') });
+
+    // Changed since: Undo says so and leaves the file alone.
+    docker('exec', `${NAME}-owner`, 'sh', '-c', 'echo by-the-agent > /workspace/e2e-notes.txt');
+    await line.getByRole('button', { name: 'Undo' }).click();
+    await expect(chat.getByText('This file has changed since')).toBeVisible();
+    await owner.screenshot({ path: test.info().outputPath('undo-refused.png') });
+    await file('by-the-agent\n');
+
+    docker('exec', `${NAME}-owner`, 'sh', '-c', "printf 'from-the-guest\\nand more\\n' > /workspace/e2e-notes.txt");
+    await line.getByRole('button', { name: 'Undo' }).click();
+    await expect(line.locator('summary')).toHaveText(/^Edited e2e-notes\.txt, undone$/);
+    await expect(line.getByRole('button', { name: 'Undo' })).toHaveCount(0);
+    await file('from-the-owner\n');
+  });
+  await openAsGuest();
 });
 
 test('the homepage: one wording, Preview, and a machine with no room', async () => {
@@ -677,6 +761,7 @@ test('recordings of shared sessions are on every homepage', async () => {
   if (process.env.E2E_AGENT_CHAT_BIN) {
     await expect(guest.locator('.bubble.guest', { hasText: 'typed by the guest' })).toContainText('Ann, a guest - not sent to the agent');
     await expect(guest.locator('.bubble.user', { hasText: 'typed by the owner' })).toBeVisible();
+    await expect(guest.locator('.guest-edit summary')).toHaveText(/ edited e2e-notes\.txt, undone$/);
   }
   await guest.screenshot({ path: test.info().outputPath('team-recording-chat.png') });
   await guest.goto('/');

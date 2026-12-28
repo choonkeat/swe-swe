@@ -1,6 +1,6 @@
 # Guest access: guests observe and chat
 
-Status: phase 1 (agent-chat) merged there; phase 2 built; phase 3 not started. Sketch:
+Status: phase 1 (agent-chat) merged there; phases 2 and 3 built. Sketch:
 mockups/lo-fi/2026-12/28-sharing-guest-access.html
 
 Replaces "everyone on the portal has full control of a shared session" in
@@ -136,7 +136,10 @@ Built, with these differences:
   guest's page answered the agent's questions about the page, and the agent's or
   the user's navigation moved everybody's Preview.
 - The guest's terminal is drawn at the user's size, in smaller letters.
-- A guest's git email is no longer sent to the agent, which does not hear them.
+- A guest's git email reaches the agent only with a message in which the user
+  quotes that guest: "(Quotes Ann <ann@example.com>, a guest)". agent-chat finds
+  the quote by its words and keeps the email in memory only. Words that were
+  copied without quoting, and file edits, are not credited.
 - The replay of a recorded chat (agent-chat-dist, an old copy) shows guests'
   messages. Phase 3 has to teach it `guestEdit`.
 - `status` says `guestChatReadOnly` when agent-chat is too old, for the notice.
@@ -155,6 +158,16 @@ Built, with these differences:
    old content back if the file still equals the edit's result, else answers "This
    file has changed since" and changes nothing.
 5. If agent-chat cannot show the edit, the save is refused. No unannounced edits.
+
+Built, with these differences:
+
+- Only the old content is kept; of the result, a hash is enough. The change shown
+  in the chat counts towards the 20 MB too.
+- One lock per session, not per file: saves are short.
+- The chat is asked first whether it knows guests' edits. If it then still fails
+  to show one, the file is put back.
+- The line has the guest's own name, from the profile their page gave the chat,
+  if one person of that machine has the chat open; else the machine's name.
 
 Checks: save, group, undo, changed-since, links leading outside the folder,
 two guests at once; portal browser test from edit to Undo.
