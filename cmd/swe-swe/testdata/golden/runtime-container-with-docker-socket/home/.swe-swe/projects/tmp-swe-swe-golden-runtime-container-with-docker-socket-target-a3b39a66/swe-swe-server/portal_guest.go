@@ -3,8 +3,8 @@ package main
 // portal_guest.go -- what a guest may do in a shared session.
 //
 // A guest is anybody whose request came over a portal link. They watch, talk to
-// the people in the chat, and use the session's own app in Preview. Everything
-// else is refused here, on the user's box; the guest's page only leaves out
+// the people in the chat, edit files (portal_guest_edit.go), and use the
+// session's own app in Preview. Everything else is refused here, on the user's box; the guest's page only leaves out
 // what would not work.
 //
 // guestMayPane and ownerSessionActions are the whole list of requests. The
@@ -46,8 +46,10 @@ func guestMayPane(sess *Session, r *http.Request, pane, p string) bool {
 	case "preview":
 		// The user's own choice of app is theirs to change.
 		return p != previewVhostPinPath || onlyReads(r)
-	case "vnc", "files":
+	case "vnc":
 		return onlyReads(r)
+	case "files":
+		return onlyReads(r) || isGuestSave(r)
 	case "agentchat":
 		return guestMayChat(r, p)
 	}
@@ -141,15 +143,17 @@ func guestPane(sess *Session, r *http.Request, pane, p string, byPath bool) http
 			return nil
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), chatReadOnlyKey{}, sess.setGuestChatReadOnly)))
+			next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), guestChatKey{}, sess)))
 		})
+	}
+	if pane == "files" && isGuestSave(r) {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { serveGuestSave(sess, w, r, p) })
 	}
 	return guestPaneHandler(sess, pane, byPath)
 }
 
-// chatReadOnlyKey carries a func(bool) that the chat relay tells whether it
-// drops what the guest sends.
-type chatReadOnlyKey struct{}
+// guestChatKey carries the *Session whose chat a guest opens to the chat relay.
+type guestChatKey struct{}
 
 func (s *Session) setGuestChatReadOnly(on bool) {
 	if s.guestChatReadOnly.Swap(on) != on {

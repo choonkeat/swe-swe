@@ -480,6 +480,28 @@ function freezeCurrentReplies(chosenText) {
 }
 
 // Render an array of reply texts as inert chip elements in the message flow.
+/** "Ann edited README.md, +2 -1", opening to show the change. Reported again,
+    after more saves or an undo, it replaces its line. */
+function showGuestEdit(event) {
+  var edit = event.edit;
+  if (!edit) return;
+  var old = Array.from(messages.querySelectorAll('.guest-edit')).find(function (el) { return el.dataset.editId === edit.id; });
+  var line = document.createElement(edit.diff ? 'details' : 'div');
+  line.className = 'guest-edit';
+  line.dataset.editId = edit.id;
+  var head = document.createElement(edit.diff ? 'summary' : 'div');
+  head.textContent = event.from + ' edited ' + edit.path + ', '
+    + (edit.undone ? 'undone' : '+' + edit.added + ' -' + edit.removed);
+  line.appendChild(head);
+  if (edit.diff) {
+    var pre = document.createElement('pre');
+    pre.textContent = edit.diff;
+    line.appendChild(pre);
+  }
+  if (old) old.replaceWith(line);
+  else appendMessage(line);
+}
+
 function appendFrozenReplies(replies) {
   var div = document.createElement('div');
   div.className = 'frozen-replies';
@@ -1820,6 +1842,9 @@ function replayHistory(history) {
           var guests = messages.querySelectorAll('.bubble.guest');
           guests[guests.length - 1].appendChild(note);
         }
+        break;
+      case 'guestEdit':
+        showGuestEdit(event);
         break;
       case 'draw':
         if (event.instructions) {

@@ -133,6 +133,20 @@ body {
   background: #7c3aed;
 }
 
+/* A guest changed a file. */
+.guest-edit {
+  align-self: center;
+  max-width: 100%;
+  font-size: 0.8rem;
+  opacity: 0.8;
+}
+.guest-edit summary {
+  cursor: pointer;
+}
+.guest-edit pre {
+  max-height: 40vh;
+  overflow: auto;
+}
 /* A guest's: the agent did not get it. */
 .bubble.user.guest {
   border: 1px dashed #bfdbfe;

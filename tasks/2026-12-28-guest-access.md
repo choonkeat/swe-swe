@@ -1,6 +1,6 @@
 # Guest access: guests observe and chat
 
-Status: phase 1 (agent-chat) merged there; phase 2 built; phase 3 not started. Sketch:
+Status: phase 1 (agent-chat) merged there; phases 2 and 3 built. Sketch:
 mockups/lo-fi/2026-12/28-sharing-guest-access.html
 
 Replaces "everyone on the portal has full control of a shared session" in
@@ -155,6 +155,16 @@ Built, with these differences:
    old content back if the file still equals the edit's result, else answers "This
    file has changed since" and changes nothing.
 5. If agent-chat cannot show the edit, the save is refused. No unannounced edits.
+
+Built, with these differences:
+
+- Only the old content is kept; of the result, a hash is enough. The change shown
+  in the chat counts towards the 20 MB too.
+- One lock per session, not per file: saves are short.
+- The chat is asked first whether it knows guests' edits. If it then still fails
+  to show one, the file is put back.
+- The line has the guest's own name, from the profile their page gave the chat,
+  if one person of that machine has the chat open; else the machine's name.
 
 Checks: save, group, undo, changed-since, links leading outside the folder,
 two guests at once; portal browser test from edit to Undo.

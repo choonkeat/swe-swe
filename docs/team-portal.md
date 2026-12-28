@@ -2,7 +2,7 @@
 
 With a team portal, everyone on the team sees the sessions the others share,
 and can open them from their own swe-swe as a **guest**: watch the terminals
-and Agent View, read Files, use the app in Preview, and chat with the people
+and Agent View, edit files, use the app in Preview, and chat with the people
 there. The agent keeps running on its owner's machine and takes instructions
 only from someone logged in there.
 
@@ -36,7 +36,7 @@ nothing to choose when you share.
 | Where | A guest can | A guest cannot |
 |-------|-------------|----------------|
 | Chat | Read, write to the people there, attach files | Reach the agent: it does not see what guests write |
-| Files | Read | Save |
+| Files | Read and edit any file the Files pane can edit | Edit unseen: each edit shows in the chat. Add or delete files |
 | Preview | Use the session's app, and the one you pinned | Open other ports of your machine, or change the pinned app |
 | Agent View | Watch | Click, type, paste |
 | Terminal, Agent Terminal | Watch | Type, or open a Terminal you have not opened |
@@ -44,6 +44,18 @@ nothing to choose when you share.
 
 To pass on what a guest wrote, choose **Draft reply** in the menu of their
 message: it is quoted in your text box, and the agent gets it from you.
+
+When a guest saves a file, the chat shows a line such as "Ann edited README.md,
++2 -1". Open it to see the change, and press **Undo** to put the file back.
+
+- The agent is not told, but it works with the files as they are now. An edit to
+  something that runs, or to `CLAUDE.md`, takes effect at once, and Undo does not
+  take back what already ran.
+- Saves of one file by one guest within five minutes are one edit.
+- If the file has changed since, Undo says so and leaves it as it is.
+- Undo lasts as long as the session, or until its guests' edits take more than
+  20 MB of memory; then the oldest lose it.
+- Without a chat that can show the edit, the save is refused.
 
 Your machine checks all of this itself, so it also holds for a guest whose
 swe-swe is older. It does need a current swe-swe **on the machine that shares**:
