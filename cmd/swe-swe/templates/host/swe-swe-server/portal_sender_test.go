@@ -74,7 +74,7 @@ func TestChatRelayNamesTheSender(t *testing.T) {
 	type got struct{ key, frame string }
 	frames := make(chan got, 10)
 	agentChat := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := upgrader.Upgrade(w, r, nil)
+		c, err := upgrader.Upgrade(w, r, http.Header{chatKnowsGuestsHeader: {"1"}})
 		if err != nil {
 			w.Write([]byte("reached"))
 			return
@@ -151,7 +151,7 @@ func TestChatRelayNamesTheSender(t *testing.T) {
 	}
 
 	// The door for this box's own server and agent takes messages unlabelled.
-	for path, want := range map[string]int{"/own/mcp/orchestrator": 200, "/team/mcp/orchestrator": 404, "/team/mcp": 404, "/team/mcp-app/x": 200} {
+	for path, want := range map[string]int{"/own/mcp/orchestrator": 200, "/team/mcp/orchestrator": 404, "/team/mcp": 404, "/team/upload": 200} {
 		resp, err := http.Post(srv.URL+path, "application/json", nil)
 		if err != nil {
 			t.Fatal(err)

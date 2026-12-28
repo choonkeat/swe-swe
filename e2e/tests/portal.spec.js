@@ -63,11 +63,11 @@ async function type(page, text) {
   await page.keyboard.press('Enter');
 }
 
-// The guest types a sum; the owner's terminal shows the answer.
+// The owner types a sum; the guest's terminal shows the answer too.
 let sums = 0;
-async function typingWorks(timeout = 20_000) {
+async function watchingWorks(timeout = 20_000) {
   const n = 1000 + ++sums;
-  await type(guest, `echo sum-$((${n}*3))-`);
+  await type(owner, `echo sum-$((${n}*3))-`);
   for (const page of [guest, owner]) {
     await expect.poll(() => terminalText(page), { timeout }).toContain(`sum-${n * 3}-`);
   }
@@ -168,19 +168,20 @@ test('renaming a machine keeps everyone connected', async () => {
 test('saving a login does not take over the author the owner\'s repo sets', async () => {
   docker('exec', `${NAME}-owner`, 'git', '-C', '/workspace', 'config', 'user.name', 'Repo Owner');
   docker('exec', `${NAME}-owner`, 'git', '-C', '/workspace', 'config', 'user.email', 'repo-owner@example.com');
-  await openAsGuest();
-  await guest.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
+  await owner.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
     JSON.stringify({ username: 'ann-login', token: 'old-token', name: 'Ann', email: 'ann@example.com' })));
-  await guest.locator('settings-gear button').first().click();
-  await guest.locator('.settings-panel__nav-item[data-tab="git"]').click();
-  await expect(guest.locator('#settings-cred-host')).toHaveValue('git.example.com');
-  await expect(guest.locator('#settings-cred-email')).toHaveValue('repo-owner@example.com');
-  await guest.locator('#settings-cred-token').fill('new-token');
-  await guest.locator('#settings-cred-save').click();
-  await expect(guest.locator('#settings-cred-status')).toContainText('Stored on server for: git.example.com');
-  expect(await guest.evaluate(() => JSON.parse(window.sweSecrets.getItem('swe-swe-creds:git.example.com'))))
+  await owner.reload();
+  await owner.locator('.terminal-ui__terminal').waitFor();
+  await owner.locator('settings-gear button').first().click();
+  await owner.locator('.settings-panel__nav-item[data-tab="git"]').click();
+  await expect(owner.locator('#settings-cred-host')).toHaveValue('git.example.com');
+  await expect(owner.locator('#settings-cred-email')).toHaveValue('repo-owner@example.com');
+  await owner.locator('#settings-cred-token').fill('new-token');
+  await owner.locator('#settings-cred-save').click();
+  await expect(owner.locator('#settings-cred-status')).toContainText('Stored on server for: git.example.com');
+  expect(await owner.evaluate(() => JSON.parse(window.sweSecrets.getItem('swe-swe-creds:git.example.com'))))
     .toEqual({ username: 'ann-login', token: 'new-token', name: 'Ann', email: 'ann@example.com' });
-  await guest.keyboard.press('Escape');
+  await owner.locator('.settings-panel__footer-close').click();
 });
 
 // Pages send saved secrets by themselves only on https or localhost, and
@@ -241,11 +242,70 @@ test('a teammate\'s session does not get the secrets saved here', async ({ brows
   }
 });
 
-test('the guest types in the terminal and chats', async () => {
+test('a guest watches the terminals and cannot use them', async () => {
   await openAsGuest();
-  await typingWorks();
+  await watchingWorks();
+  // The terminal keeps the size it has at the owner's, whatever the guest's.
+  const size = (page) => page.evaluate(() => [window.terminalUI.term.cols, window.terminalUI.term.rows].join('x'));
+  await guest.setViewportSize({ width: 700, height: 500 });
+  await guest.waitForTimeout(1000);
+  await expect.poll(() => size(guest)).toBe(await size(owner));
+  await expect(guest.locator('.terminal-ui__slot-tab[data-pane="agent-terminal"]')).toHaveText(/Agent Terminal \(watch only\)/);
+  await guest.setViewportSize({ width: 1280, height: 720 });
+
+  // Typing on the page, and past the page: the owner's machine drops both.
+  await show(guest, 'agent-terminal');
+  await guest.locator('.terminal-ui__terminal .xterm-screen').first().click();
+  await guest.keyboard.type('echo guest-typed');
+  await guest.keyboard.press('Enter');
+  await guest.evaluate(() => {
+    const ws = window.terminalUI.ws;
+    ws.send(new TextEncoder().encode('echo guest-forced\r'));
+    ws.send(new Uint8Array([0, 0, 10, 0, 20]));
+    ws.send(JSON.stringify({ type: 'rename_session', name: 'taken-over' }));
+    ws.send(JSON.stringify({ type: 'set_env', env: 'A=1' }));
+  });
+  await watchingWorks();
+  for (const page of [guest, owner]) expect(await terminalText(page)).not.toContain('guest-');
+  await expect(owner.locator('.terminal-ui__session-name')).toHaveText('portal-e2e');
+
+  // The Terminal is there once the owner opens it.
+  const shell = async (page) => (await pane(page, 'shell')).contentFrame();
+  const shellText = async (page) => (await (await shell(page)).locator('.xterm-rows').first().innerText()).replace(/\s+/g, ' ');
+  await expect.poll(() => shellText(guest)).toContain("not open on Owner's laptop yet");
+  await guest.screenshot({ path: test.info().outputPath('terminal-not-open.png') });
+  await (await shell(owner)).locator('.xterm-screen').first().click();
+  await owner.keyboard.type('echo in-$((6*7))-terminal');
+  await owner.keyboard.press('Enter');
+  await expect.poll(() => shellText(guest), { timeout: 60_000 }).toContain('in-42-terminal');
+  await show(guest, 'agent-terminal');
+  await show(owner, 'agent-terminal');
+
+  // Settings: a name, the looks, and Leave.
+  await guest.locator('settings-gear button').first().click();
+  const panel = guest.locator('.settings-panel');
+  await expect(panel.locator('.settings-panel__nav-item:visible')).toHaveText([/Session/, /Appearance/]);
+  await expect(panel.locator('#settings-leave-session')).toBeVisible();
+  await expect(panel.locator('#settings-end-session')).toBeHidden();
+  await expect(panel.locator('#settings-session-save')).toBeHidden();
+  await guest.screenshot({ path: test.info().outputPath('guest-settings.png') });
+  await panel.locator('.settings-panel__footer-close').click();
+
+  // Addresses that are not a guest's.
+  const status = async (method, path) => (await guest.request.fetch(path, { method, data: method === 'GET' ? undefined : '{}' })).status();
+  for (const [method, path] of [
+    ['POST', `/api/session/${id}/end`], ['GET', `/api/session/${id}/chatlog`],
+    ['POST', `/proxy/${id}/agentchat/mcp`], ['POST', `/proxy/${id}/agentchat/api/secret`],
+    ['POST', `/proxy/${id}/files/e2e-notes.txt?edit=1`], ['PUT', `/proxy/${id}/files/e2e-notes.txt?edit=1`],
+    ['POST', `/proxy/${id}/preview/__agent-reverse-proxy-debug__/vhost-pin`],
+  ]) expect(await status(method, path), `${method} ${path}`).toBe(404);
+  expect(docker('exec', `${NAME}-owner`, 'cat', '/workspace/e2e-notes.txt')).toBe('from-the-owner\n');
+});
+
+test('people chat, and the agent hears only the user', async () => {
+  await watchingWorks();
   await expect(notice()).toBeHidden(); // same version everywhere
-  // Saved git logins: the agent is to get the email, and nothing else.
+  // Saved git logins stay where they are.
   await guest.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
     JSON.stringify({ username: 'ann-login', token: 'ann-token', email: ' ann@example.com ' })));
   await owner.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
@@ -254,17 +314,20 @@ test('the guest types in the terminal and chats', async () => {
   // An agent starts its chat server itself; here the shell stands in for it.
   const local = process.env.E2E_AGENT_CHAT_BIN;
   // What is added to /tmp/agent-in reaches it as if from the agent.
-  await type(guest, `: > /tmp/agent-in; (tail -f /tmp/agent-in | ${local ? '/tmp/agent-chat' : 'swe-npx -y @choonkeat/agent-chat'} >/tmp/agent-out 2>/dev/null) &`);
+  await type(owner, `: > /tmp/agent-in; (tail -f /tmp/agent-in | ${local ? '/tmp/agent-chat' : 'swe-npx -y @choonkeat/agent-chat'} >/tmp/agent-out 2>/dev/null) &`);
   const [guestChat, ownerChat] = [guest, owner].map((p) => p.frameLocator('.terminal-ui__agent-chat-iframe'));
   await expect(guestChat.locator('#chat-input')).toBeVisible({ timeout: 90_000 });
+  if (!local) return; // the published agent-chat may not know guests yet
+  await expect(guestChat.locator('#guest-note')).toBeVisible();
+  await expect(ownerChat.locator('#guest-note')).toBeHidden();
+  const before = await terminalText(owner);
   await guestChat.locator('#chat-input').fill('hello from the guest');
   await guestChat.locator('#chat-input').press('Enter');
   await expect(ownerChat.getByText('hello from the guest').first()).toBeVisible();
-  // The owner's server tells an idle agent about the message by typing in its
-  // terminal, which is a shell here. Let that finish before typing more.
-  await expect.poll(() => terminalText(owner)).toContain('command not found');
+  // It wakes nobody: that would be typed in the terminal, a shell here.
+  await owner.waitForTimeout(5000);
+  expect(await terminalText(owner)).toBe(before);
 
-  if (!local) return; // the published agent-chat may not know people yet
   const bubble = (chat, text) => chat.locator('.bubble.user', { hasText: text });
   const box = (chat) => chat.locator('#chat-input');
   const says = async (chat, text) => {
@@ -334,17 +397,17 @@ test('the guest types in the terminal and chats', async () => {
   }
   // Each page tells the idle agent about its messages in the terminal: the
   // words, then Enter. A reload between the two would leave the words there.
-  let before;
+  let last;
   await expect(async () => {
     const now = await terminalText(owner);
-    const same = now === before;
-    before = now;
+    const same = now === last;
+    last = now;
     expect(same && /\$\s*$/.test(now)).toBe(true);
   }).toPass({ intervals: [5000] });
   for (const page of [owner, guest]) await page.reload();
   await check();
 
-  // The agent reads them: the guest's come with an email, the owner's do not.
+  // The agent reads the user's, and nothing of the guest's.
   const asAgent = (msg) => execFileSync('docker', ['exec', '-i', `${NAME}-owner`, 'sh', '-c', 'cat >> /tmp/agent-in'],
     { input: JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n' });
   asAgent({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } } });
@@ -356,15 +419,13 @@ test('the guest types in the terminal and chats', async () => {
     return !!answer;
   }).toBe(true);
   const heard = answer.result.content.map((c) => c.text).join('\n');
-  expect(heard).toMatch(/Another user, Ann <ann@example\.com>, said:\s+typed by the guest/);
   expect(heard).toContain('typed by the owner');
-  expect(heard).not.toMatch(/ben@example|-login|-token/);
-  // Nobody sees it in the chat.
+  expect(heard).not.toMatch(/the guest|Ann|@example|-login|-token/);
   for (const c of [guestChat, ownerChat]) expect(await c.locator('html').innerHTML()).not.toContain('ann@example.com');
 });
 
 test('Preview and Files show the owner\'s', async () => {
-  await type(guest, 'python3 -m http.server $PORT >/dev/null 2>&1 &');
+  await type(owner, 'python3 -m http.server $PORT >/dev/null 2>&1 &');
   const preview = await pane(guest, 'preview');
   await expect(async () => {
     const frames = guest.frames().filter((f) => f !== guest.mainFrame());
@@ -476,10 +537,52 @@ test('the homepage: one wording, Preview, and a machine with no room', async () 
 
 test('Agent View shows the owner\'s browser', async () => {
   test.setTimeout(300_000);
-  await type(guest, 'curl -s -X POST "http://localhost:$SWE_SERVER_PORT/api/session/$SESSION_UUID/browser/start?key=$MCP_AUTH_KEY"; echo');
+  await type(owner, 'curl -s -X POST "http://localhost:$SWE_SERVER_PORT/api/session/$SESSION_UUID/browser/start?key=$MCP_AUTH_KEY"; echo');
   await guest.waitForFunction(() => window.terminalUI.browserStarted === true, null, { timeout: 120_000 });
   const view = await pane(guest, 'browser');
-  await expect(view.contentFrame().locator('canvas').first()).toBeVisible({ timeout: 120_000 });
+  const seen = view.contentFrame();
+  await expect(seen.locator('canvas').first()).toBeVisible({ timeout: 120_000 });
+  await expect(seen.locator('#statusText')).toContainText('Connected');
+  await expect(seen.locator('#modeToggle')).toHaveText('Watch only');
+  // A guest's page that sends clicks and keys all the same: the pointer on the
+  // owner's screen stays, while an owner's moves it.
+  const pointer = () => docker('exec', `${NAME}-owner`, 'sh', '-c', 'for d in /tmp/.X11-unix/X*; do DISPLAY=:${d##*X} python3 /tmp/pointer.py; done').trim();
+  docker('exec', `${NAME}-owner`, 'sh', '-c', `cat > /tmp/pointer.py <<'EOF'
+import ctypes, os
+x = ctypes.CDLL('libX11.so.6')
+x.XOpenDisplay.restype = ctypes.c_void_p
+x.XDefaultRootWindow.argtypes = [ctypes.c_void_p]; x.XDefaultRootWindow.restype = ctypes.c_ulong
+d = x.XOpenDisplay(None)
+v = [ctypes.c_int() for _ in range(6)]; w = [ctypes.c_ulong(), ctypes.c_ulong()]
+x.XQueryPointer.argtypes = [ctypes.c_void_p, ctypes.c_ulong] + [ctypes.c_void_p] * 7
+x.XQueryPointer(d, x.XDefaultRootWindow(d), ctypes.byref(w[0]), ctypes.byref(w[1]), *[ctypes.byref(i) for i in v[:5]])
+print(v[0].value, v[1].value)
+EOF`);
+  const press = async (page) => {
+    const frame = page.frames().find((f) => f.url().includes('vnc_lite.html'));
+    await frame.evaluate(async () => {
+      const RFB = (await import('./core/rfb.js')).default;
+      const q = new URLSearchParams(location.search);
+      const path = q.get('path') || 'websockify';
+      const other = document.body.appendChild(document.createElement('div'));
+      const rfb = new RFB(other, `${location.protocol.replace('http', 'ws')}//${location.host}/${path}`);
+      await new Promise((ok) => rfb.addEventListener('connect', ok));
+      RFB.messages.pointerEvent(rfb._sock, 123, 77, 0);
+      await new Promise((ok) => setTimeout(ok, 1500));
+      rfb.disconnect();
+      other.remove();
+    });
+  };
+  const still = pointer();
+  expect(still).toMatch(/^\d+ \d+$/);
+  await press(guest);
+  expect(pointer()).toBe(still);
+  await pane(owner, 'browser');
+  await expect.poll(() => owner.frames().some((f) => f.url().includes('vnc_lite.html'))).toBe(true);
+  await press(owner);
+  expect(pointer()).toBe('123 77');
+  await expect(seen.locator('#statusText')).toContainText('Connected'); // still watching
+  await guest.screenshot({ path: test.info().outputPath('agent-view-guest.png') });
 });
 
 test('a restart of the host mid-session heals by itself', async () => {
@@ -487,7 +590,7 @@ test('a restart of the host mid-session heals by itself', async () => {
   await expect(notice()).toContainText(`Trying to reach ${HUB}`, { timeout: 30_000 });
   docker('start', `${NAME}-hub`);
   await expect(notice()).toBeHidden({ timeout: 90_000 });
-  await typingWorks(60_000);
+  await watchingWorks(60_000);
 });
 
 test('the page says when the owner\'s machine drops out, and recovers', async () => {
@@ -500,7 +603,7 @@ test('the page says when the owner\'s machine drops out, and recovers', async ()
     docker('unpause', `${NAME}-owner`);
   }
   await expect(notice()).toBeHidden({ timeout: 120_000 });
-  await typingWorks(60_000);
+  await watchingWorks(60_000);
 });
 
 test('a different version gives a warning that can be closed', async () => {
@@ -510,7 +613,7 @@ test('a different version gives a warning that can be closed', async () => {
   });
   await guest.reload();
   await expect(notice()).toContainText("Owner's laptop runs swe-swe");
-  await typingWorks(); // it blocks nothing
+  await watchingWorks(); // it blocks nothing
   await notice().getByRole('button').click();
   await expect(notice()).toBeHidden();
   await guest.unroute('**/api/portal');
@@ -525,7 +628,7 @@ test('unsharing and ending are told apart', async () => {
     await expect(card()).toBeVisible({ timeout: 2000 });
   }).toPass({ timeout: 20_000 });
   await openAsGuest();
-  await typingWorks();
+  await watchingWorks();
   await owner.request.post(`/api/session/${id}/end`);
   await expect(gone()).toContainText("It has ended on Owner's laptop", { timeout: 30_000 });
 });
@@ -571,7 +674,10 @@ test('recordings of shared sessions are on every homepage', async () => {
   await guest.setViewportSize({ width: 1280, height: 720 });
 
   await listed(guest, rec).getByRole('link', { name: 'Chat' }).click();
-  await expect(guest.getByText('hello from the guest').first()).toBeVisible();
+  if (process.env.E2E_AGENT_CHAT_BIN) {
+    await expect(guest.locator('.bubble.guest', { hasText: 'typed by the guest' })).toContainText('Ann, a guest - not sent to the agent');
+    await expect(guest.locator('.bubble.user', { hasText: 'typed by the owner' })).toBeVisible();
+  }
   await guest.screenshot({ path: test.info().outputPath('team-recording-chat.png') });
   await guest.goto('/');
   const log = guest.waitForResponse((r) => r.url().endsWith('/session.log'));

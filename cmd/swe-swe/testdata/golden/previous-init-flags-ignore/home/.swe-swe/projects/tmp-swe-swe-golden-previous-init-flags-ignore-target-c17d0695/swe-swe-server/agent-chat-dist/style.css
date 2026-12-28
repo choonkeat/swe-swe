@@ -133,6 +133,17 @@ body {
   background: #7c3aed;
 }
 
+/* A guest's: the agent did not get it. */
+.bubble.user.guest {
+  border: 1px dashed #bfdbfe;
+}
+
+.bubble .not-sent {
+  margin-top: 0.25rem;
+  font-size: 0.7rem;
+  opacity: 0.8;
+}
+
 .bubble.agent.voice {
   background: var(--bg-tertiary);
 }

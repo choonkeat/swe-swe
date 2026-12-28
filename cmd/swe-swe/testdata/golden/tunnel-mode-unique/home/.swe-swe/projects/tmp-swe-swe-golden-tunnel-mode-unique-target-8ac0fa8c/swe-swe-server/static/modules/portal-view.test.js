@@ -91,6 +91,7 @@ test('a joined page explains what is wrong', () => {
     assert.match(notice({ status: 'wrong_key', error: 'refused' }).text, /Not connected to h: refused/);
     assert.match(notice({}, { offline: true }).text, /^Ann is not connected to h right now/);
     assert.match(notice({ role: 'host', status: undefined }, { offline: true }).text, /^Ann is not connected/);
+    assert.match(teamSessionNotice(st, 'u', 'Ann', { chatReadOnly: true }).text, /^You can only read the chat: Ann runs/);
     assert.match(notice({ role: 'off' }).text, /not in a team portal any more/);
     // Versions: a warning, not a problem, and an offline box comes first.
     const v = notice({ version: '2.1' });

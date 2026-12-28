@@ -504,12 +504,13 @@ export function buildSubdomainVNCUrl(location, targetPort, publicHostname) {
  * @param {string} [opts.sessionUUID] - Session UUID (path form only)
  * @param {number|null} [opts.vncProxyPort] - VNC proxy port (port form only)
  * @param {string} [opts.v] - cache-busting build stamp
+ * @param {boolean} [opts.viewOnly] - for a guest, who can only watch
  * @returns {string|null} noVNC viewer URL, or null without a base
  */
-export function buildVNCViewerUrl({ base, mode, location, sessionUUID, vncProxyPort, v }) {
+export function buildVNCViewerUrl({ base, mode, location, sessionUUID, vncProxyPort, v, viewOnly }) {
     if (!base) return null;
     const common = 'reconnect=true&resize=scale&autoconnect=true';
-    const vQs = v ? '&v=' + v : '';
+    const vQs = (viewOnly ? '&view_only=1' : '') + (v ? '&v=' + v : '');
     if (mode === 'path') {
         return `${base}/vnc_lite.html?path=proxy/${sessionUUID}/vnc/websockify&${common}${vQs}`;
     }

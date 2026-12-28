@@ -115,6 +115,10 @@
             font-weight: 600;
         }
 
+        #modeToggle.watch-only {
+            padding: 4px 12px;
+        }
+
         #screen {
             flex: 1;
             overflow: hidden;
@@ -215,7 +219,15 @@
         // Go through setMode so the highlighted button and the scaling agree:
         // scaling off left a remote screen bigger than the pane cut off, with
         // no way to reach its bottom/right edges on a touch screen.
-        setMode('interact');
+        // A guest in a teammate's session only watches: scaled to fit, no toggle.
+        if (readQueryVariable('view_only') === '1') {
+            rfb.viewOnly = true;
+            rfb.scaleViewport = true;
+            document.getElementById('modeToggle').textContent = 'Watch only';
+            document.getElementById('modeToggle').className = 'watch-only';
+        } else {
+            setMode('interact');
+        }
 
         installTouchScroll(rfb);
 

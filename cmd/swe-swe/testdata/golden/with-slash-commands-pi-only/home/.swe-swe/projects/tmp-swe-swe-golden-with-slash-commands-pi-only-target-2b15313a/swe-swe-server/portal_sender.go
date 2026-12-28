@@ -13,8 +13,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"path"
-	"strings"
 
 	"github.com/gorilla/websocket"
 )
@@ -68,7 +66,7 @@ func (s *senderTeller) header() http.Header {
 	if s == nil {
 		return nil
 	}
-	return http.Header{chatSenderKeyHeader: {s.key}}
+	return http.Header{chatSenderKeyHeader: {s.key}, chatGuestHeader: {"1"}}
 }
 
 // tell is called before each frame, so a renamed machine's next message has its
@@ -87,12 +85,4 @@ func (s *senderTeller) tell(agentChat *websocket.Conn) error {
 	}
 	s.told = name
 	return agentChat.WriteMessage(websocket.TextMessage, b)
-}
-
-// unlabelledChatPath is where agent-chat takes messages from this box's server
-// and agent. A teammate's browser has no use for it, and what it posted there
-// would look typed on this machine.
-func unlabelledChatPath(p string) bool {
-	p = path.Clean("/" + p)
-	return p == "/mcp" || strings.HasPrefix(p, "/mcp/")
 }

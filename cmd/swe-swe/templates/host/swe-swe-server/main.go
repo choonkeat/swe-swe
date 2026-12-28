@@ -219,6 +219,8 @@ type TermSize struct {
 type SafeConn struct {
 	conn *websocket.Conn
 	mu   sync.Mutex
+	// guest: opened over the team portal. It watches (portal_guest.go).
+	guest bool
 }
 
 // NewSafeConn wraps a websocket connection for thread-safe writes
@@ -654,6 +656,11 @@ type Session struct {
 	// paneHandlers serve each pane at the root of its own address, by name.
 	// See buildPaneHandlers. Guarded by mu.
 	paneHandlers map[string]http.Handler
+	// guestPreview is Preview for guests, apart from the user's and the agent's.
+	guestPreview *guestPreview
+	// guestChatReadOnly: this session's agent-chat is older than guests, so what
+	// they send it is dropped. Their page says so.
+	guestChatReadOnly atomic.Bool
 	// closed is set true by Close() (under mu). trackProxyServer consults it so a
 	// per-port listener started while/after the session is torn down is shut down
 	// immediately instead of being stored to outlive the session and squat its
@@ -1144,6 +1151,10 @@ func (s *Session) UpdateClientSize(conn *SafeConn, rows, cols uint16) {
 // calculateMinSize returns the minimum rows and cols across all clients
 // Must be called with lock held
 func (s *Session) calculateMinSize() (uint16, uint16) {
+	// Only guests are watching, who have no say in it: it stays as it is.
+	if len(s.wsClientSizes) == 0 && len(s.wsClients) > 0 && s.ptySize.Rows > 0 {
+		return s.ptySize.Rows, s.ptySize.Cols
+	}
 	// Return default if no clients at all
 	if len(s.wsClientSizes) == 0 {
 		return 24, 80 // default size
@@ -1233,6 +1244,7 @@ func (s *Session) buildStatusPayload(viewers int, rows, cols uint16) map[string]
 		// a normal session).
 		"originUUID":         s.OriginUUID,
 		"viewers":            viewers,
+		"guestChatReadOnly":  s.guestChatReadOnly.Load(),
 		"cols":               cols,
 		"rows":               rows,
 		"assistant":          s.AssistantConfig.Name,
@@ -1317,6 +1329,7 @@ func (s *Session) BroadcastStatus() {
 // co-viewers do not go stale when one browser changes credential/signing
 // state. The payload must be a control message the frontend tolerates as
 // a duplicate -- ordering is not guaranteed, only eventual consistency.
+// Not for guests: logins and signing are the user's own.
 func (s *Session) BroadcastJSON(v interface{}) {
 	data, err := json.Marshal(v)
 	if err != nil {
@@ -1326,6 +1339,9 @@ func (s *Session) BroadcastJSON(v interface{}) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 	for conn := range s.wsClients {
+		if conn.guest {
+			continue
+		}
 		if err := conn.WriteMessage(websocket.TextMessage, data); err != nil {
 			log.Printf("BroadcastJSON write error: %v", err)
 		}
@@ -2076,7 +2092,7 @@ func agentChatProxyHandler(target *url.URL) http.Handler {
 		// Mark responses so browser probes can detect our proxy.
 		w.Header().Set("X-Agent-Reverse-Proxy", "1")
 
-		if chatSender(r.Context()) != nil && unlabelledChatPath(r.URL.Path) {
+		if isGuest(r.Context()) && !guestMayChat(r, r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
@@ -2212,9 +2228,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 	backendWsURL := fmt.Sprintf("ws://%s%s", target.Host, r.URL.RequestURI())
 	dialer := websocket.Dialer{HandshakeTimeout: 10 * time.Second}
 	sender := newSenderTeller(r.Context())
-	backendConn, _, err := dialer.Dial(backendWsURL, sender.header())
+	backendConn, resp, err := dialer.Dial(backendWsURL, sender.header())
 	if err != nil && isUpstreamNotListening(err) && waitForUpstream(r.Context(), target.Host, agentChatUpstreamHold) {
-		backendConn, _, err = dialer.Dial(backendWsURL, sender.header())
+		backendConn, resp, err = dialer.Dial(backendWsURL, sender.header())
 	}
 	if err != nil {
 		log.Printf("Agent chat proxy: WebSocket backend dial error: %v", err)
@@ -2222,6 +2238,14 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 		return
 	}
 	defer backendConn.Close()
+	// An older agent-chat would hand a guest's words to the agent.
+	dropInput := sender != nil && resp.Header.Get(chatKnowsGuestsHeader) == ""
+	if told, _ := r.Context().Value(chatReadOnlyKey{}).(func(bool)); told != nil {
+		told(dropInput)
+	}
+	if dropInput {
+		log.Printf("Agent chat proxy: this agent-chat does not know guests; a guest can only read")
+	}
 
 	// Upgrade client connection
 	clientConn, err := upgrader.Upgrade(w, r, nil)
@@ -2253,6 +2277,9 @@ func handleWebSocketRelay(w http.ResponseWriter, r *http.Request, target *url.UR
 		defer recoverGoroutine("WebSocket relay client->backend")
 		for {
 			mt, msg, err := clientConn.ReadMessage()
+			if err == nil && dropInput {
+				continue
+			}
 			if err == nil {
 				err = sender.tell(backendConn)
 			}
@@ -6265,7 +6292,7 @@ func buildPaneHandlers(d perSessionProxyDeps) map[string]http.Handler {
 	return map[string]http.Handler{
 		"preview":   previewVhostPinHandler(sess, portPreviewProxy),
 		"agentchat": agentChatProxyHandler(acTarget),
-		"vnc":       remoteBrowserVNCKeepalive(sess, d.VNCProxy),
+		"vnc":       remoteBrowserVNCKeepalive(sess, viewOnlyForGuests(d.VNCProxy)),
 		"files":     httputil.NewSingleHostReverseProxy(filesTarget),
 	}
 }
@@ -6282,6 +6309,7 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	panes := buildPaneHandlers(d)
 	sess.mu.Lock()
 	sess.paneHandlers = panes
+	sess.guestPreview = newGuestPreview(sess, d.PreviewTarget)
 	sess.mu.Unlock()
 	// Single-port mode: the operator has stated these ports cannot be reached
 	// from anywhere, so binding them would leave 80 listeners per box that
@@ -6393,7 +6421,7 @@ func vncPathPrefix(uuid string) string { return "/proxy/" + uuid + "/vnc" }
 // Auth is the main listener's authMiddleware.
 func registerVNCPathRoute(mux *http.ServeMux, sess *Session, vncProxy http.Handler) {
 	prefix := vncPathPrefix(sess.UUID)
-	mux.Handle(prefix+"/", http.StripPrefix(prefix, remoteBrowserVNCKeepalive(sess, vncProxy)))
+	mux.Handle(prefix+"/", http.StripPrefix(prefix, remoteBrowserVNCKeepalive(sess, viewOnlyForGuests(vncProxy))))
 }
 
 // openControlParent decides where an open/xdg-open request from a shell
@@ -6474,6 +6502,7 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 
 	// Wrap in SafeConn for thread-safe writes
 	conn := NewSafeConn(rawConn)
+	conn.guest = isGuest(r.Context())
 
 	// Get assistant from query param
 	assistant := r.URL.Query().Get("assistant")
@@ -6539,7 +6568,11 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 	// (WorkDir, ExtraArgs with --resume appended, PrepopulateChatLog, etc.).
 	// The entry is removed on first consumption so a reconnect after the
 	// session is live falls through to the normal existing-session path.
-	staged, isPending := takePendingSession(sessionUUID)
+	var staged stagedSession
+	var isPending bool
+	if !conn.guest {
+		staged, isPending = takePendingSession(sessionUUID)
+	}
 
 	params := SessionParams{
 		UUID:                sessionUUID,
@@ -6586,7 +6619,8 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 	// Otherwise getOrCreateSession returns errSessionGone for an unknown UUID
 	// instead of materializing a ghost session -- and a live session always
 	// attaches regardless (the allowCreate flag only governs the create path).
-	allowCreate := isPending || parentUUID != ""
+	// A guest only ever joins what is there.
+	allowCreate := !conn.guest && (isPending || parentUUID != "")
 
 	sess, isNew, err := getOrCreateSession(params, allowCreate)
 	if errors.Is(err, errSessionGone) {
@@ -6693,8 +6727,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 	// Push the connect-time credential/signing snapshot so the Settings
 	// panel reflects true server-side state without a manual Save. Sent to
 	// this connection only; later state changes are broadcast to all conns.
-	if err := conn.WriteJSON(buildSessionCredState(sess.UUID, sess.effectiveWorkDir())); err != nil {
-		log.Printf("Session %s: failed to send session_cred_state: %v", sess.UUID, err)
+	if !conn.guest {
+		if err := conn.WriteJSON(buildSessionCredState(sess.UUID, sess.effectiveWorkDir())); err != nil {
+			log.Printf("Session %s: failed to send session_cred_state: %v", sess.UUID, err)
+		}
 	}
 
 	// Tell this client the per-file upload cap so the paperclip can refuse a
@@ -6739,6 +6775,9 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 			}
 			if err := json.Unmarshal(data, &msg); err != nil {
 				log.Printf("Invalid JSON message: %v", err)
+				continue
+			}
+			if conn.guest && msg.Type != "ping" {
 				continue
 			}
 
@@ -7091,6 +7130,10 @@ func handleWebSocket(w http.ResponseWriter, r *http.Request, sessionUUID string)
 				log.Printf("Unknown message type: %s", msg.Type)
 			}
 			continue
+		}
+
+		if conn.guest {
+			continue // no typing, resizing or uploading
 		}
 
 		// Handle binary messages (terminal I/O)

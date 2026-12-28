@@ -1,6 +1,6 @@
 # Guest access: guests observe and chat
 
-Status: PLAN, nothing built. Sketch:
+Status: phase 1 (agent-chat) merged there; phase 2 built; phase 3 not started. Sketch:
 mockups/lo-fi/2026-12/28-sharing-guest-access.html
 
 Replaces "everyone on the portal has full control of a shared session" in
@@ -127,6 +127,19 @@ Safe to use from here on, before editing exists.
 Checks: a table test over every route and message a guest can send; VNC relay
 tests from recorded bytes, split at every position; `make build golden-update`;
 `make test`; `make test-e2e-portal` with a guest trying each "cannot" above.
+
+Built, with these differences:
+
+- No `guest: true` in the page data: the page already knows whose machine the
+  session is on, and that makes it a guest's.
+- Preview has a debug connection of its own for guests. On the shared one a
+  guest's page answered the agent's questions about the page, and the agent's or
+  the user's navigation moved everybody's Preview.
+- The guest's terminal is drawn at the user's size, in smaller letters.
+- A guest's git email is no longer sent to the agent, which does not hear them.
+- The replay of a recorded chat (agent-chat-dist, an old copy) shows guests'
+  messages. Phase 3 has to teach it `guestEdit`.
+- `status` says `guestChatReadOnly` when agent-chat is too old, for the notice.
 
 ## Phase 3: guest edits with Undo
 

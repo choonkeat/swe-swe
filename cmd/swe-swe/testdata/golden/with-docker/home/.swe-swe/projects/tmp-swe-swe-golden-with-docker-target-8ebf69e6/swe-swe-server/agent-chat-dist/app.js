@@ -1810,6 +1810,17 @@ function replayHistory(history) {
           addBubble(displayText, 'user', event.files, isVoiceMsg ? 'voice' : null, event.ts);
         }
         break;
+      case 'guestMessage':
+        // Between people: the agent's quick replies still wait for the user.
+        if (event.text || (event.files && event.files.length > 0)) {
+          addBubble(event.text, 'user', event.files, 'guest', event.ts);
+          var note = document.createElement('div');
+          note.className = 'not-sent';
+          note.textContent = (event.from ? event.from + ', a guest' : 'A guest') + ' - not sent to the agent';
+          var guests = messages.querySelectorAll('.bubble.guest');
+          guests[guests.length - 1].appendChild(note);
+        }
+        break;
       case 'draw':
         if (event.instructions) {
           addCanvasBubble(event.instructions, true, null);

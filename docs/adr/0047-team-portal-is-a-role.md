@@ -1,6 +1,6 @@
 # ADR-0047: The team portal is a role, not a service
 
-**Status**: Accepted
+**Status**: Accepted; "full control" is replaced by [ADR-0049](0049-portal-guests-observe-and-chat.md)
 **Date**: 2026-12-24
 **Research**: [tasks/2026-12-24-team-portal-shared-sessions.md](../../tasks/2026-12-24-team-portal-shared-sessions.md)
 

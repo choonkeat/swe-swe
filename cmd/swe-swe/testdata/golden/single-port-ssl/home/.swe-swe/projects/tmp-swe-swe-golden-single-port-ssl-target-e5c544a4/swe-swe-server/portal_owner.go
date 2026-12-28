@@ -6,8 +6,8 @@ package main
 //
 // A stream carries plain HTTP/1.1. Its target is the id of the box it is for;
 // the host passes streams for other boxes on. There is no login on this side:
-// holding the team key is what lets a box in, and everyone on the portal has
-// full control of a shared session. Everything else is 404.
+// holding the team key is what lets a box in, and everyone on the portal is a
+// guest in a shared session (portal_guest.go). Everything else is 404.
 
 import (
 	"context"
@@ -34,10 +34,8 @@ const portalPanePath = "/swe-swe-portal/pane/"
 const portalBrowserHostHeader = "X-Swe-Swe-Portal-Host"
 
 // ownerSessionActions are the /api/session/{uuid}/ calls a joined page makes.
-// Not here: starting more sessions, share links, and calls meant for agents.
+// Not here: anything that changes the session, and calls meant for agents.
 var ownerSessionActions = map[string]http.HandlerFunc{
-	"end":           handleSessionEndAPI,
-	"chatlog":       handleSessionChatLogAPI,
 	"vnc-ready":     handleVNCReadyAPI,
 	"files-ready":   handleFilesReadyAPI,
 	"preview-ready": handlePreviewReadyAPI,
@@ -189,23 +187,27 @@ func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(path, "/ws/"):
 		id = path[len("/ws/"):]
 		serve = func() { handleWebSocket(w, r, id) }
+		if p.opts.findSession(id) == nil {
+			serve = func() { refuseNewTerminal(w, r) }
+		}
 	case strings.HasPrefix(path, "/proxy/"):
 		var ok bool
-		id, _, ok = strings.Cut(path[len("/proxy/"):], "/")
+		var rest string
+		id, rest, ok = strings.Cut(path[len("/proxy/"):], "/")
 		_, forAgents := proxyPreviewMCPPath(path)
 		_, forShims := proxyOpenControlPath(path)
-		if ok && !forAgents && !forShims {
-			serve = func() { serveProxyRoute(w, withBrowserHost(r)) }
+		pane, below, _ := strings.Cut(rest, "/")
+		if sess := p.opts.findSession(id); ok && sess != nil && !forAgents && !forShims {
+			if h := guestPane(sess, r, pane, "/"+below, true); h != nil {
+				serve = func() { h.ServeHTTP(w, withBrowserHost(r)) }
+			}
 		}
 	case strings.HasPrefix(path, portalPanePath):
 		var rest string
 		id, rest, _ = strings.Cut(path[len(portalPanePath):], "/")
-		pane, _, ok := strings.Cut(rest, "/")
+		pane, below, ok := strings.Cut(rest, "/")
 		if sess := p.opts.findSession(id); ok && sess != nil {
-			sess.mu.RLock()
-			h := sess.paneHandlers[pane]
-			sess.mu.RUnlock()
-			if h != nil {
+			if h := guestPane(sess, r, pane, "/"+below, false); h != nil {
 				serve = func() {
 					http.StripPrefix(portalPanePath+id+"/"+pane, h).ServeHTTP(w, withBrowserHost(r))
 				}
@@ -225,9 +227,8 @@ func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 
 	top := id
 	if strings.HasPrefix(path, "/ws/") && p.opts.findSession(id) == nil {
-		// Opening a Terminal pane creates a child of a live shared session.
-		// Any other unknown id must not reach handleWebSocket, which would
-		// start a session that is waiting to be created under it.
+		// The Terminal pane of a live shared session, which the user has not
+		// opened yet.
 		top = r.URL.Query().Get("parent")
 	}
 	// Tracked before the check, so unsharing cannot slip in between.
