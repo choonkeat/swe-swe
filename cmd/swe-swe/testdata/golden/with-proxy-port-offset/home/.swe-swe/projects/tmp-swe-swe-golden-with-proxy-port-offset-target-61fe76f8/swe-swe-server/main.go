@@ -3320,6 +3320,7 @@ func main() {
 	// Team portal: a joined box starts dialing its host. Off = does nothing.
 	portalOpts := defaultPortalOptions()
 	portalOpts.clientCert = tunnelClientCertLoader(resolvedTunnelClientCert)
+	portalOpts.otherAddress = liveTunnelAddress
 	teamPortal = openPortal(portalStatePath(), portalOpts)
 
 	// Landing/health server on $PORT, if separate from the swe-swe listener.

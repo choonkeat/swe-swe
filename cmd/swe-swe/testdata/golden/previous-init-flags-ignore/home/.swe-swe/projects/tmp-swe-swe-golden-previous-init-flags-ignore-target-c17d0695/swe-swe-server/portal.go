@@ -32,9 +32,11 @@ type portalOptions struct {
 	retryMin, retryMax, steadyAfter time.Duration
 	proxy                           func(*http.Request) (*url.URL, error)
 	limiter                         *authRateLimiter
-	// For joining a portal behind mTLS: portal_cert.go. nil = no certificate.
-	clientCert func() (*tls.Certificate, error)
-	rootCAs    *x509.CertPool // nil = the system's
+	// For joining a portal behind mTLS: portal_cert.go. nil = no certificate,
+	// and no second address to try.
+	clientCert   func() (*tls.Certificate, error)
+	otherAddress func(address string) string
+	rootCAs      *x509.CertPool // nil = the system's
 	// How often to look for changes in this box's shared sessions, and how.
 	refreshEvery time.Duration
 	listOwn      func(*portal) []portalSession

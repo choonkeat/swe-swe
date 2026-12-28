@@ -15,6 +15,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -243,5 +244,112 @@ func TestTunnelClientCertLoader(t *testing.T) {
 	t.Setenv("SWE_TUNNEL_IDENTITY_KEY", "s3cret!")
 	if _, err := load(); err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Errorf("bad key: %v", err)
+	}
+}
+
+func TestPortalTunnelAddress(t *testing.T) {
+	const server, own = "https://tunnel.example.com:9443", "ann-tunnel.example.com"
+	for _, tc := range []struct{ address, server, own, want string }{
+		{"https://1977.hub-tunnel.example.com", server, own, "https://1977.hub-tunnel.example.com:9443"},
+		{"https://1977.hub-tunnel.example.com:8443", server, own, ""},
+		{"http://1977.hub-tunnel.example.com", server, own, ""},
+		{"https://team.example.org", server, own, ""},
+		{"https://badexample.com", server, own, ""},
+		{"https://1977.hub-tunnel.example.com", "https://tunnel.example.com", own, ""},
+		{"https://1977.hub-tunnel.example.com", "https://tunnel.example.com:443", own, ""},
+		{"https://1977.hub-tunnel.example.com", "", own, ""},
+		{"https://1977.hub-tunnel.example.com", server, "", ""},
+		{"https://team.com", server, "ann.com", ""},
+	} {
+		if got := portalTunnelAddress(tc.address, tc.server, tc.own); got != tc.want {
+			t.Errorf("portalTunnelAddress(%q, %q, %q) = %q, want %q", tc.address, tc.server, tc.own, got, tc.want)
+		}
+	}
+}
+
+// Port 443 goes to something that inspects HTTPS, 9443 to the portal.
+func TestPortalTriesTunnelPort(t *testing.T) {
+	const name = "1977.hub-tunnel.example.com"
+	ca, team, warp := newTestCA(t, "server"), newTestCA(t, "team"), newTestCA(t, "inspector")
+	reply := func(code int, body string) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			io.WriteString(w, body)
+		})
+	}
+	for label, tc := range map[string]struct {
+		inspector testCA
+		on443     http.Handler
+		auth443   tls.ClientAuthType
+		cert      func() (*tls.Certificate, error)
+		badKey    bool
+		closed    bool // nothing on 9443
+		status    string
+		want      string
+		tried     bool // 9443
+	}{
+		"inspector's certificate not trusted": {inspector: warp, on443: reply(502, ""), cert: team.client(t, time.Hour), status: portalConnected, tried: true},
+		"inspector answers an error":          {inspector: ca, on443: reply(502, ""), cert: team.client(t, time.Hour), status: portalConnected, tried: true},
+		"both fail, the first error is shown": {inspector: ca, on443: reply(502, ""), closed: true, status: portalReconnecting, want: "the host answered 502", tried: true},
+		"the portal's own answer wins":        {inspector: ca, on443: reply(502, ""), cert: team.client(t, time.Hour), badKey: true, status: portalWrongKey, want: "refused the team key", tried: true},
+		"no certificate, told on 9443":        {inspector: ca, on443: reply(502, ""), status: portalReconnecting, want: "this machine has none", tried: true},
+		"clear answer on 443":                 {inspector: ca, on443: reply(401, "wrong team key"), status: portalWrongKey, want: "refused the team key"},
+		"certificate needed on 443":           {inspector: ca, on443: reply(200, ""), auth443: tls.RequireAnyClientCert, status: portalReconnecting, want: "this machine has none"},
+	} {
+		t.Run(label, func(t *testing.T) {
+			host := newTestPortal(t)
+			real := ca.startTLS(t, portalTestMux(host), &tls.Config{ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: team.pool()}, name)
+			if err := host.host("https://"+name, "Hub"); err != nil {
+				t.Fatal(err)
+			}
+			front := tc.inspector.startTLS(t, tc.on443, &tls.Config{ClientAuth: tc.auth443}, name)
+			var tried atomic.Bool
+			proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				to := front.Listener.Addr().String()
+				if r.Host == name+":9443" {
+					tried.Store(true)
+					if tc.closed {
+						http.Error(w, "closed", http.StatusBadGateway)
+						return
+					}
+					to = real.Listener.Addr().String()
+				}
+				up, err := net.Dial("tcp", to)
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusBadGateway)
+					return
+				}
+				w.WriteHeader(http.StatusOK)
+				down, _, err := w.(http.Hijacker).Hijack()
+				if err != nil {
+					up.Close()
+					return
+				}
+				tunnelPipe(up, down)
+			}))
+			defer proxy.Close()
+			proxyURL, _ := url.Parse(proxy.URL)
+			ann := newTestPortal(t, func(o *portalOptions) {
+				o.proxy, o.rootCAs, o.clientCert = http.ProxyURL(proxyURL), ca.pool(), tc.cert
+				o.otherAddress = func(a string) string {
+					return portalTunnelAddress(a, "https://tunnel.example.com:9443", "ann-tunnel.example.com")
+				}
+			})
+			link := host.status().JoinLink
+			if tc.badKey {
+				link = portalJoinLink("https://"+name, newPortalKey())
+			}
+			joinTestPortal(t, ann, link, "Ann")
+			eventually(t, tc.status+" "+tc.want, func() bool {
+				st := ann.status()
+				return st.Status == tc.status && strings.Contains(st.Error, tc.want)
+			})
+			if tried.Load() != tc.tried {
+				t.Errorf("tried 9443: %v, want %v", tried.Load(), tc.tried)
+			}
+			if got := ann.status().Address; got != "https://"+name {
+				t.Errorf("the shown address changed to %q", got)
+			}
+		})
 	}
 }

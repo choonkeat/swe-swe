@@ -111,6 +111,29 @@ func (m *portalMemberLink) run(ctx context.Context) {
 	}
 }
 
+// dial tries the portal's address, then the tunnel port if there is one. The
+// first error is the one to show, unless the second came from the portal.
+func (m *portalMemberLink) dial(ctx context.Context) (*websocket.Conn, error) {
+	ws, err := m.dialAddress(ctx, m.address)
+	if err == nil || ctx.Err() != nil || errors.As(err, new(portalAnswer)) || m.opts.otherAddress == nil {
+		return ws, err
+	}
+	other := m.opts.otherAddress(m.address)
+	if other == "" {
+		return nil, err
+	}
+	ws, otherErr := m.dialAddress(ctx, other)
+	if otherErr == nil {
+		log.Printf("team portal: %s: %v; using %s instead", m.address, err, other)
+		return ws, nil
+	}
+	log.Printf("team portal: %s failed too: %v", other, otherErr)
+	if errors.As(otherErr, new(portalAnswer)) {
+		return nil, otherErr
+	}
+	return nil, err
+}
+
 func (m *portalMemberLink) dialAddress(ctx context.Context, address string) (*websocket.Conn, error) {
 	offer := &portalCertOffer{load: m.opts.clientCert}
 	dialer := websocket.Dialer{
@@ -131,7 +154,7 @@ func (m *portalMemberLink) dialAddress(ctx context.Context, address string) (*we
 
 // connectOnce dials, then serves the link until it ends.
 func (m *portalMemberLink) connectOnce(ctx context.Context) error {
-	ws, err := m.dialAddress(ctx, m.address)
+	ws, err := m.dial(ctx)
 	if err != nil {
 		return err
 	}

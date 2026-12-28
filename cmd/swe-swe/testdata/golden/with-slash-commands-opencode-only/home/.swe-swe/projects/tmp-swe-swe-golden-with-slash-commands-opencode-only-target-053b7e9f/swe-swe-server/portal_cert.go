@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -144,3 +145,28 @@ func (o *portalCertOffer) explain(resp *http.Response, err error) error {
 type portalAnswer struct{ error }
 
 func (e portalAnswer) Unwrap() error { return e.error }
+
+// portalTunnelAddress is a second way to a portal on this machine's own tunnel
+// server: the port this machine's tunnel uses. A network that inspects HTTPS
+// on 443 strips client certificates, and may leave that port alone. Returns ""
+// when there is none to try.
+func portalTunnelAddress(address, tunnelServerURL, ownHostname string) string {
+	portal, err := url.Parse(address)
+	if err != nil || portal.Scheme != "https" || portal.Port() != "" {
+		return ""
+	}
+	server, err := url.Parse(tunnelServerURL)
+	if err != nil || server.Scheme != "https" || server.Port() == "" || server.Port() == "443" {
+		return ""
+	}
+	// Tunnel hostnames are one label below the server's domain.
+	_, domain, _ := strings.Cut(strings.ToLower(ownHostname), ".")
+	if !strings.Contains(domain, ".") || !strings.HasSuffix(portal.Hostname(), "."+domain) {
+		return ""
+	}
+	return "https://" + net.JoinHostPort(portal.Hostname(), server.Port())
+}
+
+func liveTunnelAddress(address string) string {
+	return portalTunnelAddress(address, liveTunnelRuntime.snapshot().ServerURL, getLiveTunnelHostname())
+}
