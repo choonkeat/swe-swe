@@ -59,7 +59,10 @@ README.md, +2 -1". Open it to see the change, and press **Undo** to put the file
 
 Your machine checks all of this itself, so it also holds for a guest whose
 swe-swe is older. It does need a current swe-swe **on the machine that shares**:
-an older one still gives everyone on the portal full control. Preview is the real
+one from before these rules (2.49.0 or older) gives everyone on the portal full
+control. So a host refuses to connect such a machine at all until it is updated,
+and lists it on its homepage and under **Settings > Team portal**. The host must
+itself be newer than 2.49.0 to do this. Preview is the real
 app, so a guest can do there whatever the app lets its visitors do.
 
 ### Your name and icon
@@ -141,6 +144,8 @@ place on your machine.
 | Message | What to do |
 |---------|------------|
 | Trying to reach {address}... | The host is off or unreachable. It is retried until it works, and open sessions come back by themselves. |
+| The swe-swe on this machine is too old for this team portal | Update swe-swe on this machine. Until then nothing on it is shared, and it cannot open teammates' sessions. An older swe-swe shows this inside "Trying to reach {address}...", and its shared sessions say "(offline)". |
+| {machine} was refused: its swe-swe is too old | Shown on the host. Ask that machine's owner to update swe-swe. It connects by itself afterwards. |
 | {machine} is not connected to {address} right now | The owner's machine is off or offline. The session comes back with it. |
 | It has ended / it is not shared any more | Ask the owner to share it again, or start your own. |
 | The host refused the team key | The link was regenerated. Ask for the new one and join again. |

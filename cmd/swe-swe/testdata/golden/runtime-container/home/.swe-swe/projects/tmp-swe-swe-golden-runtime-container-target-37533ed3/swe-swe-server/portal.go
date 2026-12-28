@@ -67,6 +67,8 @@ type portal struct {
 	state  portalState
 	links  map[string]*portalLink // host: joined boxes by box id
 	member *portalMemberLink      // member: our link to the host
+	// host: boxes turned away, by box id. See portal_refuse.go.
+	refused map[string]portalRefusedBox
 
 	// See portal_share.go.
 	own       []portalSession // what this box shares
@@ -93,6 +95,7 @@ type portal struct {
 
 func newPortal(path string, st portalState, opts portalOptions) *portal {
 	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
+		refused: map[string]portalRefusedBox{},
 		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1),
 		serving: map[string]map[net.Conn]bool{}, started: time.Now(),
 		joined: map[string]*joinedSession{}, gone: map[string]portalSession{}, wasShared: map[string]bool{}}
@@ -172,6 +175,7 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 		oldLinks, oldJoined = nil, nil
 	} else {
 		p.links, p.joined = map[string]*portalLink{}, map[string]*joinedSession{}
+		p.refused = map[string]portalRefusedBox{}
 	}
 	if p.stopWatch != nil {
 		p.stopWatch()
@@ -294,6 +298,8 @@ type portalStatus struct {
 	Error  string `json:"error,omitempty"`
 	// Boxes are the other ends of the live links.
 	Boxes []portalBoxStatus `json:"boxes"`
+	// Refused are the boxes that must update before they can join. Host only.
+	Refused []portalRefusedBox `json:"refused,omitempty"`
 	// Sessions are what the other boxes share, and what is still open here.
 	Sessions []teamSession `json:"sessions"`
 	// Shared are the uuids of this box's own shared sessions.
@@ -316,6 +322,7 @@ func (p *portal) status() portalStatus {
 	switch p.state.Role {
 	case portalHost:
 		out.JoinLink = portalJoinLink(p.state.Address, p.state.Key)
+		out.Refused = p.refusedLocked()
 		for _, l := range p.links {
 			out.Boxes = append(out.Boxes, portalBoxStatus{l.peer, l.since})
 		}

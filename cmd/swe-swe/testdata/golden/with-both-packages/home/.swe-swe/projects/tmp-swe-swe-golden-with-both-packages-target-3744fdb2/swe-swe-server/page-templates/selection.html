@@ -1141,6 +1141,7 @@
         .portal__summary { font-size: 13px; color: var(--text-secondary); margin: 10px 0 8px; word-break: break-word; }
         .portal__hint { font-size: 12px; color: var(--text-secondary); margin: 6px 0 12px; word-break: break-word; }
         .portal__warning { font-size: 12px; color: #ef4444; margin: 6px 0 0; }
+        [data-portal-refused] { margin-bottom: 10px; }
         #portal-host-tools { margin-bottom: 8px; }
         #portal-regenerate { margin-top: 8px; }
         #team-sessions-title, #team-recordings-title { overflow-wrap: anywhere; }
@@ -2928,6 +2929,7 @@
                             </div>
                             <div id="portal-on" hidden>
                                 <p class="portal__summary" id="portal-summary" aria-live="polite"></p>
+                                <div data-portal-refused hidden></div>
                                 <div id="portal-host-tools" hidden>
                                     <label class="portal__label" for="portal-link">Join link. Anyone who has it can join.</label>
                                     <div class="portal__row">
@@ -3156,6 +3158,7 @@
                         <h2 class="section-header__title" id="team-sessions-title"></h2>
                     </div>
                 </div>
+                <div data-portal-refused hidden></div>
                 <div class="sessions-list" id="team-sessions-list"></div>
             </section>
 

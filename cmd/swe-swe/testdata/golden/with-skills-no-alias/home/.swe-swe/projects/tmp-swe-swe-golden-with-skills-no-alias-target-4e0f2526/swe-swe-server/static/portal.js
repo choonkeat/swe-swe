@@ -3,7 +3,7 @@
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { addressWarning, nameHint, suggestedMachineName, portalSummary, refusedLines, emptyListText, sharedOnText, sharedLabel, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 import { chosenName, drawAvatar } from './modules/profile-editor.js';
 import { NAME_KEY } from './modules/profile.js';
 import { makeProbe } from './modules/proxy-base.js';
@@ -89,6 +89,18 @@ function renderSettings() {
     $('portal-summary').textContent = portalSummary(status);
     if (role === 'host' && $('portal-link').value !== status.join_link) $('portal-link').value = status.join_link;
     $('portal-leave').textContent = role === 'host' ? 'Stop hosting' : 'Leave portal';
+}
+
+// On the host, in Settings and above the team's sessions: whom to ask to
+// update. Run on every poll, as it says how long ago they last tried.
+function renderRefused() {
+    const lines = refusedLines(status);
+    for (const box of document.querySelectorAll('[data-portal-refused]')) {
+        show(box, lines.length > 0);
+        if (box.dataset.shown === lines.join('\n')) continue;
+        box.dataset.shown = lines.join('\n');
+        box.replaceChildren(...lines.map((line) => el('p', 'portal__warning', line)));
+    }
 }
 
 function renderTeam() {
@@ -332,6 +344,7 @@ function apply(st) {
         renderSettings();
         renderTeam();
     }
+    renderRefused();
     labelOwnCards();
     syncRecordings();
     if (st.role === 'off') {

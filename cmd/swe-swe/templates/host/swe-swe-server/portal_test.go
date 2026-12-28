@@ -542,7 +542,7 @@ func TestPortalPingKeepsQuietLinkAlive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	if _, err := newPortalConn(ws, time.Minute).handshake(portalPeer{BoxID: "silent", Name: "Silent"}); err != nil {
+	if _, err := newPortalConn(ws, time.Minute).handshake(portalPeer{BoxID: "silent", Name: "Silent", Protocol: portalProtocol}); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "silent box listed", func() bool { return boxNames(host) == "Ann,Silent" })

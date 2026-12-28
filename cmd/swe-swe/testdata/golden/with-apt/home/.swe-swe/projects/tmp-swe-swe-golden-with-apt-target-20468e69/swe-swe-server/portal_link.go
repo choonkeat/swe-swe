@@ -15,9 +15,16 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-// portalProtocol changes when the link's wire format does. A mismatch is
-// reported, not refused.
-const portalProtocol = 1
+// portalProtocol changes when the link's wire format does, or what a box
+// promises the others. A box below portalOldestProtocol is refused by the host
+// (portal_refuse.go); any other mismatch is only reported.
+//
+//	1: swe-swe 2.49.0 and older: everyone on the portal has full control
+//	2: the owner's box enforces the guest rules (portal_guest.go)
+const (
+	portalProtocol       = 2
+	portalOldestProtocol = 2
+)
 
 const (
 	portalHandshakeTimeout = 10 * time.Second
@@ -81,15 +88,25 @@ func (c *portalConn) ping() error {
 	return c.WriteControl(websocket.PingMessage, nil, time.Now().Add(portalHandshakeTimeout))
 }
 
-// handshake swaps introductions. Call it before the mux owns the conn.
+// handshake is the joining side's: introduce ourselves, then wait for the host,
+// which reads first so that it can refuse us instead of answering. Call it
+// before the mux owns the conn.
 func (c *portalConn) handshake(self portalPeer) (portalPeer, error) {
+	if err := c.sendHello(self); err != nil {
+		return portalPeer{}, err
+	}
+	return c.readHello()
+}
+
+func (c *portalConn) sendHello(self portalPeer) error {
 	b, err := json.Marshal(portalHello{Op: "hello", portalPeer: self})
 	if err != nil {
-		return portalPeer{}, err
+		return err
 	}
-	if err := c.WriteMessage(tunnelTextMessage, b); err != nil {
-		return portalPeer{}, err
-	}
+	return c.WriteMessage(tunnelTextMessage, b)
+}
+
+func (c *portalConn) readHello() (portalPeer, error) {
 	c.SetReadDeadline(time.Now().Add(portalHandshakeTimeout))
 	mt, data, err := c.ReadMessage()
 	if err != nil {

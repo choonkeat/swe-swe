@@ -64,12 +64,20 @@ function connectionText(st) {
         case 'connected':
             return 'Connected to ' + st.hostname + '.';
         case 'wrong_key':
+        case 'refused':
             return 'Not connected to ' + st.hostname + ': ' + st.error + '.';
         case 'reconnecting':
             return 'Trying to reach ' + st.hostname + '...' + (st.error ? ' (' + st.error + ')' : '');
         default:
             return 'Connecting to ' + st.hostname + '...';
     }
+}
+
+/** For the host: the machines the portal turned away, one line each. */
+export function refusedLines(st, now = Date.now()) {
+    return ((st && st.refused) || []).map((b) => b.name + ' was refused: its swe-swe' + (b.version ? ' (' + b.version + ')' : '')
+        + ' is too old, so it would give everyone full control of its shared sessions. Ask them to update it. Last try: '
+        + timeAgo(b.last_try, now) + '.');
 }
 
 /** The page of a teammate's session. */
@@ -86,6 +94,7 @@ export function sharedOnText(st) {
 
 /** The label on a card of our own that is shared. */
 export function sharedLabel(st) {
+    if (st.role === 'member' && st.status === 'refused') return 'Not shared on ' + st.hostname + ': update swe-swe';
     return sharedOnText(st) + (st.role === 'member' && st.status !== 'connected' ? ' (offline)' : '');
 }
 
