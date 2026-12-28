@@ -567,7 +567,7 @@
         }
         .section-header--sessions { flex-wrap: wrap; }
         .section-header--sessions .section-header__title,
-        .section-header__buttons > button {
+        .section-header__buttons button {
             white-space: nowrap;
         }
 
@@ -606,6 +606,43 @@
         .btn-assistant[data-icon="down"] .btn-assistant__down,
         .btn-assistant[data-icon="up"] .btn-assistant__up {
             display: inline;
+        }
+
+        /* The Assistant button, joined by Preview while its app is running */
+        .assistant-split {
+            display: flex;
+        }
+        .assistant-split:has(> .btn-assistant[hidden]) {
+            display: none;
+        }
+        .assistant-split__preview {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 9px 14px;
+            box-sizing: border-box;
+            color: var(--accent-light);
+            font-size: 14px;
+            font-weight: 500;
+            border: 1px solid var(--accent-20);
+            border-right: none;
+            border-radius: 8px 0 0 8px;
+            text-decoration: none;
+            transition: all 0.2s ease;
+        }
+        .assistant-split__preview[hidden] {
+            display: none;
+        }
+        .assistant-split__preview:hover {
+            background: var(--accent-10);
+        }
+        .assistant-split__preview svg {
+            width: 14px;
+            height: 14px;
+        }
+        .assistant-split__preview:not([hidden]) + .btn-assistant {
+            border-radius: 0 8px 8px 0;
         }
 
         /* New Session button */
@@ -2136,11 +2173,27 @@
                 width: 100%;
                 margin: 16px 0;
             }
-            .section-header__buttons > button {
+            .section-header__buttons > *,
+            .assistant-split > .btn-assistant {
                 flex: 1;
                 justify-content: center;
+            }
+            .section-header__buttons button {
                 padding-left: 8px;
                 padding-right: 8px;
+            }
+            /* Only the arrow fits; its room comes out of the Assistant
+               button, so New Session keeps its size and place. */
+            .assistant-split__preview {
+                flex: 0 0 44px;
+                padding: 0;
+            }
+            .assistant-split__preview:not([hidden]) + .btn-assistant {
+                padding-left: 4px;
+                padding-right: 4px;
+            }
+            .assistant-split__word {
+                display: none;
             }
             .no-room { order: -1; margin: 0 0 16px; }
             .assistant-chat {
@@ -2973,15 +3026,26 @@
                     <h2 class="section-header__title">Active Sessions</h2>
                 </div>
                 <div class="section-header__buttons">
-                    <!-- Icon and label by homepage-assistant.js: a down chevron
-                         expands, an up chevron collapses. -->
-                    <button type="button" class="btn-assistant" id="btn-assistant" data-icon="down" aria-expanded="false" aria-controls="homepage-assistant"{{if not .AssistantAvailable}} hidden{{end}}>
-                        <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-                            <path class="btn-assistant__down" d="M5 8.5L12 15.5L19 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                            <path class="btn-assistant__up" d="M5 15.5L12 8.5L19 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-                        </svg>
-                        Assistant
-                    </button>
+                    <!-- One outline, so the app is clearly the Assistant's. Preview is
+                         shown by homepage-preview-link.js, on the left: there it
+                         grows into empty space and moves nothing. -->
+                    <div class="assistant-split">
+                        <a class="assistant-split__preview" id="assistant-preview" target="_blank" rel="noopener" aria-label="Preview the Assistant's app" title="Open the Assistant's running app in a new tab" hidden>
+                            <span class="assistant-split__word">Preview</span>
+                            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                <path d="M7 17L17 7M9 7H17V15" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                        </a>
+                        <!-- Icon and label by homepage-assistant.js: a down chevron
+                             expands, an up chevron collapses. -->
+                        <button type="button" class="btn-assistant" id="btn-assistant" data-icon="down" aria-expanded="false" aria-controls="homepage-assistant"{{if not .AssistantAvailable}} hidden{{end}}>
+                            <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                                <path class="btn-assistant__down" d="M5 8.5L12 15.5L19 8.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                                <path class="btn-assistant__up" d="M5 15.5L12 8.5L19 15.5" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                            </svg>
+                            Assistant
+                        </button>
+                    </div>
                     <button class="btn-new-session" id="btn-new-session" data-uuid="{{.NewUUID}}" data-debug="{{.Debug}}" aria-describedby="no-room"{{if .Full}} disabled{{end}}>
                         <svg viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
                             <path d="M12 5V19M5 12H19" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>

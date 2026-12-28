@@ -53,6 +53,17 @@ test('Preview follows the app: absent, appears on start, opens it, goes on stop'
   const [app] = await Promise.all([context.waitForEvent('page'), preview.click()]);
   await expect(app.locator('body')).toContainText('homepage-preview-ok', { timeout: 20_000 });
 
+  // The same app when that session is the Assistant (box closed).
+  const asst = await context.newPage();
+  await asst.addInitScript(() => localStorage.setItem('swe-swe-homepage-assistant-collapsed', '1'));
+  await asst.route('**/api/homepage/assistant', (r) => r.fulfill({ json: {
+    available: true, uuid, url: `/session/${uuid}`, chatPath: `/proxy/${uuid}/agentchat/`, repo: '/workspace', agent: 'opencode' } }));
+  await asst.goto('/');
+  const [asstApp] = await Promise.all([context.waitForEvent('page'), asst.locator('#assistant-preview').click({ timeout: 20_000 })]);
+  await expect(asstApp.locator('body')).toContainText('homepage-preview-ok', { timeout: 20_000 });
+  await asstApp.close();
+  await asst.close();
+
   // The fixture app exits after answering /stop.
   await app.goto(new URL('stop', app.url()).href);
   await app.close();

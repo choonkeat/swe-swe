@@ -437,3 +437,86 @@ test('Open session opens a new browser tab', async ({ page, context }) => {
   await expect(tab.locator('body')).toHaveText('the session', EXPECT);
   await expect(box(page), 'the homepage stays').toBeVisible();
 });
+
+test.describe('Preview of the Assistant\'s app', () => {
+  const preview = (page) => page.locator('#assistant-preview');
+  const app = (uuid, on) => ({ uuid, ending: false, endRequested: false, previewReady: on });
+
+  // Closed box and no session cards, unless a test says otherwise.
+  async function home(page, live, size = [1440, 900], found = RUNNING) {
+    await page.setViewportSize({ width: size[0], height: size[1] });
+    await page.addInitScript(() => localStorage.setItem('swe-swe-homepage-assistant-collapsed', '1'));
+    const w = await stub(page, found);
+    w.live = live;
+    await page.route('**/api/sessions/live', (r) => r.fulfill({ json: { sessions: w.live, publicHostname: '', full: false } }));
+    await page.goto('/');
+    await expect(button(page)).toBeVisible(EXPECT);
+    return w;
+  }
+
+  for (const size of [[1440, 900], [390, 844], [320, 640]]) {
+    test(`follows the app and moves nothing else, box closed or open, ${size[0]}px`, async ({ page }) => {
+      const w = await home(page, [app('stub', false)], size);
+      await setCards(page, 0);
+      await expect(button(page)).toHaveAttribute('data-uuid', 'stub', EXPECT);
+      await expect(box(page)).toBeHidden();
+      await expect(preview(page)).toBeHidden();
+      const before = [await rect(newSession(page)), await rect(button(page))];
+
+      w.live = [app('stub', true)];
+      await expect(preview(page), 'noticed with no session card on the page').toBeVisible(EXPECT);
+      await expect(preview(page)).toHaveAttribute('href', /\/proxy\/stub\/preview\/$/);
+      await expect(preview(page)).toHaveAccessibleName("Preview the Assistant's app");
+      const after = [await rect(newSession(page)), await rect(button(page))];
+      expect(after[0]).toEqual(before[0]);
+      const p = await rect(preview(page));
+      expect(p.x + p.width, 'joined to the Assistant button').toBeCloseTo(after[1].x, 0);
+      expect([p.y, p.height]).toEqual([after[1].y, after[1].height]);
+      expect(after[1].x + after[1].width).toBeCloseTo(before[1].x + before[1].width, 0);
+      if (size[0] > 640) expect(after[1]).toEqual(before[1]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(size[0]);
+      if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/assistant-closed-${size[0]}.png` });
+
+      await button(page).click();
+      await state(page, 'running');
+      expect(await rect(preview(page))).toEqual(p);
+      if (process.env.E2E_SHOT_DIR) await page.screenshot({ path: `${process.env.E2E_SHOT_DIR}/assistant-open-${size[0]}.png` });
+
+      w.live = [app('stub', false)];
+      await expect(preview(page)).toBeHidden(EXPECT);
+      expect(await rect(button(page))).toEqual(before[1]);
+    });
+  }
+
+  test('another session\'s app does not show here', async ({ page }) => {
+    await home(page, [app('stub', false), app('other', true)]);
+    await expect(button(page)).toHaveAttribute('data-uuid', 'stub', EXPECT);
+    await page.waitForResponse('**/api/sessions/live');
+    await page.waitForResponse('**/api/sessions/live');
+    await expect(preview(page)).toBeHidden();
+  });
+
+  test('goes when the Assistant ends, and follows the one that replaces it', async ({ page }) => {
+    const w = await home(page, [app('stub', true), app('next', true)]);
+    await expect(preview(page)).toBeVisible(EXPECT);
+    w.found = { ...RUNNING, uuid: 'next', chatPath: '/proxy/next/agentchat/' };
+    await expect(preview(page)).toHaveAttribute('href', /\/proxy\/next\/preview\/$/, EXPECT);
+    await expect(preview(page)).toBeVisible();
+    w.found = NONE;
+    await expect(preview(page)).toBeHidden(EXPECT);
+    await expect(button(page)).toBeVisible();
+  });
+
+  test('the old Assistant\'s app moves to its new session card', async ({ page }) => {
+    const w = await home(page, [app('stub', true)]);
+    await expect(preview(page)).toBeVisible(EXPECT);
+    w.found = NONE;
+    await expect(preview(page)).toBeHidden(EXPECT);
+    await setCards(page, 1);
+    await page.evaluate(() => {
+      document.querySelector('.sessions-list .session-card').dataset.sessionUuid = 'stub';
+      document.querySelector('.sessions-list .btn-preview').hidden = true;
+    });
+    await expect(cards(page).locator('.btn-preview')).toBeVisible(EXPECT);
+  });
+});
