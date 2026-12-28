@@ -3,7 +3,8 @@
 
 import { test, expect as slowExpect } from '@playwright/test';
 import { execFileSync } from 'node:child_process';
-import { login, openSessionViaPost, BASE_URL } from './_helpers/sessions.js';
+import net from 'node:net';
+import { login, openSessionViaPost, endSessions, BASE_URL } from './_helpers/sessions.js';
 
 const NAME = process.env.E2E_PORTAL;
 const OWNER = process.env.E2E_PORTAL_OWNER_URL;
@@ -180,6 +181,64 @@ test('saving a login does not take over the author the owner\'s repo sets', asyn
   expect(await guest.evaluate(() => JSON.parse(window.sweSecrets.getItem('swe-swe-creds:git.example.com'))))
     .toEqual({ username: 'ann-login', token: 'new-token', name: 'Ann', email: 'ann@example.com' });
   await guest.keyboard.press('Escape');
+});
+
+// Pages send saved secrets by themselves only on https or localhost, and
+// browsers encrypt only there too, so the guest's box is put on localhost.
+test('a teammate\'s session does not get the secrets saved here', async ({ browser }) => {
+  const { hostname, port } = new URL(GUEST);
+  const forward = net.createServer((from) => {
+    const to = net.connect(port, hostname);
+    for (const [a, b] of [[from, to], [to, from]]) a.on('error', () => b.destroy()).pipe(b);
+  });
+  await new Promise((resolve) => forward.listen(0, '127.0.0.1', resolve));
+  const context = await browser.newContext({ baseURL: `http://localhost:${forward.address().port}`, storageState: { cookies: [], origins: [] } });
+  try {
+    const page = await context.newPage();
+    let sent = [];
+    page.on('websocket', (ws) => ws.on('framesent', (f) => sent.push(String(f.payload))));
+    page.on('request', (r) => sent.push(r.url() + ' ' + (r.postData() || '')));
+    const sentText = () => sent.join('\n');
+    const reason = () => page.evaluate(() => window.terminalUI?._autoRestoreReason);
+    // The repo is trusted, so only "it is a teammate's" can hold them back.
+    const save = async () => {
+      await page.evaluate(() => {
+        const repo = window.location.origin + '|' + document.querySelector('terminal-ui').dataset.initSha;
+        localStorage.setItem('swe-swe-creds:git.example.com', JSON.stringify({ username: 'ann', token: 'FAKE-TOKEN' }));
+        localStorage.setItem('swe-swe:signing-key:SHA256:fake', JSON.stringify({ pem: 'FAKE-PEM', label: 'fake' }));
+        localStorage.setItem('swe-swe-env:' + repo, 'E2E_FAKE=FAKE-ENV');
+        localStorage.setItem('swe-swe:signing-trust:' + repo, JSON.stringify({ fingerprint: 'SHA256:fake', savedAt: Date.now() }));
+      });
+      sent = [];
+      await page.reload();
+      await expect.poll(reason).toBeTruthy();
+      expect(await page.evaluate(() => [window.sweSecrets.protection, window.sweSecrets.getItem('swe-swe-creds:git.example.com')]))
+        .toEqual(['encrypted', expect.stringContaining('FAKE-TOKEN')]);
+      expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toMatch(/FAKE-/);
+    };
+    await login(page);
+
+    // Our own session gets them: this test can see them being sent.
+    const own = await openSessionViaPost(page, { assistant: 'shell', session: 'terminal' });
+    await expect.poll(reason).toBeTruthy();
+    await save();
+    expect(await reason()).toBe('ok');
+    for (const secret of ['FAKE-TOKEN', 'FAKE-PEM', 'FAKE-ENV']) await expect.poll(sentText).toContain(secret);
+    await endSessions(page, [own]);
+
+    await page.goto('/');
+    await page.locator(`[data-team-session-uuid="${id}"] a.btn-join`).click();
+    await expect(page.locator('.terminal-ui__team-box')).toHaveText("On Owner's laptop");
+    await expect.poll(reason).toBeTruthy();
+    await save();
+    expect(await reason()).toBe('joined');
+    await page.waitForTimeout(2000);
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sentText()).not.toMatch(/FAKE-/);
+  } finally {
+    await context.close();
+    forward.close();
+  }
 });
 
 test('the guest types in the terminal and chats', async () => {

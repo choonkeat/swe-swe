@@ -90,19 +90,30 @@ test('secrets are encrypted by themselves, survive a changed password, and still
       await route.continue({ postData: JSON.stringify({ ...body, password: body.password ? body.password : earlier }) });
     });
     await tab.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('swe-swe-enc')).forEach((k) => localStorage.removeItem(k)));
-    await tab.evaluate(() => localStorage.setItem('swe-swe-creds:github.com', '{"username":"ann","token":"FAKE-TOKEN"}'));
+    await tab.evaluate(() => {
+      localStorage.setItem('swe-swe-creds:github.com', '{"username":"ann","token":"FAKE-TOKEN"}');
+      localStorage.setItem('swe-swe-server-env:' + window.location.origin, 'E2E_FAKE=VALUE');
+    });
     await tab.reload();
-    await expect.poll(disk).not.toContain('FAKE-TOKEN');
+    await expect.poll(disk).not.toMatch(/FAKE-TOKEN|E2E_FAKE/);
     await context.unroute('**/api/secret-key');
     await tab.goto('/?again#settings/secrets');
-    await expect(tab.locator('#secrets-locked-text')).toContainText('1 secret was saved with an earlier login password');
+    await expect(tab.locator('#secrets-locked-text')).toContainText('2 secrets were saved with an earlier login password');
+    // Applying other variables, without remembering them, keeps the locked ones.
+    await tab.click('[data-tab="env"]');
+    await expect(tab.locator('#server-env-pane .settings-env__status')).toContainText('cannot be read now');
+    await tab.fill('#server-env-pane textarea', 'E2E_ONCE=VALUE');
+    await tab.click('#server-env-pane .settings-env__apply');
+    await expect(tab.locator('#server-env-pane .settings-env__status')).toContainText('1 variable');
+    await tab.click('[data-tab="secrets"]');
+    await expect(tab.locator('#secrets-locked-text')).toContainText('2 secrets were saved');
     if (process.env.SHOT) await tab.screenshot({ path: process.env.SHOT.replace('.png', '-locked.png') });
     await tab.fill('#secrets-password', 'wrong');
     await tab.click('#secrets-unlock button');
     await expect(tab.locator('#secrets-status')).toHaveText('That password does not fit.');
     await tab.fill('#secrets-password', earlier);
     await tab.click('#secrets-unlock button');
-    await expect(tab.locator('#secrets-status')).toHaveText('Got 1 back.');
+    await expect(tab.locator('#secrets-status')).toHaveText('Got 2 back.');
     await expect(tab.locator('#secrets-locked')).toBeHidden();
     await tab.reload();
     await expect.poll(() => tab.evaluate(async () => {
