@@ -22,6 +22,7 @@ function show(section) {
         btn.setAttribute('aria-selected', String(active));
         if (active) btn.scrollIntoView({ block: 'nearest', inline: 'nearest' }); // a scrolling row on phones
     });
+    if (section === 'secrets') document.dispatchEvent(new CustomEvent('swe-swe-secrets-shown'));
     panel.querySelectorAll('.settings-panel__pane').forEach((pane) => {
         const active = pane.dataset.pane === section;
         pane.classList.toggle('settings-panel__pane--active', active);

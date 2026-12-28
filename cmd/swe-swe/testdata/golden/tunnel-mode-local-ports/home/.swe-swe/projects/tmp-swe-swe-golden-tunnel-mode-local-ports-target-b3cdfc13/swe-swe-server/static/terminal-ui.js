@@ -15,6 +15,7 @@ import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustom
 import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
 import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
+import { dropOldSigningCopy, forgetSigningKey, pickSigningKey, signingKeyInUse } from './modules/saved-secrets.js';
 import { DARK_XTERM_THEME, LIGHT_XTERM_THEME } from './theme-mode.js';
 import { teamSessionNotice, goneText, sharedLabel } from './modules/portal-view.js';
 import { isApplePlatform, copyHint, isCopyShortcut } from './modules/copy-keys.js';
@@ -3385,51 +3386,35 @@ class TerminalUI extends HTMLElement {
         }
     }
 
-    // Show/hide the "Forget on this device" button based on whether
-    // a trust entry exists for this (origin, init_sha) pair.
+    // "Forget on this device" shows while there is something to forget: this
+    // repo's consent, or a saved key no other repo here uses.
     _refreshSigningForgetButton() {
-        const panel = this.querySelector('.settings-panel');
-        if (!panel) return;
-        const btn = panel.querySelector('#settings-cred-signing-forget');
+        const btn = this.querySelector('#settings-cred-signing-forget');
         if (!btn) return;
-        const initSha = this.dataset.initSha || '';
-        const trust = initSha ? this._readSigningTrust(initSha) : null;
-        btn.hidden = !(trust && !this._signingTrustExpired(trust));
+        const key = this._savedSigningKey();
+        btn.hidden = !(this._isTrustedForRepo() || (key && !signingKeyInUse(localStorage, key.fingerprint)));
     }
 
     _forgetSigningKeyOnThisDevice() {
-        const initSha = this.dataset.initSha || '';
-        if (!initSha) return;
-        const trust = this._readSigningTrust(initSha);
-        this._clearSigningTrust(initSha);
-        // Best-effort: also clear the key blob if no other trust entry
-        // references this fingerprint. Walk all swe-swe:signing-trust:*
-        // keys looking for any survivor pointing at the same fingerprint.
-        if (trust && trust.fingerprint) {
-            let othersRefer = false;
-            try {
-                for (let i = 0; i < localStorage.length; i++) {
-                    const k = localStorage.key(i);
-                    if (!k || !k.startsWith('swe-swe:signing-trust:')) continue;
-                    const raw = localStorage.getItem(k);
-                    if (!raw) continue;
-                    try {
-                        const v = JSON.parse(raw);
-                        if (v && v.fingerprint === trust.fingerprint) {
-                            othersRefer = true;
-                            break;
-                        }
-                    } catch (e) {}
-                }
-            } catch (e) { othersRefer = true; }
-            if (!othersRefer) {
-                try { localStorage.removeItem(this._signingKeyByFpKey(trust.fingerprint)); } catch (e) {}
-            }
+        const key = this._savedSigningKey();
+        this._clearSigningTrust(this.dataset.initSha || '');
+        // A save still waiting for the server's answer must not bring it back.
+        this._signingPendingSave = null;
+        const keep = !!key && signingKeyInUse(localStorage, key.fingerprint);
+        if (key && !keep) {
+            try { forgetSigningKey(localStorage, key); } catch (e) {}
+            ['key', 'label', 'passphrase'].forEach((f) => {
+                const input = this.querySelector('#settings-cred-signing-' + f);
+                if (input) input.value = '';
+            });
         }
         this._refreshSigningForgetButton();
+        this._refreshTrustControls();
         const sigStatus = this.querySelector('#settings-cred-signing-status');
         if (sigStatus) {
-            sigStatus.textContent = 'Forgotten on this device. Re-save to trust again.';
+            sigStatus.textContent = keep
+                ? 'No longer sent for this repo. The key stays saved: another repo in this browser uses it.'
+                : 'Forgotten on this device. Re-save to trust again.';
             sigStatus.removeAttribute('data-state');
         }
     }
@@ -4028,9 +4013,8 @@ class TerminalUI extends HTMLElement {
             }
             return;
         }
-        this._writeSigningLocal({ privateKey: signingKey, label: signingLabel });
         // Stash the just-pasted PEM so the signing_key_stored handler can
-        // persist it under the fingerprint slot for auto-restore. The
+        // persist it under its fingerprint, which only the server works out. The
         // user could have closed the Settings panel by the time the ack
         // arrives, so reading from the form again is unreliable.
         if (!this._sendAwaitingAck({
@@ -4063,11 +4047,13 @@ class TerminalUI extends HTMLElement {
         if (this._signingPendingSave && this._signingPendingSave.pem) {
             this._writeSigningKeyByFp(fingerprint, this._signingPendingSave);
             this._signingPendingSave = null;
+            try { dropOldSigningCopy(localStorage); } catch (e) {}
         }
         // If this browser is already trusted for this repo, bind the new
         // fingerprint straight into that entry. The user consented once, for
         // this repo; making them consent again per key is what left people
         // with HTTPS auto-restoring while the signing key silently did not.
+        this._refreshSigningForgetButton();
         const initSha = this.dataset.initSha || '';
         if (!initSha || !this._signingAutoSendSafe()) return;
         const existing = this._readSigningTrust(initSha);
@@ -4120,13 +4106,10 @@ class TerminalUI extends HTMLElement {
 
     // localStorage layout for signing:
     //
-    //   swe-swe-signing:default
-    //     Legacy single-bag layout (kept so the textarea rehydrate
-    //     path in renderSettingsPanel keeps working). { privateKey, label }
-    //
     //   swe-swe:signing-key:<fingerprint>
     //     One entry per ed25519 key seen. { pem, label, fingerprint, savedAt }
     //     savedAt is ms-since-epoch for the 90-day TTL check.
+    //     Older versions kept a second copy: modules/saved-secrets.js.
     //
     //   swe-swe:signing-trust:<origin>|<init_sha>
     //     One entry per (this browser, this server, this repo).
@@ -4144,31 +4127,21 @@ class TerminalUI extends HTMLElement {
     // require the user to retype the passphrase the first time per
     // browser; once we hand the parsed key to the server, it stays in
     // server memory for the lifetime of the session.
-    _signingLocalKey() {
-        return 'swe-swe-signing:default';
-    }
     _signingKeyByFpKey(fp) {
         return 'swe-swe:signing-key:' + fp;
     }
     _signingTrustKey(initSha) {
         return 'swe-swe:signing-trust:' + window.location.origin + '|' + initSha;
     }
-    _readSigningLocal() {
+    // The saved key the SSH pane shows, or null.
+    _savedSigningKey() {
         try {
-            const raw = localStorage.getItem(this._signingLocalKey());
-            return raw ? JSON.parse(raw) : null;
+            dropOldSigningCopy(localStorage);
+            const trust = this._readSigningTrust(this.dataset.initSha || '');
+            return pickSigningKey(localStorage, [trust && trust.fingerprint, this._signingFingerprint]);
         } catch (e) {
             return null;
         }
-    }
-    _writeSigningLocal(bag) {
-        try {
-            const payload = {
-                privateKey: bag.privateKey || '',
-                label: bag.label || '',
-            };
-            localStorage.setItem(this._signingLocalKey(), JSON.stringify(payload));
-        } catch (e) {}
     }
     _readSigningKeyByFp(fp) {
         if (!fp) return null;
@@ -4406,7 +4379,7 @@ class TerminalUI extends HTMLElement {
         else if (!safe) reason = AUTOSEND_REASON.INSECURE;
         else if (!on) reason = AUTOSEND_REASON.UNTRUSTED;
         else reason = '';
-        const haveSecrets = this._storedCredHosts().length > 0 || !!this._readSigningLocal();
+        const haveSecrets = this._storedCredHosts().length > 0 || !!this._savedSigningKey();
         const text = haveSecrets ? autoRestoreHint(reason) : '';
         ['#settings-cred-autorestore-hint', '#settings-cred-signing-autorestore-hint'].forEach((sel) => {
             const el = panel.querySelector(sel);
@@ -4942,9 +4915,9 @@ class TerminalUI extends HTMLElement {
         const sigKey = panel.querySelector('#settings-cred-signing-key');
         const sigLabel = panel.querySelector('#settings-cred-signing-label');
         const sigPass = panel.querySelector('#settings-cred-signing-passphrase');
-        const sigBag = this._readSigningLocal();
-        if (sigKey && sigBag) sigKey.value = sigBag.privateKey || '';
-        if (sigLabel && sigBag) sigLabel.value = sigBag.label || '';
+        const saved = this._savedSigningKey();
+        if (sigKey && saved) sigKey.value = saved.pem;
+        if (sigLabel && saved) sigLabel.value = saved.label;
         if (sigPass) sigPass.value = '';
         this._refreshSigningStatus();
     }

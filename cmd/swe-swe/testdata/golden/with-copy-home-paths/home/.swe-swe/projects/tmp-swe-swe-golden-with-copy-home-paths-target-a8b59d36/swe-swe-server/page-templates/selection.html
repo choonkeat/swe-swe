@@ -2779,6 +2779,9 @@
                     <button class="settings-panel__nav-item" role="tab" type="button" data-tab="appearance" aria-selected="false">
                         <span class="settings-panel__nav-label">Appearance</span>
                     </button>
+                    <button class="settings-panel__nav-item" role="tab" type="button" data-tab="secrets" aria-selected="false">
+                        <span class="settings-panel__nav-label">Saved secrets</span>
+                    </button>
                     <span class="settings-panel__nav-section">Team</span>
                     <button class="settings-panel__nav-item" role="tab" type="button" data-tab="team" aria-selected="false">
                         <span class="settings-panel__nav-label">Team portal</span>
@@ -2821,6 +2824,13 @@
                                 </div>
                             </div>
                         </div>
+                    </section>
+                    <section class="settings-panel__pane" data-pane="secrets" role="tabpanel" hidden>
+                        <h3 class="settings-panel__pane-title">Saved secrets</h3>
+                        <p class="settings-panel__pane-sub">What this browser remembers for you, at this address.</p>
+                        <ul class="settings-panel__pane-sub" id="secrets-list" style="padding-left: 18px;"></ul>
+                        <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="secrets-forget">Forget all secrets saved in this browser</button>
+                        <div class="settings-env__status" id="secrets-status" role="status"></div>
                     </section>
                     <section class="settings-panel__pane" data-pane="team" role="tabpanel" id="portal-pane" hidden>
                         <h3 class="settings-panel__pane-title">Team portal</h3>
@@ -3228,6 +3238,7 @@
     <script type="module" src="/homepage-theme.js"></script>
     <script type="module" src="/homepage-settings.js"></script>
     <script type="module" src="/homepage-change.js"></script>
+    <script type="module" src="/homepage-secrets.js"></script>
     <script type="module" src="/update-check.js"></script>
     <script type="module" src="/whats-new.js"></script>
     <script type="module" src="/homepage-assistant.js"></script>
