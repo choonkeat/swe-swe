@@ -1,7 +1,12 @@
 # Lock shared sessions to their own repo
 
-Status: plan, not started. Phase 0 (password fix, sharing warning) is commit
-f70a9ebcd on branch `fix/session-password-leak`.
+Status: **dropped 2026-12-28**. Phase 0 (password fix, sharing warning) stays.
+Phases 1 and 2 were built, merged and reverted, because the lock got in the
+owner's way too; guest access is to be redesigned separately. Phase 3 (swe-swe
+tools, helpers, git push) was finished but never merged. All of it, with the
+full version of this file and what it cost the owner, is on branch
+`feat/lock-shared-sessions-3` (c01f953380). To bring it back, revert the two
+revert commits first: merging that branch alone does not restore phases 1 and 2.
 
 ## Problem
 
