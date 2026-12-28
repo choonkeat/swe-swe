@@ -23,6 +23,14 @@ const primaryColor = getEffectivePrimaryColor({
 
 applyTheme(primaryColor);
 
+// The server color was changed in another tab; this session or its repo may have
+// a color of its own.
+window.addEventListener('storage', (e) => {
+    if (e.key === COLOR_STORAGE_KEYS.SERVER_DEFAULT) {
+        applyTheme(getEffectivePrimaryColor({ sessionId, repoType: whereKey || undefined, urlParam: urlColor, fallback: '#7c3aed' }));
+    }
+});
+
 // If color came from URL, save it for this session
 if (urlColor && sessionId) {
     saveColorPreference(COLOR_STORAGE_KEYS.SESSION_PREFIX + sessionId, primaryColor);

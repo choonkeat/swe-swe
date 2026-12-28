@@ -80,7 +80,7 @@ export function setThemeMode(mode) {
     applyMode(mode);
 }
 
-/** Initialise theme: apply stored pref and listen for OS changes. */
+/** Initialise theme: apply stored pref and follow the OS and other tabs. */
 export function initThemeMode() {
     const mode = getStoredMode();
     applyMode(mode);
@@ -89,5 +89,8 @@ export function initThemeMode() {
         if (getStoredMode() === THEME_MODES.SYSTEM) {
             applyMode(THEME_MODES.SYSTEM);
         }
+    });
+    window.addEventListener('storage', (e) => { // changed in another tab
+        if (e.key === THEME_STORAGE_KEY) applyMode(getStoredMode());
     });
 }

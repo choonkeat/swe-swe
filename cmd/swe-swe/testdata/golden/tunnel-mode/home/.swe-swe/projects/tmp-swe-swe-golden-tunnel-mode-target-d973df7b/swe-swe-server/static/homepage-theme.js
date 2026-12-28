@@ -43,7 +43,7 @@ PRESET_COLORS.forEach(color => {
     colorPresets.appendChild(btn);
 });
 
-function selectColor(color) {
+export function selectColor(color) {
     // Update UI
     colorInput.value = color;
     colorHex.value = color;
@@ -74,6 +74,11 @@ themeToggle.addEventListener('click', (e) => {
     if (!btn) return;
     setThemeMode(btn.dataset.mode);
     showThemeMode();
+});
+
+// Changed in another tab. (theme-mode.js follows the theme by itself.)
+window.addEventListener('storage', (e) => {
+    if (e.key === COLOR_STORAGE_KEYS.SERVER_DEFAULT) applyTheme(getEffectivePrimaryColor({ fallback: DEFAULT_COLOR }));
 });
 
 // Called when Settings opens: another tab may have changed either.
