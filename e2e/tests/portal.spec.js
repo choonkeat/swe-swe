@@ -471,6 +471,88 @@ test('unsharing and ending are told apart', async () => {
   await expect(gone()).toContainText("It has ended on Owner's laptop", { timeout: 30_000 });
 });
 
+test('recordings of shared sessions are on every homepage', async () => {
+  const recording = async (page, name) => {
+    const { recordings } = await (await page.request.get('/api/recording/list')).json();
+    return recordings.find((r) => r.name === name)?.uuid;
+  };
+  // The page is there before the server has made its session.
+  const shareNew = (page, uuid) => expect(() => post(page, `/api/portal/share?session=${uuid}`, { shared: true })).toPass();
+  const listed = (page, uuid) => page.locator(`[data-team-recording-uuid="${uuid}"]`);
+  // The owner's, whose session ended above, and one of the host's own.
+  const rec = await recording(owner, 'portal-e2e');
+  const hubId = await openSessionViaPost(hub, { assistant: 'shell', session: 'terminal', name: 'hub-e2e' });
+  await hub.locator('.terminal-ui__terminal').waitFor();
+  await type(hub, 'echo from-the-hub');
+  await shareNew(hub, hubId);
+  const hubRec = await recording(hub, 'hub-e2e');
+  // And one that is unticked before its end.
+  const privateId = await openSessionViaPost(owner, { assistant: 'shell', session: 'terminal', name: 'private-e2e' });
+  await owner.locator('.terminal-ui__terminal').waitFor();
+  await shareNew(owner, privateId);
+  await post(owner, `/api/portal/share?session=${privateId}`, { shared: false });
+  const privateRec = await recording(owner, 'private-e2e');
+  for (const page of [hub, owner, guest]) await page.goto('/');
+  await expect(listed(guest, hubRec)).toHaveCount(0); // still running
+  await hub.request.post(`/api/session/${hubId}/end`);
+  await owner.request.post(`/api/session/${privateId}/end`);
+
+  for (const page of [hub, guest]) await expect(listed(page, rec)).toContainText("On Owner's laptop");
+  for (const page of [owner, guest]) await expect(listed(page, hubRec)).toContainText('On Hub');
+  await expect(guest.locator('#team-recordings-title')).toHaveText(`Recordings shared on ${HUB}`);
+  await expect(listed(owner, rec)).toHaveCount(0); // among its own, not here
+  await guest.waitForTimeout(6000); // two rounds of the lists
+  await expect(guest.locator('[data-team-recording-uuid]')).toHaveCount(2);
+  expect((await guest.request.get(`/recording/${privateRec}`)).status()).toBe(404);
+  await guest.locator('#team-recordings').scrollIntoViewIfNeeded();
+  await guest.screenshot({ path: test.info().outputPath('team-recordings.png') });
+  await guest.setViewportSize({ width: 390, height: 844 });
+  await guest.locator('#team-recordings').scrollIntoViewIfNeeded();
+  await guest.screenshot({ path: test.info().outputPath('team-recordings-phone.png') });
+  await guest.setViewportSize({ width: 1280, height: 720 });
+
+  await listed(guest, rec).getByRole('link', { name: 'Chat' }).click();
+  await expect(guest.getByText('hello from the guest').first()).toBeVisible();
+  await guest.screenshot({ path: test.info().outputPath('team-recording-chat.png') });
+  await guest.goto('/');
+  const log = guest.waitForResponse((r) => r.url().endsWith('/session.log'));
+  await listed(guest, hubRec).getByRole('link', { name: 'Agent' }).click();
+  expect(await (await log).text()).toContain('from-the-hub');
+  await expect(guest.locator('.xterm').first()).toBeVisible();
+
+  // Anyone stops the sharing: a guest that of the hub's, the owner its own.
+  await guest.goto('/');
+  const own = (page, uuid) => page.locator(`.recording-card[data-uuid="${uuid}"]`);
+  await owner.goto('/');
+  await hub.goto('/');
+  await expect(own(owner, rec)).toContainText(`Shared on ${HUB}`);
+  await expect(own(owner, privateRec)).not.toContainText('Shared on');
+  await expect(own(hub, hubRec)).toContainText(`Shared on ${HUB}`);
+  await own(owner, rec).scrollIntoViewIfNeeded();
+  await owner.screenshot({ path: test.info().outputPath('own-recording-shared.png') });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await own(owner, rec).scrollIntoViewIfNeeded();
+  await owner.screenshot({ path: test.info().outputPath('own-recording-shared-phone.png') });
+  await owner.setViewportSize({ width: 1280, height: 720 });
+  const stop = (card) => card.getByRole('button', { name: 'Stop sharing' }).click();
+  await guest.evaluate(() => { window.confirm = () => false; }); // Cancel
+  await stop(listed(guest, hubRec));
+  await guest.waitForTimeout(4000);
+  await expect(listed(guest, hubRec)).toBeVisible();
+  await guest.goto('/');
+  await stop(listed(guest, hubRec));
+  for (const page of [guest, owner]) await expect(listed(page, hubRec)).toHaveCount(0);
+  await expect(own(hub, hubRec)).toBeVisible();
+  await expect(own(hub, hubRec)).not.toContainText('Shared on');
+  expect((await guest.request.get(`/recording/${hubRec}`)).status()).toBe(404);
+  expect((await hub.request.get(`/recording/${hubRec}`)).ok()).toBe(true);
+  await stop(own(owner, rec));
+  await expect(own(owner, rec)).not.toContainText('Shared on');
+  for (const page of [guest, hub]) await expect(listed(page, rec)).toHaveCount(0);
+  await guest.waitForTimeout(6000); // nor does the next list bring them back
+  await expect(guest.locator('[data-team-recording-uuid]')).toHaveCount(0);
+});
+
 test('a new join link shuts out the old one, and says so', async () => {
   // The restart above did not log this page out, but its page is old.
   await hub.goto('/');

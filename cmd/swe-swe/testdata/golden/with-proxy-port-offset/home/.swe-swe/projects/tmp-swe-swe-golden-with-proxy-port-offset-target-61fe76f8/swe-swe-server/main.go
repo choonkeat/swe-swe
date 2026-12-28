@@ -445,6 +445,9 @@ type RecordingMetadata struct {
 	// conversation (Ask aside / create_session first_message). Not ParentUUID:
 	// that means a terminal child sharing the parent's ports.
 	OriginUUID string `json:"origin_uuid,omitempty"`
+	// SharedOn is Session.SharedOn, kept after the end: teammates on that team
+	// portal can play the recording. See portal_recordings.go.
+	SharedOn string `json:"shared_on,omitempty"`
 }
 
 // Visitor represents a client that joined the session
@@ -3160,35 +3163,7 @@ func main() {
 
 		// Recording playback page and raw session data
 		if strings.HasPrefix(r.URL.Path, "/recording/") {
-			path := strings.TrimPrefix(r.URL.Path, "/recording/")
-			if path == "" {
-				http.Redirect(w, r, "/", http.StatusFound)
-				return
-			}
-
-			// Serve chat events JSONL file
-			if strings.HasSuffix(path, "/chat.events.jsonl") {
-				parentUUID := strings.TrimSuffix(path, "/chat.events.jsonl")
-				handleChatEventsFile(w, r, parentUUID)
-				return
-			}
-
-			// Serve chat playback page
-			if strings.HasSuffix(path, "/chat") {
-				parentUUID := strings.TrimSuffix(path, "/chat")
-				handleChatPlaybackPage(w, r, parentUUID)
-				return
-			}
-
-			// Serve raw session.log for streaming
-			if strings.HasSuffix(path, "/session.log") {
-				recordingUUID := strings.TrimSuffix(path, "/session.log")
-				handleRecordingSessionLog(w, r, recordingUUID)
-				return
-			}
-
-			// Serve streaming HTML page
-			handleRecordingPage(w, r, path)
+			serveRecordingRoute(w, r)
 			return
 		}
 
@@ -5224,6 +5199,8 @@ func cacheRootRecordingSummary(logPath string) {
 	}
 	terminalSummary := extractSummaryFromBytes(buf)
 
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
 	metadataPath := recordingsDir + "/session-" + uuidStr + ".metadata.json"
 	metaBytes, err := os.ReadFile(metadataPath)
 	if err != nil {
@@ -6080,6 +6057,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 			ExtraArgs:      p.ExtraArgs,
 			AgentSessionID: agentSessionID,
 			OriginUUID:     p.OriginUUID,
+			SharedOn:       sharedOn,
 		},
 	}
 	sessions[p.UUID] = sess
@@ -8402,6 +8380,39 @@ func handleChatPlaybackPage(w http.ResponseWriter, r *http.Request, parentUUID s
   <script>startPlaybackMode(%q);</script>
 </body>
 </html>`, title, string(cssData), string(canvasJS), string(appJS), eventsURL)
+}
+
+// serveRecordingRoute serves everything below /recording/.
+func serveRecordingRoute(w http.ResponseWriter, r *http.Request) {
+	path := strings.TrimPrefix(r.URL.Path, "/recording/")
+	if path == "" {
+		http.Redirect(w, r, "/", http.StatusFound)
+		return
+	}
+
+	// Serve chat events JSONL file
+	if strings.HasSuffix(path, "/chat.events.jsonl") {
+		parentUUID := strings.TrimSuffix(path, "/chat.events.jsonl")
+		handleChatEventsFile(w, r, parentUUID)
+		return
+	}
+
+	// Serve chat playback page
+	if strings.HasSuffix(path, "/chat") {
+		parentUUID := strings.TrimSuffix(path, "/chat")
+		handleChatPlaybackPage(w, r, parentUUID)
+		return
+	}
+
+	// Serve raw session.log for streaming
+	if strings.HasSuffix(path, "/session.log") {
+		recordingUUID := strings.TrimSuffix(path, "/session.log")
+		handleRecordingSessionLog(w, r, recordingUUID)
+		return
+	}
+
+	// Serve streaming HTML page
+	handleRecordingPage(w, r, path)
 }
 
 func handleRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID string) {
@@ -11489,6 +11500,8 @@ func handleDeleteRecording(w http.ResponseWriter, r *http.Request, uuid string) 
 func handleKeepRecording(w http.ResponseWriter, r *http.Request, uuid string) {
 	metadataPath := recordingsDir + "/session-" + uuid + ".metadata.json"
 
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
 	// Read existing metadata
 	metaData, err := os.ReadFile(metadataPath)
 	if err != nil {
@@ -11573,6 +11586,8 @@ func handleRenameRecording(w http.ResponseWriter, r *http.Request, uuid string) 
 
 	metadataPath := recordingsDir + "/session-" + uuid + ".metadata.json"
 
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
 	// Read existing metadata
 	metaData, err := os.ReadFile(metadataPath)
 	if err != nil {

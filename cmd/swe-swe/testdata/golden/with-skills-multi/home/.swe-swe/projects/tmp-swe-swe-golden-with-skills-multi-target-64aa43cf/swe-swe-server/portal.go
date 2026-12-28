@@ -33,6 +33,9 @@ type portalOptions struct {
 	// How often to look for changes in this box's shared sessions, and how.
 	refreshEvery time.Duration
 	listOwn      func(*portal) []portalSession
+	// The same for recordings, and whether this box has one of its own.
+	listRecordings func(*portal) []portalRecording
+	hasRecording   func(string) bool
 	// findSession looks up a session of this box's own.
 	findSession func(string) *Session
 	// How long after connecting a missing session may still turn up.
@@ -48,6 +51,7 @@ func defaultPortalOptions() portalOptions {
 		limiter: authLoginLimiter,
 
 		refreshEvery: 2 * time.Second, listOwn: listSharedSessions,
+		listRecordings: listSharedRecordings, hasRecording: hasLocalRecording,
 		findSession: findLocalSession, settleAfter: 45 * time.Second, version: Version,
 	}
 }
@@ -67,11 +71,13 @@ type portal struct {
 	// See portal_share.go.
 	own       []portalSession // what this box shares
 	ownListed bool            // own has been read since the last change
-	wasShared map[string]bool // ours that left the list; guests may ask why
-	changed   chan struct{}   // closed and replaced when any list changes
-	refreshCh chan struct{}
-	stopWatch context.CancelFunc // nil when off
-	choicesMu sync.Mutex         // guards the choices file
+	// Our shared recordings: portal_recordings.go.
+	ownRecordings []portalRecording
+	wasShared     map[string]bool // ours that left the list; guests may ask why
+	changed       chan struct{}   // closed and replaced when any list changes
+	refreshCh     chan struct{}
+	stopWatch     context.CancelFunc // nil when off
+	choicesMu     sync.Mutex         // guards the choices file
 
 	// Serving our sessions to other boxes: portal_owner.go.
 	ownerServer *http.Server
@@ -170,7 +176,7 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	if p.stopWatch != nil {
 		p.stopWatch()
 	}
-	p.state, p.member, p.own, p.ownListed, p.stopWatch = st, nil, nil, false, nil
+	p.state, p.member, p.own, p.ownRecordings, p.ownListed, p.stopWatch = st, nil, nil, nil, false, nil
 	p.changedLocked()
 	p.startLocked()
 	p.mu.Unlock()
@@ -292,6 +298,8 @@ type portalStatus struct {
 	Sessions []teamSession `json:"sessions"`
 	// Shared are the uuids of this box's own shared sessions.
 	Shared []string `json:"shared"`
+	// RecordingsTag changes when GET /api/portal/recordings does.
+	RecordingsTag string `json:"recordings_tag,omitempty"`
 }
 
 func (p *portal) status() portalStatus {
@@ -303,6 +311,7 @@ func (p *portal) status() portalStatus {
 		Hostname: portalHostname(p.state.Address),
 		Version:  p.opts.version, Protocol: portalProtocol,
 		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(), Shared: shared,
+		RecordingsTag: p.sharedRecordingsLocked().Tag,
 	}
 	switch p.state.Role {
 	case portalHost:
@@ -326,6 +335,8 @@ func (p *portal) status() portalStatus {
 // handleAPI serves the settings, behind the normal login:
 //
 //	GET  /api/portal                               -> portalStatus
+//	GET  /api/portal/recordings                    -> sharedRecordings
+//	POST /api/portal/recordings/{uuid}/unshare     -> stop sharing it, whoever's it is
 //	POST /api/portal/host  {"address", "name"}     -> portalStatus
 //	POST /api/portal/join  {"link", "name"}        -> portalStatus
 //	POST /api/portal/name  {"name"}                -> portalStatus, renamed
@@ -345,12 +356,19 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 
 	action := strings.TrimPrefix(strings.TrimPrefix(r.URL.Path, "/api/portal"), "/")
 	wantMethod := http.MethodPost
-	if action == "" {
+	if action == "" || action == "recordings" {
 		wantMethod = http.MethodGet
 	}
 	if r.Method != wantMethod {
 		fail(http.StatusMethodNotAllowed, errors.New("method not allowed"))
 		return
+	}
+
+	if rest, ok := strings.CutPrefix(action, "recordings/"); ok {
+		if id := recordingToUnshare(rest); id != "" {
+			p.handleUnshareRecording(w, r, id)
+			return
+		}
 	}
 
 	var body struct{ Address, Link, Name string }
@@ -364,6 +382,12 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch action {
 	case "":
+	case "recordings":
+		p.mu.Lock()
+		list := p.sharedRecordingsLocked()
+		p.mu.Unlock()
+		json.NewEncoder(w).Encode(list)
+		return
 	case "host":
 		address, perr := parsePortalAddress(body.Address)
 		if perr != nil {

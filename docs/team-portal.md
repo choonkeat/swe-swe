@@ -82,6 +82,28 @@ the owner's swe-swe is recent enough to say so.
   changed the preview ports), **New Session** and **Join Session** are disabled,
   and the homepage offers **Leave** on the sessions you have open.
 
+## Recordings of shared sessions
+
+When a shared session ends, its recording is listed on everyone's homepage
+under **Recordings shared on {address}**, with the name of the machine it is on.
+**Chat**, **Terminal** and **Agent** play what was recorded. This takes up no
+place on your machine.
+
+- **The recording covers the whole session**, also what happened before you
+  shared it. To keep it private, untick **Shared on {address}** before the
+  session ends. If a session stops by itself, by a crash or a restart, what was
+  ticked then counts.
+- The recording stays on its owner's machine and plays from there, so it is
+  listed only while that machine is connected.
+- **Stop sharing** on the recording's card takes it off everyone's homepage.
+  Anyone on the portal can do this, for any recording. It cannot be shared
+  again after that. The owner's machine keeps the recording.
+- Only the owner can keep, rename, delete or resume it. When it is deleted, by
+  hand or after the usual 14 days, it is gone for everyone.
+- Up to 200 recordings per machine are listed, the newest first.
+- The owner's machine, the host and yours all need a swe-swe that has this.
+  Recordings made before the owner's machine got it are not listed.
+
 ## When something is wrong
 
 | Message | What to do |

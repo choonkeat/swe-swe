@@ -105,11 +105,11 @@ func (p *portal) watchOwn(ctx context.Context) {
 func (p *portal) refreshOwn() {
 	// Outside p.mu: listing takes sessionsMu, which others hold while they
 	// take p.mu.
-	own := p.opts.listOwn(p)
+	own, recordings := p.opts.listOwn(p), p.opts.listRecordings(p)
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.state.Role == portalOff {
-		own = nil
+		own, recordings = nil, nil
 	}
 	if len(own) > portalMaxShared {
 		own = own[:portalMaxShared]
@@ -124,13 +124,22 @@ func (p *portal) refreshOwn() {
 		p.own, p.ownListed = own, true
 		p.changedLocked()
 	}
+	if !reflect.DeepEqual(recordings, p.ownRecordings) {
+		p.ownRecordings = recordings
+		p.changedLocked()
+	}
 }
 
 // receive handles a list from the other end of l. It runs in the link's read
 // loop, so it only stores.
 func (p *portal) receive(l *portalLink, ctl tunnelControl) {
-	if ctl.Op != "sessions" {
+	switch ctl.Op {
+	case "sessions":
+	case "recordings":
+		p.receiveRecordings(l, ctl)
 		return
+	default:
+		return // from a newer box
 	}
 	list := cleanPortalSessions(ctl.Sessions)
 	p.mu.Lock()
@@ -180,22 +189,26 @@ func sortPortalSessions(list []portalSession) {
 	})
 }
 
-// sendLists sends the current list over l now and after every change, until
+// sendLists sends the current lists over l now and after every change, until
 // done closes or the link fails.
 func (p *portal) sendLists(l *portalLink, done <-chan struct{}) {
-	var sent tunnelControl
+	var sent [2]tunnelControl // sessions, recordings: each only when it changed
 	for {
 		p.mu.Lock()
-		list, changed, ready, name := p.outgoingLocked(), p.changed, p.ownListed, l.peer.Name
+		lists := [2]tunnelControl{p.outgoingLocked(), p.outgoingRecordingsLocked()}
+		changed, ready, name := p.changed, p.ownListed, l.peer.Name
 		p.mu.Unlock()
 		// Not before our own sessions were read: an empty list means "ended".
-		if ready && !reflect.DeepEqual(list, sent) {
+		for i, list := range lists {
+			if !ready || reflect.DeepEqual(list, sent[i]) {
+				continue
+			}
 			if err := l.mux.writeControl(list); err != nil {
-				log.Printf("team portal: could not send the session list to %q: %v", name, err)
+				log.Printf("team portal: could not send the list of %s to %q: %v", list.Op, name, err)
 				l.mux.close()
 				return
 			}
-			sent = list
+			sent[i] = list
 		}
 		select {
 		case <-done:
@@ -448,8 +461,14 @@ func (p *portal) setSessionShared(sess *Session, shared bool) {
 	if shared {
 		sess.SharedOn = hostname
 	}
+	if sess.Metadata != nil { // its recording goes the same way
+		sess.Metadata.SharedOn = sess.SharedOn
+	}
 	workDir := sess.WorkDir
 	sess.mu.Unlock()
+	if err := sess.saveMetadata(); err != nil {
+		log.Printf("team portal: could not save whether the recording of session %s is shared: %v", sess.UUID, err)
+	}
 	p.rememberShared(hostname, workDir, shared)
 	p.refreshSoon()
 }

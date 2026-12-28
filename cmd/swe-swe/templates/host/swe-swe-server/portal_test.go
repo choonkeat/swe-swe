@@ -30,6 +30,8 @@ func fastPortalOptions() portalOptions {
 	o.retryMin, o.retryMax = 5*time.Millisecond, 20*time.Millisecond
 	o.refreshEvery = 5 * time.Millisecond
 	o.limiter = &authRateLimiter{attempts: map[string][]time.Time{}}
+	// recordingsDir is swapped by many tests; see readsRecordings.
+	o.listRecordings = func(*portal) []portalRecording { return nil }
 	return o
 }
 

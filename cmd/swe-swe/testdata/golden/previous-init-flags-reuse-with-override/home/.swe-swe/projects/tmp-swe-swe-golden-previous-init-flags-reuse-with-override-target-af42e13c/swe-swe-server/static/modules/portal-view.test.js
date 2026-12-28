@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
+import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -113,4 +113,27 @@ test('settings mention a box that speaks another protocol', () => {
     assert.match(portalSummary({ role: 'host', hostname: 'h', protocol: 1, version: '2.0', boxes }), /Ben runs swe-swe 3\.0, this machine runs 2\.0/);
     assert.doesNotMatch(portalSummary({ role: 'host', hostname: 'h', protocol: 1, version: '2.5', boxes: boxes.slice(0, 1) }), /runs swe-swe/);
     assert.match(portalSummary({ role: 'member', status: 'connected', hostname: 'h', protocol: 1, version: '2.0', boxes: boxes.slice(1) }), /Ben runs/);
+});
+
+test('a recording has a link for each thing it recorded', () => {
+    assert.deepEqual(recordingLinks({ uuid: 'r', terminals: ['t1', 't2'], chat: true }), [
+        { label: 'Terminal', href: '/recording/r-t1' },
+        { label: 'Terminal', href: '/recording/r-t2' },
+        { label: 'Chat', href: '/recording/r/chat' },
+        { label: 'Agent', href: '/recording/r' },
+    ]);
+    assert.deepEqual(recordingLinks({ uuid: 'r' }), [{ label: 'Agent', href: '/recording/r' }]);
+});
+
+test('times read as on our own recordings', () => {
+    const now = Date.parse('2026-12-28T12:00:00Z');
+    for (const [mins, want] of [[-5, 'just now'], [0, 'just now'], [1, '1m ago'], [59, '59m ago'], [60, '1h ago'], [1439, '23h ago'], [1440, 'yesterday'], [2880, '2 days ago']]) {
+        assert.equal(timeAgo(new Date(now - mins * 60000).toISOString(), now), want);
+    }
+    assert.equal(timeAgo('', now), 'just now');
+});
+
+test('the question before unsharing says who keeps the recording', () => {
+    assert.match(stopSharingQuestion('Ann'), /for everyone .*not deleted: Ann keeps it/);
+    assert.match(stopSharingQuestion(''), /not deleted: this machine keeps it/);
 });

@@ -84,6 +84,7 @@ type joinRig struct {
 func noLocalSessions(o *portalOptions) {
 	o.findSession = func(string) *Session { return nil }
 	o.listOwn = func(*portal) []portalSession { return nil }
+	o.hasRecording = func(string) bool { return false }
 }
 
 // fakeAgentChat listens where a session's agent-chat would.
@@ -123,7 +124,7 @@ func fakeAgentChat(t *testing.T, port int) {
 	t.Cleanup(func() { srv.Close() })
 }
 
-func newJoinRig(t *testing.T) *joinRig {
+func newJoinRig(t *testing.T, tweakOwner ...func(*portalOptions)) *joinRig {
 	t.Helper()
 	t.Setenv("SWE_SWE_PASSWORD", portalTestPassword)
 	t.Setenv("HOME", t.TempDir())
@@ -161,7 +162,7 @@ func newJoinRig(t *testing.T) *joinRig {
 	fakeAgentChat(t, rig.sess.AgentChatPort)
 
 	rig.host, _ = hostTestPortal(t, "Hub", noLocalSessions)
-	rig.owner, rig.guest = newTestPortal(t), newTestPortal(t, noLocalSessions)
+	rig.owner, rig.guest = newTestPortal(t, tweakOwner...), newTestPortal(t, noLocalSessions)
 	joinTestPortal(t, rig.owner, rig.host.status().JoinLink, "Ann")
 	joinTestPortal(t, rig.guest, rig.host.status().JoinLink, "Ben")
 	rig.guestSrv = httptest.NewServer(joinMux(rig.guest))
