@@ -174,6 +174,10 @@ func (p *portal) serveOwner(w http.ResponseWriter, r *http.Request) {
 		p.serveOwnerRecording(w, r)
 		return
 	}
+	if strings.HasPrefix(path, portalRecordingPath) {
+		p.serveOwnerUnshare(w, r)
+		return
+	}
 	var id string
 	var serve func()
 	switch {

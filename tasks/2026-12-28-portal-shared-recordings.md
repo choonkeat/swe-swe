@@ -14,9 +14,11 @@ machine is connected. The host stores no copies.
 1. Listed = the session was still shared when it ended. Unticking the box
    before that keeps the recording private.
 2. The whole recording is shared, also what came before the box was ticked.
-3. View only: Chat, Terminal, Agent. Keep, Rename, Delete and Resume stay with
-   the owner. Viewing takes no session place.
+3. Chat, Terminal, Agent, and Stop sharing. Keep, Rename, Delete and Resume stay
+   with the owner. Viewing takes no session place.
 4. Recordings made before this version are not listed.
+5. Anyone on the portal can stop sharing any recording, for everyone (user
+   decision 2026-12-28). The owner keeps the file. Nothing shares it again.
 
 ## How
 
@@ -36,6 +38,10 @@ machine is connected. The host stores no copies.
   recording is a 404, and so is one deleted a moment ago.
 - The guest's box passes the same /recording/ URLs on for listed recordings, so
   the playback pages work unchanged. A recording of its own always wins.
+- Stop sharing: POST /api/portal/recordings/{uuid}/unshare. The guest's box asks
+  the owner's over the link; the owner's removes `shared_on` from the metadata.
+  Changes to a finished recording's metadata hold one lock, so a rename at the
+  same moment cannot bring `shared_on` back.
 - /api/portal is polled every 3 s and only carries a tag of the list; the page
   fetches /api/portal/recordings when the tag changes.
 

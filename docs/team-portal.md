@@ -95,6 +95,9 @@ place on your machine.
   ticked then counts.
 - The recording stays on its owner's machine and plays from there, so it is
   listed only while that machine is connected.
+- **Stop sharing** on the recording's card takes it off everyone's homepage.
+  Anyone on the portal can do this, for any recording. It cannot be shared
+  again after that. The owner's machine keeps the recording.
 - Only the owner can keep, rename, delete or resume it. When it is deleted, by
   hand or after the usual 14 days, it is gone for everyone.
 - Up to 200 recordings per machine are listed, the newest first.

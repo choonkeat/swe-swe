@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -325,5 +326,87 @@ func TestUnsharedBeforeTheEndStaysPrivate(t *testing.T) {
 	endSessionByUUID(rig.sess.UUID)
 	if got := listSharedRecordings(rig.owner); len(got) != 0 || rig.owner.recordingShared(rig.sess.RecordingUUID) {
 		t.Errorf("shared: %+v", got)
+	}
+}
+
+func TestAnyoneOnThePortalStopsSharing(t *testing.T) {
+	rig := newJoinRig(t, readsRecordings(t))
+	id := rig.sess.RecordingUUID
+	metaPath := filepath.Join(recordingsDir, "session-"+id+".metadata.json")
+	post := func(p *portal, id string) int {
+		rec := httptest.NewRecorder()
+		p.route(rec, httptest.NewRequest("POST", "/api/portal/recordings/"+id+"/unshare", nil))
+		return rec.Code
+	}
+	straight := func(method, id string) int {
+		rig.owner.mu.Lock()
+		boxID := rig.owner.state.BoxID
+		rig.owner.mu.Unlock()
+		req, _ := http.NewRequest(method, "http://"+boxID+portalRecordingPath+id+"/unshare", nil)
+		resp, err := rig.guest.transport.RoundTrip(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	// All boxes are in this process and see one folder.
+	for _, p := range []*portal{rig.guest, rig.host} {
+		p.opts.hasRecording = func(string) bool { return false }
+	}
+	if a, b := post(rig.guest, id), straight("POST", id); a != 404 || b != 404 {
+		t.Errorf("while the session runs: %d %d", a, b)
+	}
+	end := time.Now()
+	writeRecording(t, recA, "secret", &RecordingMetadata{Name: "other portal", StartedAt: end, EndedAt: &end, SharedOn: "other.example"})
+	if code := straight("POST", recA); code != 404 {
+		t.Errorf("not shared here: %d", code)
+	}
+
+	endSessionByUUID(rig.sess.UUID)
+	for name, p := range map[string]*portal{"the owner": rig.owner, "the host": rig.host, "a member": rig.guest} {
+		data, err := os.ReadFile(metaPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m map[string]any
+		json.Unmarshal(data, &m)
+		m["shared_on"], m["from_a_newer_version"] = rig.owner.hostname(), "kept"
+		data, _ = json.Marshal(m)
+		os.WriteFile(metaPath, data, 0644)
+		// Still in memory, as right after the end of its process.
+		over := exec.Command("true")
+		over.Run()
+		sess := &Session{RecordingUUID: id, RecordingPrefix: "session-" + id, Cmd: over, SharedOn: rig.owner.hostname(),
+			Metadata: &RecordingMetadata{UUID: id, SharedOn: rig.owner.hostname()}}
+		registerTestSession(t, rig.sess.UUID, sess)
+		rig.owner.refreshSoon()
+		eventually(t, "listed", func() bool {
+			return len(rig.guest.teamRecordings()) == 1 && len(rig.host.teamRecordings()) == 1 && rig.owner.status().RecordingsTag != ""
+		})
+		if code := straight("GET", id); code != 404 {
+			t.Errorf("GET: %d", code)
+		}
+		if code := post(p, id); code != 200 {
+			t.Errorf("%s: %d", name, code)
+		}
+		if data, _ = os.ReadFile(metaPath); strings.Contains(string(data), "shared_on") || !strings.Contains(string(data), "from_a_newer_version") {
+			t.Errorf("%s left %s", name, data)
+		}
+		if resolveLogPath("session-"+id) == "" {
+			t.Errorf("%s deleted the recording", name)
+		}
+		if code, _, _ := rig.get(t, "/recording/"+id+"/session.log"); code != 404 {
+			t.Errorf("%s: still plays: %d", name, code)
+		}
+		eventually(t, "gone everywhere", func() bool {
+			return len(rig.guest.teamRecordings()) == 0 && len(rig.host.teamRecordings()) == 0 && rig.owner.status().RecordingsTag == ""
+		})
+		if code := post(p, id); code != 404 {
+			t.Errorf("%s, twice: %d", name, code)
+		}
+		if err := sess.saveMetadata(); err != nil || rig.owner.recordingShared(id) {
+			t.Errorf("%s: shared again by a later save, %v", name, err)
+		}
 	}
 }

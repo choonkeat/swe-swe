@@ -3,7 +3,7 @@
 // once and does nothing more. The New Session checkbox lives in
 // new-session-dialog.js, the one in a session's settings in terminal-ui.js.
 
-import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
+import { addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState } from './modules/portal-view.js';
 import { chosenName, drawAvatar } from './modules/profile-editor.js';
 import { NAME_KEY } from './modules/profile.js';
 import { makeProbe } from './modules/proxy-base.js';
@@ -155,6 +155,7 @@ function renderTeam() {
 const RECORDINGS_SHOWN = 10;
 const BADGES = ['claude', 'codex', 'gemini', 'goose', 'aider']; // agentBadgeClass in main.go
 let recordings = [];
+let ownRecordings = [];
 let recordingsTag = '';
 let allRecordings = false;
 let fetchingRecordings = false;
@@ -165,6 +166,7 @@ function syncRecordings() {
     if (!tag) {
         recordingsTag = '';
         recordings = [];
+        ownRecordings = [];
         renderRecordings();
         return;
     }
@@ -175,6 +177,7 @@ function syncRecordings() {
             if (!data) return;
             recordingsTag = data.tag;
             recordings = data.recordings || [];
+            ownRecordings = data.own || [];
             renderRecordings();
         })
         .catch(() => {}) // the next poll tries again
@@ -205,6 +208,7 @@ function renderRecordings() {
             if (i) meta.appendChild(el('span', 'recording-card__dot', '\u2022'));
             meta.appendChild(item);
         });
+        meta.appendChild(stopSharingButton(r.uuid, r.box));
         info.appendChild(meta);
         if (r.summary) {
             const summary = el('div', 'recording-card__summary', r.summary);
@@ -225,6 +229,40 @@ function renderRecordings() {
     const more = $('team-recordings-more');
     show(more, !allRecordings && recordings.length > RECORDINGS_SHOWN);
     more.textContent = 'Show all ' + recordings.length;
+    labelOwnRecordings();
+}
+
+// The line on our own shared recordings, as on our own shared sessions.
+function labelOwnRecordings() {
+    const shared = new Set(ownRecordings);
+    for (const card of document.querySelectorAll('.recording-card[data-uuid]')) {
+        card.querySelector('.shared-line')?.remove();
+        if (!shared.has(card.dataset.uuid)) continue;
+        const line = el('div', 'shared-line');
+        line.appendChild(el('span', 'shared-line__text', sharedOnText(status)));
+        line.appendChild(stopSharingButton(card.dataset.uuid, ''));
+        card.querySelector('.recording-card__info').appendChild(line);
+    }
+}
+
+// box: whose recording it is, '' for our own.
+function stopSharingButton(uuid, box) {
+    const button = el('button', 'shared-line__change', 'Stop sharing');
+    button.type = 'button';
+    button.addEventListener('click', () => {
+        if (!confirm(stopSharingQuestion(box))) return;
+        button.disabled = true;
+        fetch('/api/portal/recordings/' + encodeURIComponent(uuid) + '/unshare', { method: 'POST' })
+            .then((r) => r.json().catch(() => ({})).then((data) => {
+                // 404 = somebody else was faster, or it was deleted.
+                if (!r.ok && r.status !== 404) throw new Error(data.error || 'the server answered ' + r.status);
+                recordings = recordings.filter((rec) => rec.uuid !== uuid);
+                ownRecordings = ownRecordings.filter((id) => id !== uuid);
+                renderRecordings();
+            }))
+            .catch((err) => { button.disabled = false; alert('Still shared: ' + err.message); });
+    });
+    return button;
 }
 
 // Preview needs the session open here, which takes a slot, so it is opened

@@ -5199,6 +5199,8 @@ func cacheRootRecordingSummary(logPath string) {
 	}
 	terminalSummary := extractSummaryFromBytes(buf)
 
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
 	metadataPath := recordingsDir + "/session-" + uuidStr + ".metadata.json"
 	metaBytes, err := os.ReadFile(metadataPath)
 	if err != nil {
@@ -11498,6 +11500,8 @@ func handleDeleteRecording(w http.ResponseWriter, r *http.Request, uuid string) 
 func handleKeepRecording(w http.ResponseWriter, r *http.Request, uuid string) {
 	metadataPath := recordingsDir + "/session-" + uuid + ".metadata.json"
 
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
 	// Read existing metadata
 	metaData, err := os.ReadFile(metadataPath)
 	if err != nil {
@@ -11582,6 +11586,8 @@ func handleRenameRecording(w http.ResponseWriter, r *http.Request, uuid string) 
 
 	metadataPath := recordingsDir + "/session-" + uuid + ".metadata.json"
 
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
 	// Read existing metadata
 	metaData, err := os.ReadFile(metadataPath)
 	if err != nil {

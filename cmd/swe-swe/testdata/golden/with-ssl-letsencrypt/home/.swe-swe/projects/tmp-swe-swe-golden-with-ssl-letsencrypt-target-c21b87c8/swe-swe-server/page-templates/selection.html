@@ -1084,6 +1084,10 @@
             overflow-wrap: anywhere;
         }
         .shared-line__change { margin-left: 8px; color: var(--accent-light); text-decoration: underline; }
+        button.shared-line__change { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+        button.shared-line__change:disabled { opacity: 0.5; cursor: default; }
+        .recording-card .shared-line { margin-top: 6px; }
+        .recording-card__meta .shared-line__change { margin-left: 0; }
         .session-card--ending .shared-line__change { display: none; }
         .team-sessions__empty { font-size: 13px; color: var(--text-muted); margin: 0; word-break: break-word; }
         /* Public address row inside the Settings tunnel pane */
@@ -2375,7 +2379,8 @@
             .btn-end,
             .btn-join,
             .btn-preview,
-            .btn-new-session {
+            .btn-new-session,
+            button.shared-line__change {
                 min-height: 44px;
             }
             /* Hover reveals these on a mouse; a touch screen has no hover, so

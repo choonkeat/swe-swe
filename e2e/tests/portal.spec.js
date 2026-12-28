@@ -520,11 +520,33 @@ test('recordings of shared sessions are on every homepage', async () => {
   expect(await (await log).text()).toContain('from-the-hub');
   await expect(guest.locator('.xterm').first()).toBeVisible();
 
+  // Anyone stops the sharing: a guest that of the hub's, the owner its own.
   await guest.goto('/');
-  await expect(listed(guest, rec)).toBeVisible();
-  expect((await owner.request.delete(`/api/recording/${rec}`)).ok()).toBe(true);
-  await expect(listed(guest, rec)).toHaveCount(0);
+  const own = (page, uuid) => page.locator(`.recording-card[data-uuid="${uuid}"]`);
+  await owner.goto('/');
+  await hub.goto('/');
+  await expect(own(owner, rec)).toContainText(`Shared on ${HUB}`);
+  await expect(own(owner, privateRec)).not.toContainText('Shared on');
+  await expect(own(hub, hubRec)).toContainText(`Shared on ${HUB}`);
+  await own(owner, rec).scrollIntoViewIfNeeded();
+  await owner.screenshot({ path: test.info().outputPath('own-recording-shared.png') });
+  const stop = (card) => card.getByRole('button', { name: 'Stop sharing' }).click();
+  await guest.evaluate(() => { window.confirm = () => false; }); // Cancel
+  await stop(listed(guest, hubRec));
+  await guest.waitForTimeout(4000);
   await expect(listed(guest, hubRec)).toBeVisible();
+  await guest.goto('/');
+  await stop(listed(guest, hubRec));
+  for (const page of [guest, owner]) await expect(listed(page, hubRec)).toHaveCount(0);
+  await expect(own(hub, hubRec)).toBeVisible();
+  await expect(own(hub, hubRec)).not.toContainText('Shared on');
+  expect((await guest.request.get(`/recording/${hubRec}`)).status()).toBe(404);
+  expect((await hub.request.get(`/recording/${hubRec}`)).ok()).toBe(true);
+  await stop(own(owner, rec));
+  await expect(own(owner, rec)).not.toContainText('Shared on');
+  for (const page of [guest, hub]) await expect(listed(page, rec)).toHaveCount(0);
+  await guest.waitForTimeout(6000); // nor does the next list bring them back
+  await expect(guest.locator('[data-team-recording-uuid]')).toHaveCount(0);
 });
 
 test('a new join link shuts out the old one, and says so', async () => {

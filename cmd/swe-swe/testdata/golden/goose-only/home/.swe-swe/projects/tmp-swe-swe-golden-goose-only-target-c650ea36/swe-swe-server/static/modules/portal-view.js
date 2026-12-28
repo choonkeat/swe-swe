@@ -119,6 +119,12 @@ export function recordingLinks(r) {
     return links;
 }
 
+/** Asked before a recording is unshared. box: whose it is, '' for our own. */
+export function stopSharingQuestion(box) {
+    return 'Stop sharing this recording? It disappears for everyone on the team portal and cannot be shared again. '
+        + (box ? 'It is not deleted: ' + box + ' keeps it.' : 'It is not deleted: this machine keeps it.');
+}
+
 /** How long ago, in the words of formatTimeAgo in main.go. */
 export function timeAgo(when, now = Date.now()) {
     const mins = Math.floor((now - new Date(when).getTime()) / 60000);

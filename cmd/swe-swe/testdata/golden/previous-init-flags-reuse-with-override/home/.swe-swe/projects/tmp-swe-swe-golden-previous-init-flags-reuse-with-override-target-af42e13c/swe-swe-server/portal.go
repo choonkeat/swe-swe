@@ -311,7 +311,7 @@ func (p *portal) status() portalStatus {
 		Hostname: portalHostname(p.state.Address),
 		Version:  p.opts.version, Protocol: portalProtocol,
 		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(), Shared: shared,
-		RecordingsTag: recordingsTag(p.teamRecordingsLocked()),
+		RecordingsTag: p.sharedRecordingsLocked().Tag,
 	}
 	switch p.state.Role {
 	case portalHost:
@@ -335,7 +335,8 @@ func (p *portal) status() portalStatus {
 // handleAPI serves the settings, behind the normal login:
 //
 //	GET  /api/portal                               -> portalStatus
-//	GET  /api/portal/recordings                    -> {"tag", "recordings"}, the other boxes'
+//	GET  /api/portal/recordings                    -> sharedRecordings
+//	POST /api/portal/recordings/{uuid}/unshare     -> stop sharing it, whoever's it is
 //	POST /api/portal/host  {"address", "name"}     -> portalStatus
 //	POST /api/portal/join  {"link", "name"}        -> portalStatus
 //	POST /api/portal/name  {"name"}                -> portalStatus, renamed
@@ -363,6 +364,13 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if rest, ok := strings.CutPrefix(action, "recordings/"); ok {
+		if id := recordingToUnshare(rest); id != "" {
+			p.handleUnshareRecording(w, r, id)
+			return
+		}
+	}
+
 	var body struct{ Address, Link, Name string }
 	if action == "host" || action == "join" || action == "name" {
 		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&body); err != nil {
@@ -375,8 +383,10 @@ func (p *portal) handleAPI(w http.ResponseWriter, r *http.Request) {
 	switch action {
 	case "":
 	case "recordings":
-		list := p.teamRecordings()
-		json.NewEncoder(w).Encode(map[string]any{"tag": recordingsTag(list), "recordings": list})
+		p.mu.Lock()
+		list := p.sharedRecordingsLocked()
+		p.mu.Unlock()
+		json.NewEncoder(w).Encode(list)
 		return
 	case "host":
 		address, perr := parsePortalAddress(body.Address)

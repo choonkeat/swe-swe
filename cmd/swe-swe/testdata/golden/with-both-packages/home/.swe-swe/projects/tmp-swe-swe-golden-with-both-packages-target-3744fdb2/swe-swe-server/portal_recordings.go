@@ -6,10 +6,12 @@ package main
 //
 // RecordingMetadata.SharedOn follows the session's box while it runs, so what
 // it says after the end, a crash included, is whether the session was still
-// shared then.
+// shared then. After that anyone on the portal can stop the sharing, for
+// everyone; nothing starts it again.
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"io/fs"
@@ -149,13 +151,30 @@ func (p *portal) teamRecordings() []portalRecording {
 	return p.teamRecordingsLocked()
 }
 
-// recordingsTag changes when list does; "" for an empty one. The homepage asks
-// for the list itself only then.
-func recordingsTag(list []portalRecording) string {
-	if len(list) == 0 {
+// sharedRecordings is what the homepage shows: the other boxes' recordings,
+// and which of our own have the label.
+type sharedRecordings struct {
+	Tag        string            `json:"tag"`
+	Recordings []portalRecording `json:"recordings"`
+	Own        []string          `json:"own"` // uuids
+}
+
+func (p *portal) sharedRecordingsLocked() sharedRecordings {
+	out := sharedRecordings{Recordings: p.teamRecordingsLocked(), Own: []string{}}
+	for _, r := range p.ownRecordings {
+		out.Own = append(out.Own, r.UUID)
+	}
+	out.Tag = recordingsTag(out)
+	return out
+}
+
+// recordingsTag changes when s does; "" for an empty one. The homepage asks
+// for the lists themselves only then.
+func recordingsTag(s sharedRecordings) string {
+	if len(s.Recordings)+len(s.Own) == 0 {
 		return ""
 	}
-	b, err := json.Marshal(list)
+	b, err := json.Marshal(s)
 	if err != nil {
 		log.Printf("team portal: cannot tag the recordings: %v", err)
 		return ""
@@ -304,6 +323,149 @@ func (p *portal) recordingShared(id string) bool {
 	}
 	sharedOn, _, err := readRecordingMeta(recordingsDir + "/session-" + id + ".metadata.json")
 	return err == nil && sharedOn == hostname
+}
+
+// recordingMetaMu is held while a finished recording's metadata is read, changed
+// and written back, so that no other change can bring back shared_on.
+var recordingMetaMu sync.Mutex
+
+var errRecordingNotShared = errors.New("this recording is not shared any more")
+
+// unshareRecording stops sharing one of this box's finished recordings, for
+// everyone. by says who asked, for the log.
+func (p *portal) unshareRecording(id, by string) error {
+	if !p.recordingShared(id) {
+		return errRecordingNotShared
+	}
+	// Its session can still be in memory, and would save shared_on again.
+	var sess *Session
+	sessionsMu.RLock()
+	for _, s := range sessions {
+		if s.RecordingUUID == id && s.ParentUUID == "" {
+			sess = s
+		}
+	}
+	sessionsMu.RUnlock()
+	if sess != nil {
+		sess.mu.Lock()
+		sess.SharedOn = ""
+		if sess.Metadata != nil {
+			sess.Metadata.SharedOn = ""
+		}
+		sess.mu.Unlock()
+		sess.metadataMu.Lock() // waits for a save that is under way
+		defer sess.metadataMu.Unlock()
+	}
+	if err := clearRecordingShared(id); err != nil {
+		return err
+	}
+	log.Printf("team portal: recording %s is not shared any more; stopped by %s", id, by)
+	p.mu.Lock()
+	p.ownRecordings = slices.DeleteFunc(slices.Clone(p.ownRecordings), func(r portalRecording) bool { return r.UUID == id })
+	p.changedLocked()
+	p.mu.Unlock()
+	p.refreshSoon()
+	return nil
+}
+
+func clearRecordingShared(id string) error {
+	recordingMetaMu.Lock()
+	defer recordingMetaMu.Unlock()
+	path := recordingsDir + "/session-" + id + ".metadata.json"
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var m map[string]json.RawMessage // keeps fields this version does not know
+	if err := json.Unmarshal(data, &m); err != nil {
+		return err
+	}
+	delete(m, "shared_on")
+	if data, err = json.MarshalIndent(m, "", "  "); err != nil {
+		return err
+	}
+	return atomicWriteFile(path, data, 0644)
+}
+
+// portalRecordingPath + uuid + "/unshare" exists only on links.
+const portalRecordingPath = "/swe-swe-portal/recording/"
+
+// recordingToUnshare takes "{uuid}/unshare" apart, "" if it is not that.
+func recordingToUnshare(path string) string {
+	id, ok := strings.CutSuffix(path, "/unshare")
+	if !ok || !isRecordingUUID(id) {
+		return ""
+	}
+	return id
+}
+
+// serveOwnerUnshare answers a teammate who stops the sharing of a recording of
+// ours. Everyone on the portal may.
+func (p *portal) serveOwnerUnshare(w http.ResponseWriter, r *http.Request) {
+	id := recordingToUnshare(strings.TrimPrefix(r.URL.Path, portalRecordingPath))
+	if id == "" || r.Method != http.MethodPost {
+		http.NotFound(w, r)
+		return
+	}
+	by := unknownTeammate
+	if name := chatSender(r.Context()); name != nil {
+		by = name()
+	}
+	switch err := p.unshareRecording(id, fmt.Sprintf("%q", by)); {
+	case errors.Is(err, errRecordingNotShared):
+		http.NotFound(w, r)
+	case err != nil:
+		log.Printf("team portal: could not stop sharing recording %s: %v", id, err)
+		http.Error(w, "could not save it", http.StatusInternalServerError)
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleUnshareRecording is POST /api/portal/recordings/{uuid}/unshare, for our
+// own recordings and, through the portal, for everyone else's.
+func (p *portal) handleUnshareRecording(w http.ResponseWriter, r *http.Request, id string) {
+	fail := func(code int, msg string) { writeJSONStatus(w, code, map[string]string{"error": msg}) }
+	if p.opts.hasRecording(id) {
+		switch err := p.unshareRecording(id, "this machine"); {
+		case errors.Is(err, errRecordingNotShared):
+			fail(http.StatusNotFound, err.Error())
+		case err != nil:
+			log.Printf("team portal: could not stop sharing recording %s: %v", id, err)
+			fail(http.StatusInternalServerError, "could not save it; see the server log")
+		default:
+			writeJSONStatus(w, http.StatusOK, map[string]bool{"shared": false})
+		}
+		return
+	}
+	list := p.teamRecordings()
+	i := slices.IndexFunc(list, func(rec portalRecording) bool { return rec.UUID == id })
+	if i < 0 {
+		fail(http.StatusNotFound, errRecordingNotShared.Error())
+		return
+	}
+	rec := list[i]
+	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, "http://"+rec.BoxID+portalRecordingPath+id+"/unshare", nil)
+	if err != nil {
+		fail(http.StatusInternalServerError, "invalid machine id")
+		return
+	}
+	req.Host = portalOwnerHost
+	resp, err := p.transport.RoundTrip(req)
+	if err != nil {
+		log.Printf("team portal: could not ask %q to stop sharing recording %s: %v", rec.Box, id, err)
+		fail(http.StatusBadGateway, "cannot reach "+rec.Box+" through the team portal")
+		return
+	}
+	resp.Body.Close()
+	switch resp.StatusCode {
+	case http.StatusNoContent:
+		writeJSONStatus(w, http.StatusOK, map[string]bool{"shared": false})
+	case http.StatusNotFound:
+		fail(http.StatusNotFound, errRecordingNotShared.Error())
+	default:
+		fail(http.StatusBadGateway, fmt.Sprintf("%s answered %d", rec.Box, resp.StatusCode))
+	}
 }
 
 // recordingFromPath takes a /recording/ path apart: the recording it belongs

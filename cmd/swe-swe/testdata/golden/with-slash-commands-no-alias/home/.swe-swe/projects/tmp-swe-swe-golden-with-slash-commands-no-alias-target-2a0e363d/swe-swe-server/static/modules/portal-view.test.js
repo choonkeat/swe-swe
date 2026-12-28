@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
+import { isLocalAddress, addressWarning, nameHint, suggestedMachineName, portalSummary, emptyListText, sharedOnText, sharedLabel, recordingLinks, stopSharingQuestion, timeAgo, teamCardButtons, teamSessionUrl, teamSessionState, teamSessionNotice, goneText } from './portal-view.js';
 
 test('addresses only this machine can open get a warning', () => {
     for (const a of ['http://localhost:1977', 'localhost', 'http://127.0.0.1:1977', '127.1.2.3', 'http://[::1]:80', 'http://0.0.0.0:1', 'http://3000.localhost']) {
@@ -131,4 +131,9 @@ test('times read as on our own recordings', () => {
         assert.equal(timeAgo(new Date(now - mins * 60000).toISOString(), now), want);
     }
     assert.equal(timeAgo('', now), 'just now');
+});
+
+test('the question before unsharing says who keeps the recording', () => {
+    assert.match(stopSharingQuestion('Ann'), /for everyone .*not deleted: Ann keeps it/);
+    assert.match(stopSharingQuestion(''), /not deleted: this machine keeps it/);
 });
