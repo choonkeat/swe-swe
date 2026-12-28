@@ -68,6 +68,10 @@ a:hover { color: var(--accent-hover); text-decoration: underline; }
   color: var(--text-secondary); background: none; border: 1px solid var(--border-primary); border-radius: 999px;
 }
 .shots-nav button[aria-current="true"] { color: #fff; background: var(--accent); border-color: var(--accent); }
+/* Slides differ in height. This box is cut to the one showing; the row inside
+   keeps its size, because resizing it mid-swipe can upset the snapping. */
+.shots-view { overflow: hidden; }
+.shots-view:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
 .shots-row { display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; }
 .shots-row::-webkit-scrollbar { display: none; }
 .shot { flex: 0 0 100%; min-width: 0; margin: 0; scroll-snap-align: start; scroll-snap-stop: always; display: flex; flex-direction: column; }
@@ -393,6 +397,7 @@ code { font-family: var(--mono); color: var(--text-primary); }
       <button type="button" aria-current="false">Assistant</button>
       <button type="button" aria-current="false">Team portal</button>
     </div>
+    <div class="shots-view">
     <div class="shots-row" tabindex="0" aria-label="Screenshots, scroll sideways">
       <figure class="shot">
         <div class="shot-frame">
@@ -422,6 +427,7 @@ code { font-family: var(--mono); color: var(--text-primary); }
         </div>
         <figcaption>It works on Ben's machine, so open Ben's machine.</figcaption>
       </figure>
+    </div>
     </div>
   </section>
 
@@ -740,26 +746,41 @@ code { font-family: var(--mono); color: var(--text-primary); }
   // ---------- Screenshots: the buttons scroll the row, the row marks the button ----------
   var row = document.querySelector('.shots-row');
   var tabs = document.querySelectorAll('.shots-nav button');
-  tabs.forEach(function(tab, i) {
-    tab.addEventListener('click', function() {
-      var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      row.scrollTo({ left: i * row.clientWidth, behavior: still ? 'auto' : 'smooth' });
-    });
-  });
-  // Slides differ in height: the row is as tall as the one showing, and in
-  // between while moving from one to the next.
+  function goTo(i) {
+    var still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    row.scrollTo({ left: i * row.clientWidth, behavior: still ? 'auto' : 'smooth' });
+  }
+  tabs.forEach(function(tab, i) { tab.addEventListener('click', function() { goTo(i); }); });
+  // The view is as tall as the slide showing, and in between while moving from
+  // one to the next. Never resize the row itself: that can upset the snapping.
+  var view = document.querySelector('.shots-view');
   var shots = row.querySelectorAll('.shot');
-  function fitRow() {
+  function fitView() {
     var at = Math.max(0, Math.min(shots.length - 1, row.scrollLeft / row.clientWidth));
     var from = shots[Math.floor(at)].offsetHeight, to = shots[Math.ceil(at)].offsetHeight;
-    row.style.height = Math.ceil(from + (to - from) * (at % 1)) + 'px';
+    view.style.height = Math.ceil(from + (to - from) * (at % 1)) + 'px';
   }
   if (window.ResizeObserver) {
-    var fit = new ResizeObserver(fitRow);
+    var fit = new ResizeObserver(fitView);
     shots.forEach(function(shot) { fit.observe(shot); });
   }
+  // CSS snapping should always end on a slide, but Safari can stop between two.
+  // Finish the move once the row has been still for a moment, with no finger on it.
+  var settling, touching = false;
+  function settleSoon() {
+    clearTimeout(settling);
+    settling = setTimeout(function() {
+      var at = Math.round(row.scrollLeft / row.clientWidth);
+      if (!touching && Math.abs(row.scrollLeft - at * row.clientWidth) > 1) goTo(at);
+    }, 250);
+  }
+  row.addEventListener('touchstart', function() { touching = true; }, { passive: true });
+  ['touchend', 'touchcancel'].forEach(function(name) {
+    row.addEventListener(name, function(e) { touching = e.touches.length > 0; settleSoon(); }, { passive: true });
+  });
   row.addEventListener('scroll', function() {
-    fitRow();
+    fitView();
+    settleSoon();
     var at = Math.round(row.scrollLeft / row.clientWidth);
     tabs.forEach(function(tab, i) { tab.setAttribute('aria-current', String(i === at)); });
   }, { passive: true });
