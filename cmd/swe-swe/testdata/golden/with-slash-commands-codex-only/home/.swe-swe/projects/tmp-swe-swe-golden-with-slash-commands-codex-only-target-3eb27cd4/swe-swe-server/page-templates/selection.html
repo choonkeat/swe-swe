@@ -810,6 +810,40 @@
             align-items: center;
             gap: 12px;
         }
+        /* Settings change prepared by the Assistant. */
+        .change-dialog__row {
+            padding: 12px 0;
+            border-top: 1px solid var(--border-primary);
+        }
+        .change-dialog__label {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-bottom: 4px;
+        }
+        .change-dialog__values {
+            color: var(--text-bright);
+            overflow-wrap: anywhere;
+        }
+        .change-dialog__arrow {
+            color: var(--text-secondary);
+            margin: 0 8px;
+        }
+        .change-dialog__color {
+            display: inline-block;
+            width: 14px;
+            height: 14px;
+            margin-right: 6px;
+            border-radius: 50%;
+            vertical-align: -2px;
+        }
+        .change-dialog__status {
+            font-size: 13px;
+            color: var(--text-secondary);
+            margin-top: 12px;
+        }
+        .change-dialog__status.dialog__error {
+            color: #ef4444;
+        }
         /* End-session dialog. Shown only when the session actually has a chat
            log to act on -- otherwise ending stays a single confirm, because
            making every end a three-way choice would tax the common case. */
@@ -2712,6 +2746,22 @@
         </div>
     </div>
 
+    <!-- A settings change prepared by the Assistant: homepage-change.js. -->
+    <div class="dialog-overlay" id="change-dialog-overlay" role="dialog" aria-modal="true" aria-labelledby="change-title">
+        <div class="dialog" style="max-width: 460px;">
+            <div class="dialog__header">
+                <div class="dialog__title" id="change-title">Change settings?</div>
+                <button class="dialog__close" id="change-close" type="button" aria-label="Close">&times;</button>
+            </div>
+            <div id="change-rows"></div>
+            <div class="change-dialog__status" id="change-status" role="status"></div>
+            <div class="dialog__footer">
+                <button class="settings-panel__btn settings-panel__btn--secondary" id="change-cancel" type="button">Cancel</button>
+                <button class="settings-panel__btn settings-panel__btn--primary" id="change-apply" type="button">Apply</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Settings: which section shows is homepage-settings.js. -->
     <div class="settings-panel" id="settings-dialog-overlay" role="dialog" aria-modal="true" aria-labelledby="settings-panel-title" hidden>
         <div class="settings-panel__backdrop"></div>
@@ -3177,6 +3227,7 @@
     <script type="module" src="/theme-mode.js"></script>
     <script type="module" src="/homepage-theme.js"></script>
     <script type="module" src="/homepage-settings.js"></script>
+    <script type="module" src="/homepage-change.js"></script>
     <script type="module" src="/update-check.js"></script>
     <script type="module" src="/whats-new.js"></script>
     <script type="module" src="/homepage-assistant.js"></script>

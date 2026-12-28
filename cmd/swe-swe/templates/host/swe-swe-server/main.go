@@ -3107,6 +3107,12 @@ func main() {
 			return
 		}
 
+		// A settings change the Assistant prepared, for the user to apply.
+		if strings.HasPrefix(r.URL.Path, settingsProposalAPI) {
+			handleSettingsProposalAPI(w, r)
+			return
+		}
+
 		// Homepage chat box: the assistant session, or the starter.
 		if r.URL.Path == "/api/homepage/assistant" || strings.HasPrefix(r.URL.Path, "/api/homepage/assistant/") {
 			handleHomepageAssistantAPI(w, r)
@@ -10855,6 +10861,35 @@ func registerOrchestrationTools(server *mcp.Server) (err error) {
 		Description: "ONLY for /swe-swe:assistant-mode, when the user runs it: makes the calling session the user's one Assistant, which the homepage shows in its Assistant box. Never call it for any other task. claimed=true: this session is the Assistant (also when it already was). claimed=false: another session is, nothing changed, and assistant.url links to it.",
 	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
 		result, err := claimAssistantTool(callerSessionFromContext(ctx))
+		if err != nil {
+			return nil, nil, err
+		}
+		data, _ := json.Marshal(result)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+	})
+
+	// list_settings
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "list_settings",
+		Description: "ONLY for the Assistant session (see claim_assistant_role). The user's swe-swe settings: canPropose are those propose_settings_change takes; linkOnly are those the user changes by hand, with the link that opens them; proposals are recent ones and whether the user applied them. Values kept in the user's browser are not known here. Secrets are never included: never ask the user for one in chat, send the link.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, _ struct{}) (*mcp.CallToolResult, any, error) {
+		result, err := listSettingsTool(callerSessionFromContext(ctx))
+		if err != nil {
+			return nil, nil, err
+		}
+		data, _ := json.Marshal(result)
+		return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil, nil
+	})
+
+	// propose_settings_change
+	type proposeSettingsArgs struct {
+		Changes []settingsChange `json:"changes" jsonschema:"The changes to put in one link"`
+	}
+	mcp.AddTool(server, &mcp.Tool{
+		Name:        "propose_settings_change",
+		Description: "ONLY for the Assistant session (see claim_assistant_role), when the user asks for a settings change. Prepares it and returns a link; nothing changes until the user opens the link and clicks Apply, and then in that browser. Setting ids and allowed values: list_settings.",
+	}, func(ctx context.Context, req *mcp.CallToolRequest, args proposeSettingsArgs) (*mcp.CallToolResult, any, error) {
+		result, err := proposeSettingsTool(callerSessionFromContext(ctx), args.Changes)
 		if err != nil {
 			return nil, nil, err
 		}
