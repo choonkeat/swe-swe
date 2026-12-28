@@ -297,7 +297,7 @@ cat > /home/app/.claude/hooks/swe-swe-chat-wake.sh << 'CHATWAKEEOF'
 # A Claude Code too old for asyncRewake would run this in the foreground and hang
 # for its whole time limit. Those also lack this variable (new in 2.1.224).
 [ -n "$CLAUDE_CODE_MESSAGING_SOCKET" ] || exit 0
-command -v curl >/dev/null 2>&1 && command -v ps >/dev/null 2>&1 || exit 0
+command -v curl >/dev/null 2>&1 || exit 0
 # Esc stops a helper that was started during the interrupted turn, but not one
 # started earlier. So the one started by a tool call only fills a vacancy.
 new="&new=1"
@@ -308,6 +308,16 @@ case "$(cat)" in *'"PostToolUse"'*) new="&new=1&spare=1" ;; esac
 # only inherited the session's variables: waking it would strand the message.
 claude_pid=
 pid=$$
+if [ -n "$SWE_LOCKED_PID" ]; then
+  # A locked session cannot see processes, so its launcher (session_lock.go)
+  # says which one the agent is. Claude Code tells hooks its own as CLAUDE_PID,
+  # so a second Claude shows a different one.
+  [ "$CLAUDE_PID" = "$SWE_LOCKED_PID" ] || exit 0
+  claude_pid=$SWE_LOCKED_PID
+  pid=
+else
+  command -v ps >/dev/null 2>&1 || exit 0
+fi
 while [ "${pid:-0}" -gt 1 ]; do
   name=$(ps -o comm= -p "$pid" 2>/dev/null) || break
   case "${name##*/}" in

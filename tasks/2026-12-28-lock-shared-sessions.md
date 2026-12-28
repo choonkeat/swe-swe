@@ -1,7 +1,7 @@
 # Lock shared sessions to their own repo
 
-Status: plan, not started. Phase 0 (password fix, sharing warning) is commit
-f70a9ebcd on branch `fix/session-password-leak`.
+Status: phase 0 (password fix, sharing warning) is on main. Phase 1 (launcher)
+is on branch `feat/lock-shared-sessions`; no session uses it yet.
 
 ## Problem
 
@@ -19,34 +19,48 @@ shared session. This walls the session off from the rest of the machine.
    Docker.
 2. The swe-swe tools are locked down for these sessions too.
 3. A shared session may start helper sessions. They are locked as well.
+4. No second wall: a separate container per shared session was considered and
+   dropped. It can be added later without redoing this.
+5. Where sessions can use Docker, the server starts a shared session with
+   `docker exec -u <uid>:<gid>` into its own container. That leaves out the
+   Docker group, and no_new_privs keeps it out (`sg` works without the lock and
+   fails with it).
 
-## Lock 1: Landlock
+## Lock 1: Landlock (phase 1, built)
 
-A small launcher applies the lock to itself, then execs the agent. Everything
-the agent starts inherits the lock; nothing can lift it.
+`swe-swe-server -mode=locked-exec -lock-spec=spec.json -- <agent>` locks itself,
+checks the lock from inside, then becomes the agent. Everything the agent starts
+inherits the lock; nothing can lift it. See `session_lock.go`.
 
-- Read and write: the session's own clone, its own home, its own tmp, /dev.
-- Read only: system folders, the installed agents and swe-swe helpers.
-- TCP connect: 443, 22, 53, the server's port, the session's own ports.
-- TCP bind: the session's own ports.
-- Refuse to share when the kernel lacks file rules (5.13) or port rules (6.7).
+- Read and write: the session's own clone, own home (with its tmp), and its chat
+  event log.
+- Read only: system folders, the hooks and the installed agents.
+- TCP connect: 443, the server's port, the session's own ports; 22 for git over
+  ssh. TCP listen: the session's own ports.
+- Not started when Landlock is older than version 4 (Linux 6.7), or when the
+  Docker socket, another repo, the process list or another session's port
+  turns out to be reachable.
 
-### Tested 2026-12-28 on this machine (Landlock version 4)
+### Found while building
 
-| Check from inside the lock | Result |
-|---|---|
-| Claude Code, one prompt with 5 shell commands | works |
-| Read, write, `git status` in its own repo | works |
-| HTTPS to api.anthropic.com | works |
-| Another repo | blocked |
-| ~/.claude/projects (other sessions' transcripts) | blocked |
-| Server's /proc environ | blocked |
-| Server's local port, when not on the list | blocked |
-| Docker socket | NOT blocked |
+- **/proc shows other sessions' tool keys**, in the command lines of their MCP
+  helpers. So a locked session sees no processes at all: `ps` fails. The
+  chat-wake hook needed that and now uses SWE_LOCKED_PID instead.
+- **/dev/pts and /dev/shm are shared** by all sessions. A locked session gets
+  only its own terminal, so tools that open a new one (tmux, script) fail.
 
-The test used a fresh home and passed Claude's access token by environment
-variable. Not tested: a full session with its MCP servers, token refresh, other
-agents, a Mac's Linux VM.
+### Tested 2026-12-28 (Landlock version 4)
+
+A full Claude chat session with its MCP servers ran inside the lock, started by
+the real server in a throwaway container: a message typed in the chat page woke
+it, it answered there, renamed its session, and wrote in its own clone.
+Another repo and the process list were blocked. The launcher also refused to
+start where Docker is reachable, and started through `docker exec` without the
+Docker group.
+
+Not tested: login renewal (the test passed a short-lived token), playwright,
+other agents, Codex/Gemini homes, a Mac's Linux VM, a whole chat session started
+through `docker exec`.
 
 ## Lock 2: swe-swe tools
 
@@ -78,9 +92,15 @@ The server works for the session from OUTSIDE the lock, so each needs closing:
    anywhere. Run md-serve inside the lock; resolve paths in the others.
 4. **Agent View's browser** can open file:// pages and local ports. Lock it as
    well, or leave Agent View off in shared sessions.
-5. **Docker socket.** Refuse to share when the session can open it.
+5. **Docker socket.** Closed by decision 5 and the check at start.
 6. **Signals.** Landlock blocks these only from version 6 (kernel 6.12). Before
    that a locked session can kill other processes, though not read them.
+7. **Named sockets in the file system** stay connectable for whoever knows the
+   path. It cannot list other folders, and MCP-less ones have a random uuid in
+   the path; check the rest.
+8. **The environment.** Server-wide variables (homepage Settings, tokens in the
+   server's own environment) reach every session. Give a shared one a short
+   list instead.
 
 Accepted: teammates can use the agent's own login and any git login or env var
 given to that session. A container would not change that.
@@ -94,14 +114,12 @@ given to that session. A container would not change that.
 
 ## Phases
 
-1. Launcher plus a self-test from inside the lock; a full Claude chat session
-   with its MCP servers and token refresh.
-2. Own clone and own home per shared session; close 1, 2 and 3 above.
+1. DONE: launcher with its own check; a Claude chat session inside it.
+2. The server starts shared sessions through it: own clone, own home, short
+   environment, `docker exec` where needed. A session started that way is not
+   the server's child, so ending it and the git login lookup (by process
+   ancestry) need work. Decide how the agent's login is renewed when it is used
+   from two homes. Close 1, 2, 3, 7 and 8 above.
 3. Tools list and locked helpers.
-4. Agent View and Docker checks; New Session and settings UI.
+4. Agent View; New Session and settings UI.
 5. e2e: a shared session tries every way out in this file and fails.
-
-## Open question for the user
-
-Machines where sessions can use Docker: refuse to share there, or build a
-container path as well? Recommended: refuse first.

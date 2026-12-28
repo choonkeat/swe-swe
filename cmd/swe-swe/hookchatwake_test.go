@@ -62,7 +62,7 @@ func runChatWake(t *testing.T, event string, claudes int, answers []int, env ...
 	cmd := exec.Command(filepath.Join(dir, "swe-swe-server"), "-c", line)
 	cmd.Stdin = strings.NewReader(`{"session_id":"x","hook_event_name":"` + event + `"}`)
 	port := srv.URL[strings.LastIndex(srv.URL, ":")+1:]
-	cmd.Env = append(filterEnv(os.Environ(), "SWE_MCP_DIR", "AGENT_CHAT_DISABLE"),
+	cmd.Env = append(filterEnv(os.Environ(), "SWE_MCP_DIR", "AGENT_CHAT_DISABLE", "SWE_LOCKED_PID", "CLAUDE_PID"),
 		"AGENT_CHAT_PORT=4000", "SESSION_UUID=sess-1", "MCP_AUTH_KEY=k", "SWE_SERVER_PORT="+port,
 		"CLAUDE_CODE_MESSAGING_SOCKET=/tmp/x.sock")
 	cmd.Env = append(cmd.Env, env...)
@@ -130,6 +130,18 @@ func TestChatWakeHookExemptions(t *testing.T) {
 		if code, _, polls := runChatWake(t, "Stop", tt.claudes, []int{200}, tt.env); code != 0 || len(polls) != 0 {
 			t.Errorf("%s: code %d after %d polls, want 0 after none", tt.name, code, len(polls))
 		}
+	}
+}
+
+// A locked session cannot list processes (session_lock.go), so no Claude is
+// visible to the helper there and it goes by the two pids instead.
+func TestChatWakeHookInALockedSession(t *testing.T) {
+	agent := fmt.Sprintf("SWE_LOCKED_PID=%d", os.Getpid())
+	if code, _, polls := runChatWake(t, "Stop", 0, []int{200}, agent, fmt.Sprintf("CLAUDE_PID=%d", os.Getpid())); code != 2 || len(polls) != 1 {
+		t.Errorf("the session's agent: code %d after %d polls, want 2 after 1", code, len(polls))
+	}
+	if code, _, polls := runChatWake(t, "Stop", 0, []int{200}, agent, "CLAUDE_PID=1"); code != 0 || len(polls) != 0 {
+		t.Errorf("a second Claude: code %d after %d polls, want 0 after none", code, len(polls))
 	}
 }
 
