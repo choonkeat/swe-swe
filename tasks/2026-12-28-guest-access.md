@@ -80,6 +80,23 @@ or history call, including while the agent waits in send_message; the
 `agent-sees.txt` sample is unchanged; browser tests as user and as guest side by
 side, on desktop and phone sizes.
 
+Built on agent-chat branch `feat/guest-messages`. What swe-swe has to use, where
+it differs from the steps above:
+
+- swe-swe marks the guest's WebSocket request with `X-Swe-Swe-Guest: 1`, next to
+  `X-Swe-Swe-Sender-Key` (and strips both from what the browser sends). There is
+  no `guest` in the sender frame: this way nothing can be sent before the mark.
+- The handshake answers `X-Agent-Chat-Guests: 1`. Without it swe-swe must drop
+  everything the guest sends.
+- The event is `guestEdit`; the orchestrator tool is `guest_edit` with `id`,
+  `path`, `added`, `removed`, `diff`, `undone`, `can_undo`, `from_name`, `from_id`.
+- Undo: the chat posts `{type: 'agent-chat-undo-guest-edit', id}` to the page
+  around it. If it fails, that page answers
+  `{type: 'agent-chat-undo-guest-edit-failed', id, error}`.
+- agent-chat guards only the WebSocket. Its HTTP addresses (`api/mcp-app/call`,
+  `api/mcp-app/allow`, `api/secret`, `api/ctx-only`, `api/upload-rename`,
+  `api/export`, `/mcp`) must be refused for guests by swe-swe in phase 2.
+
 ## Phase 2: swe-swe, everything read only
 
 Safe to use from here on, before editing exists.
