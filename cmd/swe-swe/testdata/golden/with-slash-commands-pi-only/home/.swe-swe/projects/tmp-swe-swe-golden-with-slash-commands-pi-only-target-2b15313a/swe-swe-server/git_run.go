@@ -137,20 +137,9 @@ func runGit(ctx context.Context, c gitCall) ([]byte, error) {
 	defer func() { <-line }()
 	wait := time.Since(waitStart)
 
-	argv := append([]string{"git", "-C", c.Dir}, c.Args...)
-	env := c.Env
-	// A shared session's git config can name programs to run, so git is locked
-	// like the session, and sees none of the server's environment.
-	if r := sharedRootOf(c.Dir); r != "" {
-		var err error
-		if argv, err = r.lockedArgv("git", r.lockSpecFor("/", sessionPorts{}, ""), argv...); err != nil {
-			return nil, err
-		}
-		env = append(r.baseEnv(), gitOnlyEnv(c.Env)...)
-	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", c.Dir}, c.Args...)...)
 	killGitGroupOnCancel(cmd)
-	cmd.Env = env
+	cmd.Env = c.Env
 	if c.Network {
 		if cmd.Env == nil {
 			cmd.Env = os.Environ()
@@ -196,17 +185,6 @@ func runGit(ctx context.Context, c gitCall) ([]byte, error) {
 	return stdout.Bytes(), err
 }
 
-// gitOnlyEnv keeps the variables meant for git itself.
-func gitOnlyEnv(env []string) []string {
-	var kept []string
-	for _, kv := range env {
-		if strings.HasPrefix(kv, "GIT_") {
-			kept = append(kept, kv)
-		}
-	}
-	return kept
-}
-
 func gitArgsHead(args []string) []string {
 	if len(args) > 2 {
 		return args[:2]
@@ -219,9 +197,6 @@ func gitArgsHead(args []string) []string {
 // would itself need a line). Falls back to the cleaned dir (a clone target,
 // a folder about to be `git init`ed).
 func gitLineKey(dir string) string {
-	if r := sharedRootOf(dir); r != "" {
-		return string(r) // its .git may be anything, so do not read it here
-	}
 	if abs, err := filepath.Abs(dir); err == nil {
 		dir = abs
 	}

@@ -311,11 +311,10 @@ func TestHomepageAssistantStartsPrivate(t *testing.T) {
 	dir := t.TempDir()
 	teamPortal.rememberShared("team.example", dir, true)
 
-	// An ordinary session does follow it: TestSharedSessionStartsLocked.
 	for _, tc := range []struct {
 		assistant bool
 		want      string
-	}{{true, ""}} {
+	}{{false, "team.example"}, {true, ""}} {
 		id := uuid.New().String()
 		sess, _, err := getOrCreateSession(SessionParams{UUID: id, Assistant: "fake", WorkDir: dir, SessionMode: "terminal", HomepageAssistant: tc.assistant}, true)
 		if err != nil {
