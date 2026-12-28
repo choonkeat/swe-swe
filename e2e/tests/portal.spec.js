@@ -313,11 +313,16 @@ test('a guest watches the terminals and cannot use them', async () => {
 test('people chat, and the agent hears only the user', async () => {
   await watchingWorks();
   await expect(notice()).toBeHidden(); // same version everywhere
-  // Saved git logins stay where they are.
+  // Of the saved git logins only a guest's email leaves, for when the user quotes them.
   await guest.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
     JSON.stringify({ username: 'ann-login', token: 'ann-token', email: ' ann@example.com ' })));
   await owner.evaluate(() => localStorage.setItem('swe-swe-creds:git.example.com',
     JSON.stringify({ username: 'ben-login', token: 'ben-token', email: 'ben@example.com' })));
+  for (const page of [owner, guest]) {
+    await page.reload(); // saved logins are read when the page opens
+    await page.locator('.terminal-ui__terminal').waitFor();
+  }
+  await watchingWorks();
 
   // An agent starts its chat server itself; here the shell stands in for it.
   const local = process.env.E2E_AGENT_CHAT_BIN;
@@ -415,7 +420,19 @@ test('people chat, and the agent hears only the user', async () => {
   for (const page of [owner, guest]) await page.reload();
   await check();
 
-  // The agent reads the user's, and nothing of the guest's.
+  // The user passes on what the guest said.
+  const draft = async (text) => {
+    await bubble(ownerChat, text).locator('.bubble-menu-btn, .bubble-pending-menu').click();
+    await ownerChat.locator('[data-action="draft-reply"]').click();
+    await expect(box(ownerChat)).toHaveValue(`> ${text}\n\n`);
+  };
+  await draft('typed by the guest');
+  await box(ownerChat).press('End');
+  await box(ownerChat).pressSequentially('passed on');
+  await box(ownerChat).press('Enter');
+  await expect(bubble(guestChat, 'passed on')).toBeVisible();
+
+  // The agent reads the user's messages, and of the guest's what was quoted.
   const asAgent = (msg) => execFileSync('docker', ['exec', '-i', `${NAME}-owner`, 'sh', '-c', 'cat >> /tmp/agent-in'],
     { input: JSON.stringify({ jsonrpc: '2.0', ...msg }) + '\n' });
   asAgent({ id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'e2e', version: '0' } } });
@@ -428,7 +445,9 @@ test('people chat, and the agent hears only the user', async () => {
   }).toBe(true);
   const heard = answer.result.content.map((c) => c.text).join('\n');
   expect(heard).toContain('typed by the owner');
-  expect(heard).not.toMatch(/the guest|Ann|@example|-login|-token/);
+  expect(heard).toContain('> typed by the guest\n\npassed on');
+  expect(heard).toContain('(Quotes Ann <ann@example.com>, a guest)');
+  expect(heard).not.toMatch(/hello from|ben@example|-login|-token/);
   for (const c of [guestChat, ownerChat]) expect(await c.locator('html').innerHTML()).not.toContain('ann@example.com');
 });
 

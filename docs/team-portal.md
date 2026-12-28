@@ -105,7 +105,9 @@ the owner's swe-swe is recent enough to say so.
   can only read the chat, and the page says so.
 - The terminals have the size they have on the owner's machine, in smaller
   letters if your window is smaller.
-- Your saved logins and signing keys are not sent to it.
+- Your saved logins and signing keys are not sent to it. The email saved with
+  your git login is: if the user quotes you to the agent, the agent gets it with
+  the quote, so it can credit you in commits. It is not shown in the chat.
 - **Leave**, in the session's settings, closes it on your machine only.
 - A teammate's session you open takes up a place on your machine, as one of
   your own does, until you leave it. With every place taken (20 unless you

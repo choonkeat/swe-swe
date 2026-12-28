@@ -14,7 +14,7 @@ import { createAssembler, addChunk, isComplete, getReceivedCount, assemble, rese
 import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustomLinks, renderAssistantLink } from './modules/status-renderer.js';
 import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
-import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, loginToSave } from './modules/cred-autosend.js';
+import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
 import { dropOldSigningCopy, forgetSigningKey, pickSigningKey, signingKeyInUse } from './modules/saved-secrets.js';
 import { secrets } from './secrets.js';
 import { PROTECTION } from './modules/secret-store.js';
@@ -1816,6 +1816,7 @@ class TerminalUI extends HTMLElement {
             secrets.ready.then(() => {
                 if (this.ws !== opened || opened.readyState !== WebSocket.OPEN) return;
                 this._maybeAutoConnectSecrets();
+                this._savedLoginsChanged();
             });
         };
 
@@ -3771,10 +3772,21 @@ class TerminalUI extends HTMLElement {
         if (!frame || !frame.contentWindow || !this.currentUserName) return;
         let profile;
         try { profile = readProfile(localStorage, this.currentUserName); } catch (e) { return; }
+        if (this.teamBox) {
+            // For the agent, to credit us in commits when the user quotes us.
+            // Only the email: never anything else from a saved login.
+            const email = savedEmail(this._resolvedCredHost(), this._readAllCredsLocal());
+            if (email) profile.email = email;
+        }
         let origin;
         try { origin = new URL(frame.src, window.location.href).origin; } catch (e) { return; }
         if (origin === 'null') return; // about:blank
         frame.contentWindow.postMessage({ type: 'agent-chat-profile', profile }, origin);
+    }
+
+    // The saved git logins can be read, or changed in another tab.
+    _savedLoginsChanged() {
+        if (this.teamBox) this._sendChatProfile();
     }
 
     // The chat is shared and this browser still has the name it was given.
@@ -5855,6 +5867,9 @@ class TerminalUI extends HTMLElement {
             if (this.querySelector('.settings-panel')?.hidden !== false) return;
             this.populateCredentialsSection();
             this.populateEnvSection();
+        });
+        secrets.onChange((name) => {
+            if (name.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
         });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel

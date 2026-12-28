@@ -136,7 +136,10 @@ Built, with these differences:
   guest's page answered the agent's questions about the page, and the agent's or
   the user's navigation moved everybody's Preview.
 - The guest's terminal is drawn at the user's size, in smaller letters.
-- A guest's git email is no longer sent to the agent, which does not hear them.
+- A guest's git email reaches the agent only with a message in which the user
+  quotes that guest: "(Quotes Ann <ann@example.com>, a guest)". agent-chat finds
+  the quote by its words and keeps the email in memory only. Words that were
+  copied without quoting, and file edits, are not credited.
 - The replay of a recorded chat (agent-chat-dist, an old copy) shows guests'
   messages. Phase 3 has to teach it `guestEdit`.
 - `status` says `guestChatReadOnly` when agent-chat is too old, for the notice.
