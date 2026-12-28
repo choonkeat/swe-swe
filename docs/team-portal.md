@@ -26,9 +26,12 @@ old link stops working and everyone has to join again with the new one.
 > its terminal, on the machine it runs on. Send it like a password. If it gets
 > out, regenerate it.
 
-> **A shared session is not walled off from the rest of its machine.** Its agent
-> and terminal can reach the machine's other repos and sessions. Share only from
-> a machine where that is fine.
+> **A shared session is not fully walled off from the rest of its machine.** One
+> you shared from the New Session dialog runs locked, in its own copy of the
+> repo, but its agent can still use the swe-swe tools on your other sessions. One
+> you shared later, in its settings, is not locked at all: its agent and terminal
+> can reach the machine's other repos and sessions. Share only from a machine
+> where that is fine.
 
 ### Your name and icon
 
@@ -50,6 +53,12 @@ Tick **Shared on {address}** in the New Session dialog, or later in the
 session's settings. The box starts as your last choice for that repo. Nothing
 is shared until you tick it. Unticking it closes the session for everyone else;
 it keeps running for you.
+
+Shared from New Session, a session works in its own copy of the repo, with
+committed files only: no uncommitted changes, `.env` and the like. Push from
+there to get the work out. It has to be a Claude or shell session in a git repo,
+on Linux 6.7 or newer; otherwise you get an error. Agent View, Fork and Resume do
+not work in it yet.
 
 The assistant chat on the homepage always starts private. Share it in its
 session's settings if you want to.
