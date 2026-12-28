@@ -155,11 +155,21 @@ function init(root) {
         stopFocusing();
     }
 
+    // Which session is the Assistant, for its Preview button (homepage-preview-link.js).
+    function showUuid(uuid) {
+        if (uuid === (button.dataset.uuid || '')) return;
+        if (uuid) button.dataset.uuid = uuid;
+        else delete button.dataset.uuid;
+        document.dispatchEvent(new CustomEvent('swe-swe:assistant-changed'));
+    }
+
     let shownOpen = false;
     const view = {
         render({ state, info, open, available, offer }) {
             const icon = buttonIcon({ open });
             button.hidden = !available && !open;
+            const shown = info || offer; // an offer is running too
+            showUuid(shown && !button.hidden ? shown.uuid : '');
             button.dataset.icon = icon;
             button.title = BUTTON_LABEL[icon];
             button.setAttribute('aria-label', BUTTON_LABEL[icon]);

@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lo-fi - Assistant Preview button</title>
+<!-- Source: /swe-swe:mockup-lo-fi -- lo-fi wireframe. Deliberately rough; do not polish. -->
+<style>
+  :root{--ink:#141414;--paper:#f7f6f2;--grey:#8b8b86;--line:#9a9a94;--grey-lite:#e2e1db;}
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{background:var(--paper);color:var(--ink);font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;padding:28px 24px 80px;line-height:1.35;}
+  .sheet{max-width:1190px;margin:0 auto;}
+  .sheet > h1{font-size:21px;margin:0 0 4px;}
+  .sheet > .caption{font-size:13px;color:#555;margin:0 0 22px;}
+  h2{font-size:16px;margin:38px 0 4px;border-top:1px solid var(--line);padding-top:14px;}
+  .box{border:1px solid var(--line);border-radius:3px;background:#fff;padding:14px 16px;}
+  .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:var(--grey);margin-bottom:8px;}
+  .title{font-weight:600;font-size:14px;}
+  .scribble{height:9px;background:var(--grey-lite);border:1px dashed #cfcec8;border-radius:2px;margin:7px 0;}
+  .scribble.short{width:45%;} .scribble.mid{width:70%;} .scribble.long{width:92%;}
+  .btn{display:inline-block;border:1px solid var(--line);border-radius:3px;padding:8px 14px;font-weight:600;font-size:14px;background:#fff;text-align:center;white-space:nowrap;}
+  .btn.filled{background:var(--ink);color:var(--paper);border-color:var(--ink);}
+  .btn.new{border:2px solid var(--ink);}
+  .note{font-size:13px;color:#555;margin:4px 0 12px;max-width:820px;}
+  .row{display:flex;flex-wrap:wrap;gap:20px;align-items:flex-start;}
+  .desk{flex:1 1 560px;min-width:0;overflow-x:auto;}
+  .phone{flex:0 0 390px;max-width:100%;}
+  .head{display:flex;align-items:center;gap:8px;margin-bottom:12px;}
+  .head .title{margin-right:auto;}
+  .phone .head > *{flex:1 1 0;padding-left:6px;padding-right:6px;}
+  .split{display:flex;}
+  .phone .head > .split{padding:0;}
+  .split .btn{border-radius:0;padding-left:10px;padding-right:10px;}
+  .split .btn:first-child{border-radius:3px 0 0 3px;}
+  .split .btn:last-child{border-radius:0 3px 3px 0;margin-left:-1px;}
+  .phone .split .btn.main{flex:1;}
+  .phone .split .btn.arrow{flex:0 0 44px;}
+  .strip{display:flex;align-items:center;justify-content:space-between;gap:8px;border:1px solid var(--line);padding:6px 10px;margin-bottom:12px;font-size:13px;}
+  .full{display:block;margin-bottom:12px;}
+  .chat{border:1px solid var(--line);margin-bottom:12px;}
+  .bar{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 10px;border-bottom:1px solid var(--line);}
+  .bar .btn{font-size:12px;padding:5px 9px;}
+  .bar .pair{border:1px dashed var(--line);font-size:12px;color:var(--grey);padding:5px 8px;flex:0 1 200px;margin-right:auto;}
+  .phone .bar .pair{flex:1 1 150px;}
+  .msgs{padding:10px;}
+  .card{border:1px solid var(--line);padding:10px;}
+</style>
+</head>
+<body>
+<div class="sheet">
+<h1>Assistant Preview button</h1>
+<p class="caption">Lo-fi wireframe -- rough on purpose. Structure &amp; flow only. The thick outline marks what is new.</p>
+<h2>App not running</h2><p class="note">No Preview anywhere, box closed or open. Same as today.</p><div class="row"><div class="box desk"><div class="label">Desktop</div><div class="head"><div class="title">Active Sessions</div><span class="btn">v Assistant</span><span class="btn filled">+ New Session</span></div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="box phone"><div class="label">Phone, 390px</div><div class="head"><span class="btn">v Assistant</span><span class="btn filled">+ New Session</span></div><div class="title">Active Sessions</div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div></div>
+<h2>Closed, option A: joined to the Assistant button (recommended)</h2><p class="note">Sharing one outline says whose app it is. Desktop: it grows left into empty space, so Assistant and New Session stay put. Phone: only the arrow fits; it takes room from inside the Assistant button, so nothing moves down.</p><div class="row"><div class="box desk"><div class="label">Desktop</div><div class="head"><div class="title">Active Sessions</div><span class="split"><span class="btn new">Preview &#8599;</span><span class="btn main">v Assistant</span></span><span class="btn filled">+ New Session</span></div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="box phone"><div class="label">Phone, 390px</div><div class="head"><span class="split"><span class="btn new arrow">&#8599;</span><span class="btn main">v Assistant</span></span><span class="btn filled">+ New Session</span></div><div class="title">Active Sessions</div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div></div>
+<h2>Closed, option B: its own button</h2><p class="note">The words say whose app it is, on both sizes. Phone: it needs its own row, so everything below drops when the app starts.</p><div class="row"><div class="box desk"><div class="label">Desktop</div><div class="head"><div class="title">Active Sessions</div><span class="btn new">Assistant preview &#8599;</span><span class="btn">v Assistant</span><span class="btn filled">+ New Session</span></div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="box phone"><div class="label">Phone, 390px</div><div class="head"><span class="btn">v Assistant</span><span class="btn filled">+ New Session</span></div><span class="btn new full">Assistant preview &#8599;</span><div class="title">Active Sessions</div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div></div>
+<h2>Closed, option C: a line under the buttons</h2><p class="note">The clearest wording, but the page drops on both sizes when the app starts, and rises when it stops.</p><div class="row"><div class="box desk"><div class="label">Desktop</div><div class="head"><div class="title">Active Sessions</div><span class="btn">v Assistant</span><span class="btn filled">+ New Session</span></div><div class="strip"><span>Assistant's app is running</span><span class="btn new">Preview &#8599;</span></div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="box phone"><div class="label">Phone, 390px</div><div class="head"><span class="btn">v Assistant</span><span class="btn filled">+ New Session</span></div><div class="strip"><span>Assistant's app is running</span><span class="btn new">Preview &#8599;</span></div><div class="title">Active Sessions</div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div></div>
+<h2>Open, option 1: header button only (recommended with A)</h2><p class="note">Preview stays in the same place whether the box is open or closed. The box's bar is unchanged.</p><div class="row"><div class="box desk"><div class="label">Desktop</div><div class="head"><div class="title">Active Sessions</div><span class="split"><span class="btn new">Preview &#8599;</span><span class="btn main">^ Assistant</span></span><span class="btn filled">+ New Session</span></div><div class="chat"><div class="bar"><span class="title">Assistant</span><span class="pair">Repo / model</span><span class="btn">Open session &#8599;</span><span class="btn">End</span></div><div class="msgs"><div class="scribble long"></div><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="box phone"><div class="label">Phone, 390px</div><div class="head"><span class="split"><span class="btn new arrow">&#8599;</span><span class="btn main">^ Assistant</span></span><span class="btn filled">+ New Session</span></div><div class="chat"><div class="bar"><span class="pair">Repo / model</span><span class="btn">Open &#8599;</span><span class="btn">End</span></div><div class="msgs"><div class="scribble long"></div><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="title">Active Sessions</div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div></div>
+<h2>Open, option 2: in the box's bar as well</h2><p class="note">Next to Open session and End. Two buttons doing the same thing, and on a phone the bar wraps onto a second row.</p><div class="row"><div class="box desk"><div class="label">Desktop</div><div class="head"><div class="title">Active Sessions</div><span class="split"><span class="btn new">Preview &#8599;</span><span class="btn main">^ Assistant</span></span><span class="btn filled">+ New Session</span></div><div class="chat"><div class="bar"><span class="title">Assistant</span><span class="pair">Repo / model</span><span class="btn new">Preview &#8599;</span><span class="btn">Open session &#8599;</span><span class="btn">End</span></div><div class="msgs"><div class="scribble long"></div><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="box phone"><div class="label">Phone, 390px</div><div class="head"><span class="split"><span class="btn new arrow">&#8599;</span><span class="btn main">^ Assistant</span></span><span class="btn filled">+ New Session</span></div><div class="chat"><div class="bar"><span class="pair">Repo / model</span><span class="btn new">Preview &#8599;</span><span class="btn">Open &#8599;</span><span class="btn">End</span></div><div class="msgs"><div class="scribble long"></div><div class="scribble mid"></div><div class="scribble short"></div></div></div><div class="title">Active Sessions</div><div class="card"><div class="scribble mid"></div><div class="scribble short"></div></div></div></div>
+</div>
+</body>
+</html>

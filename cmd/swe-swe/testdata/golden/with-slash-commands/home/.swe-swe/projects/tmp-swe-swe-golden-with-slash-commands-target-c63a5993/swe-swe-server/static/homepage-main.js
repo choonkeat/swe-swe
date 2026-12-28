@@ -293,9 +293,10 @@ function pollLiveSessions() {
 (function() {
     // Checked on every tick, not once: homepage-assistant.js adds cards to a
     // page that loaded without any. Without cards of our own, teammates'
-    // sessions can still fill the last slot, or free it.
+    // sessions can still fill the last slot, or free it, and the Assistant,
+    // which has no card, can start an app.
     liveSessionsPollTimer = setInterval(function() {
-        if (document.querySelector('.session-card, #btn-new-session:disabled')) { pollLiveSessions(); }
+        if (document.querySelector('.session-card, #btn-new-session:disabled, #btn-assistant[data-uuid]')) { pollLiveSessions(); }
     }, 3000);
     // Catch up immediately on return to the tab rather than waiting a tick.
     document.addEventListener('visibilitychange', function() {
