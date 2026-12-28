@@ -2169,16 +2169,18 @@
                 display: contents;
             }
             .section-header__buttons {
+                display: grid; /* equal widths, whatever is in them */
+                grid-auto-flow: column;
+                grid-auto-columns: minmax(0, 1fr);
                 order: -1;
                 width: 100%;
                 margin: 16px 0;
             }
-            .section-header__buttons > *,
             .assistant-split > .btn-assistant {
                 flex: 1;
-                justify-content: center;
             }
             .section-header__buttons button {
+                justify-content: center;
                 padding-left: 8px;
                 padding-right: 8px;
             }
