@@ -5947,7 +5947,7 @@ class TerminalUI extends HTMLElement {
                     }
                 });
             }
-            // Undo next to "Ann edited README.md". On success the server has the
+            // Undo next to a guest's "Edited README.md". On success the server has the
             // chat redraw that line, so only a failure is answered.
             if (e.data && e.data.type === 'agent-chat-undo-guest-edit' && !this.teamBox) {
                 const { source, origin } = e;

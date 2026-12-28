@@ -45,8 +45,8 @@ nothing to choose when you share.
 To pass on what a guest wrote, choose **Draft reply** in the menu of their
 message: it is quoted in your text box, and the agent gets it from you.
 
-When a guest saves a file, the chat shows a line such as "Ann edited README.md,
-+2 -1". Open it to see the change, and press **Undo** to put the file back.
+When a guest saves a file, the chat shows it among their messages: "Edited
+README.md, +2 -1". Open it to see the change, and press **Undo** to put the file back.
 
 - The agent is not told, but it works with the files as they are now. An edit to
   something that runs, or to `CLAUDE.md`, takes effect at once, and Undo does not

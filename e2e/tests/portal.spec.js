@@ -493,11 +493,12 @@ test('a guest edits a file, the chat says so, and the user undoes it', async ({ 
     const editor = await open();
     await save(editor, 'from-the-guest\n');
     await file('from-the-guest\n');
-    await expect(line.locator('summary')).toHaveText(/^Cat edited e2e-notes\.txt, \+1 -1$/);
+    await expect(line.locator('summary')).toHaveText(/^Edited e2e-notes\.txt, \+1 -1$/);
     // A second save adds to the same line.
     await save(editor, 'from-the-guest\nand more\n');
-    await expect(line.locator('summary')).toHaveText(/^Cat edited e2e-notes\.txt, \+2 -1$/);
+    await expect(line.locator('summary')).toHaveText(/^Edited e2e-notes\.txt, \+2 -1$/);
     await expect(line).toHaveCount(1);
+    await expect(line.locator('.from-name')).toHaveText('Cat');
     await show(owner, 'agent-chat');
     await line.locator('summary').click();
     await expect(line.locator('.removed')).toHaveText('-from-the-owner');
@@ -517,7 +518,7 @@ test('a guest edits a file, the chat says so, and the user undoes it', async ({ 
 
     docker('exec', `${NAME}-owner`, 'sh', '-c', "printf 'from-the-guest\\nand more\\n' > /workspace/e2e-notes.txt");
     await line.getByRole('button', { name: 'Undo' }).click();
-    await expect(line.locator('summary')).toHaveText(/ edited e2e-notes\.txt, undone$/);
+    await expect(line.locator('summary')).toHaveText(/^Edited e2e-notes\.txt, undone$/);
     await expect(line.getByRole('button', { name: 'Undo' })).toHaveCount(0);
     await file('from-the-owner\n');
   });

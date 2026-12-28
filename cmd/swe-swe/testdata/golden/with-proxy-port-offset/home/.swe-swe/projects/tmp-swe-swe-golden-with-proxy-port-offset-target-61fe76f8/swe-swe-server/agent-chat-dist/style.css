@@ -135,7 +135,7 @@ body {
 
 /* A guest changed a file. */
 .guest-edit {
-  align-self: center;
+  align-self: flex-start;
   max-width: 100%;
   font-size: 0.8rem;
   opacity: 0.8;
