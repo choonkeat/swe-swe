@@ -12,8 +12,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/gorilla/websocket"
 )
 
 // slowLink forwards to target with a one-way delay and a limit on bytes per
@@ -76,7 +74,8 @@ func slowLink(t *testing.T, target string, delay time.Duration, perSecond int) s
 	return "http://" + ln.Addr().String()
 }
 
-// Typing stays usable while files download over the same slow connection.
+// What the user types shows up at the guest's in time, while files download over
+// the same slow connection.
 func TestPortalTypingDuringDownloadOnSlowLink(t *testing.T) {
 	rig := newJoinRig(t)
 	fakePaneApp(t, "files", filesPortFromPreview(rig.sess.PreviewPort))
@@ -100,7 +99,7 @@ func TestPortalTypingDuringDownloadOnSlowLink(t *testing.T) {
 	typed := func() time.Duration {
 		n++
 		mark, start := fmt.Sprintf("mark%dx", n), time.Now()
-		ws.WriteMessage(websocket.BinaryMessage, []byte(mark))
+		rig.sess.WriteInput([]byte(mark))
 		var out bytes.Buffer
 		until(t, ws, mark, func(_ int, b []byte) bool { out.Write(b); return bytes.Contains(out.Bytes(), []byte(mark)) })
 		return time.Since(start)

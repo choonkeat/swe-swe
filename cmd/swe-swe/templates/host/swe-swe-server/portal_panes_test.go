@@ -88,7 +88,6 @@ func testJoinedPanes(t *testing.T, ownerSingle, guestSingle bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws.WriteMessage(websocket.BinaryMessage, []byte{0, 0, 30, 0, 100})
 	var st map[string]any
 	until(t, ws, "status", message("status", &st))
 	slot := previewPortStart + 1
@@ -132,8 +131,23 @@ func testJoinedPanes(t *testing.T, ownerSingle, guestSingle bool) {
 			if err != nil {
 				t.Fatalf("%s: WebSocket: %v", base, err)
 			}
-			c.WriteMessage(websocket.TextMessage, []byte("hi"))
-			until(t, c, "echo", func(_ int, b []byte) bool { return string(b) == pane+" hi" })
+			send, want := "hi", "hi"
+			if pane == "vnc" { // a key press, then a request for the picture
+				hello, ask := "RFB 003.008\n\x01\x01", "\x03\x01\x00\x00\x00\x00\x00\x10\x00\x10"
+				send, want = hello+"\x04\x01\x00\x00\x00\x00\x00a"+ask, hello+ask
+			}
+			c.WriteMessage(websocket.BinaryMessage, []byte(send))
+			until(t, c, "echo", func(_ int, b []byte) bool { return string(b) == pane+" "+want })
+			if pane != "preview" {
+				resp, err := rig.client.Post(base+"/a.md?edit=1", "text/plain", strings.NewReader("x"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				resp.Body.Close()
+				if resp.StatusCode != http.StatusNotFound {
+					t.Errorf("%s: a guest saved a file: %d", base, resp.StatusCode)
+				}
+			}
 			req, _ := http.NewRequest("GET", base+"/big", nil)
 			req.Header.Set("Range", "bytes=16-31")
 			resp, err := rig.client.Do(req)
@@ -218,7 +232,7 @@ func TestPortalJoinedPreviewSubdomains(t *testing.T) {
 		{"box.example", fmt.Sprintf("main path=/ raw= host=localhost:%d ", rig.sess.PreviewPort)},                        // our own name is not an app's
 		{fmt.Sprintf("%d.team.example", port), fmt.Sprintf("main path=/ raw= host=localhost:%d ", rig.sess.PreviewPort)}, // {port}.{hostname}
 		{"app1.box.example", fmt.Sprintf("main path=/ raw= host=app1.lvh.me:%d ", rig.sess.PreviewPort)},
-		{fmt.Sprintf("app2-%d.box.example", other), fmt.Sprintf("other path=/ raw= host=app2.lvh.me:%d ", other)},
+		{fmt.Sprintf("app1-%d.box.example", rig.sess.PreviewPort), fmt.Sprintf("main path=/ raw= host=app1.lvh.me:%d ", rig.sess.PreviewPort)},
 	} {
 		_, body := ask("/", c.host)
 		if !strings.HasPrefix(body, c.want) || !strings.Contains(body, fmt.Sprintf("origin=http://%s:%d ", c.host, port)) {
@@ -232,12 +246,19 @@ func TestPortalJoinedPreviewSubdomains(t *testing.T) {
 			t.Errorf("%s: %q", c.host, set)
 		}
 	}
-	// Pinned mode, without wildcard names.
-	resp, err := rig.client.Post(fmt.Sprintf("http://127.0.0.1:%d/__agent-reverse-proxy-debug__/vhost-pin", port), "application/json",
-		strings.NewReader(fmt.Sprintf(`{"name":"app3","port":%d}`, other)))
-	if err != nil || resp.StatusCode != 200 {
-		t.Fatalf("pin: %v %v", resp, err)
+	// Whatever else listens on the owner's box is not for guests.
+	for _, host := range []string{fmt.Sprintf("app2-%d.box.example", other), fmt.Sprintf("%d.box.example", other)} {
+		if resp, body := ask("/", host); resp.StatusCode != http.StatusNotFound {
+			t.Errorf("%s: %d %s", host, resp.StatusCode, body)
+		}
 	}
+	// Pinned mode, without wildcard names: the user picks the app.
+	resp, err := rig.client.Post(fmt.Sprintf("http://127.0.0.1:%d%s", port, previewVhostPinPath), "application/json",
+		strings.NewReader(fmt.Sprintf(`{"name":"app3","port":%d}`, other)))
+	if err != nil || resp.StatusCode != http.StatusNotFound || rig.sess.getVhostPin() != nil {
+		t.Fatalf("a guest picked the app: %v %v", resp, err)
+	}
+	rig.sess.setVhostPin("app3", other)
 	if _, body := ask("/", "localhost"); !strings.HasPrefix(body, "other ") || !strings.Contains(body, "host=app3.lvh.me:") {
 		t.Errorf("pinned: %s", body)
 	}

@@ -42,14 +42,15 @@ func (s *Session) clearVhostPin() {
 	s.mu.Unlock()
 }
 
+const previewVhostPinPath = "/__agent-reverse-proxy-debug__/vhost-pin"
+
 // previewVhostPinHandler intercepts the per-session pin endpoint on the preview
 // listener and otherwise delegates to next. Pinned mode uses this to route
 // label-less requests to a single vhost target (see ADR-0045). The caller wraps
 // it in requireAuthCookie, exactly like the other per-port proxy debug routes.
 func previewVhostPinHandler(sess *Session, next http.Handler) http.Handler {
-	const pinPath = "/__agent-reverse-proxy-debug__/vhost-pin"
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != pinPath {
+		if r.URL.Path != previewVhostPinPath {
 			next.ServeHTTP(w, r)
 			return
 		}

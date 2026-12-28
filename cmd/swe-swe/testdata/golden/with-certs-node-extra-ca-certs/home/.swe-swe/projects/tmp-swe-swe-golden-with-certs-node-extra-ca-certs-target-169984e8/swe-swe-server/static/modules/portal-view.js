@@ -154,7 +154,7 @@ export function versionWarning(mine, theirs, name) {
  * What to say above a teammate's session, null for nothing.
  * problem: true while it cannot work, false for a warning that can be closed.
  */
-export function teamSessionNotice(st, uuid, box) {
+export function teamSessionNotice(st, uuid, box, { chatReadOnly } = {}) {
     if (!st || !st.role) return null;
     if (st.role === 'off') return { problem: true, text: 'This machine is not in a team portal any more.' };
     if (st.role === 'member' && st.status !== 'connected') return { problem: true, text: portalSummary(st) };
@@ -162,6 +162,9 @@ export function teamSessionNotice(st, uuid, box) {
     if (!s) return null;
     if (s.offline) {
         return { problem: true, text: box + ' is not connected to ' + st.hostname + ' right now. This session comes back when it does.' };
+    }
+    if (chatReadOnly) {
+        return { problem: true, text: 'You can only read the chat: ' + box + ' runs an agent-chat from before guests. Ask for a new session there.' };
     }
     const text = versionWarning(st, s, box);
     return text ? { problem: false, text } : null;

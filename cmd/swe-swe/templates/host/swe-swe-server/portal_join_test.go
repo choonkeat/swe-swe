@@ -106,7 +106,7 @@ func fakeAgentChat(t *testing.T, port int) {
 		fmt.Fprint(w, n)
 	})
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
-		c, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, nil)
+		c, err := (&websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}).Upgrade(w, r, http.Header{chatKnowsGuestsHeader: {"1"}})
 		if err != nil {
 			return
 		}
@@ -268,21 +268,27 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws.WriteMessage(websocket.BinaryMessage, []byte{0, 0, 30, 0, 100}) // makes the owner send a status
 	var st map[string]any
 	until(t, ws, "status", message("status", &st))
 	acProxy := agentChatProxyPort(agentChatPortFromPreview(previewPortStart + 1))
 	if st["agentChatProxyPort"] != float64(acProxy) || st["publicPort"] != float64(0) || st["sessionName"] != "demo" {
 		t.Errorf("status: %v", st)
 	}
-	ws.WriteMessage(websocket.BinaryMessage, []byte("hello from ben\r"))
+	// The guest sees what the user types, and cannot type.
+	ws.WriteMessage(websocket.BinaryMessage, []byte("typed by ben\r"))
+	ws.WriteMessage(websocket.TextMessage, []byte(`{"type":"ping"}`))
+	until(t, ws, "pong", message("pong", &st)) // so that was read
+	rig.sess.WriteInput([]byte("hello from ann\r"))
 	var out bytes.Buffer
 	until(t, ws, "terminal output", func(mt int, b []byte) bool {
 		out.Write(b)
-		return strings.Contains(out.String(), "hello from ben")
+		return strings.Contains(out.String(), "hello from ann")
 	})
+	if strings.Contains(out.String(), "ben") {
+		t.Errorf("a guest typed: %q", out.String())
+	}
 
-	// A Terminal child, created on the owner's box through the link.
+	// The Terminal pane: there once the user has opened it.
 	child := uuid.New().String()
 	q := "?assistant=shell&parent=" + id
 	if code, body, _ := rig.get(t, "/session/"+child+q); code != 200 || !strings.Contains(body, `data-team-box="Ann"`) || !strings.Contains(body, `assistant="shell"`) {
@@ -292,14 +298,29 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cws.WriteMessage(websocket.BinaryMessage, []byte("echo $((40+2))x\r"))
+	cws.SetReadDeadline(time.Now().Add(10 * time.Second))
+	if _, _, err := cws.ReadMessage(); !websocket.IsCloseError(err, 4001) {
+		t.Errorf("a Terminal nobody opened: %v", err)
+	}
+	if findLocalSession(child) != nil {
+		t.Fatal("a guest started a shell")
+	}
+	c, _, err := getOrCreateSession(SessionParams{UUID: child, Assistant: "shell", ParentUUID: id, WorkDir: rig.sess.WorkDir}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.startPTYReader()
+	if cws, _, err = rig.dial(t, "/ws/"+child+q); err != nil {
+		t.Fatal(err)
+	}
+	cws.WriteMessage(websocket.BinaryMessage, []byte("echo $((40+3))x\r"))
+	cws.WriteMessage(websocket.TextMessage, []byte(`{"type":"ping"}`))
+	until(t, cws, "pong", message("pong", &st))
+	c.WriteInput([]byte("echo $((40+2))x\r"))
 	out.Reset()
 	until(t, cws, "shell output", func(mt int, b []byte) bool { out.Write(b); return strings.Contains(out.String(), "42x") })
-	sessionsMu.RLock()
-	c := sessions[child]
-	sessionsMu.RUnlock()
-	if c == nil || c.ParentUUID != id || c.WorkDir != rig.sess.WorkDir {
-		t.Errorf("child: %+v", c)
+	if strings.Contains(out.String(), "43") {
+		t.Errorf("a guest typed in the Terminal: %q", out.String())
 	}
 
 	// Chat, in both forms.
@@ -377,9 +398,6 @@ func TestPortalOwnerServesOnlySharedSessions(t *testing.T) {
 	if code := ask("GET", portalSessionPath+id); code != 200 {
 		t.Fatalf("shared session: %d", code)
 	}
-	if code := ask("GET", "/api/session/"+id+"/chatlog"); code != 200 {
-		t.Errorf("chatlog: %d", code)
-	}
 	for _, path := range []string{
 		"/", "/session/" + id, "/api/repos", "/api/repo/branches", "/api/server/env", "/api/server/shutdown", "/api/sessions/live",
 		"/api/session/new", "/api/session/" + id + "/share", "/api/session/" + id + "/aside", "/api/session/" + id + "/mcp-less/restart",
@@ -388,6 +406,12 @@ func TestPortalOwnerServesOnlySharedSessions(t *testing.T) {
 		portalSessionPath + other, "/ws/" + other, "/proxy/" + other + "/agentchat/", "/api/session/" + other + "/end",
 		"/ws/" + staged, "/ws/" + uuid.New().String(), "/ws/" + staged + "?parent=" + other, "/ws/", "/proxy//agentchat/",
 		"/api/session/" + other + "/end?parent=" + id,
+		// Not for a guest, though the session is shared.
+		"/api/session/" + id + "/end", "/api/session/" + id + "/chatlog",
+		"/proxy/" + id + "/agentchat/mcp", "/proxy/" + id + "/agentchat/mcp/orchestrator", "/proxy/" + id + "/agentchat/api/secret",
+		"/proxy/" + id + "/agentchat/api/mcp-app/call", "/proxy/" + id + "/agentchat/x/../api/secret",
+		"/proxy/" + id + "/agentchat//api/secret", "/proxy/" + id + "/agentchat/%61pi/secret",
+		portalPanePath + id + "/agentchat/api/ctx-only", portalPanePath + id + "/nothing/",
 	} {
 		for _, method := range []string{"GET", "POST"} {
 			if code := ask(method, path); code != http.StatusNotFound {
@@ -459,9 +483,10 @@ func TestPortalUnshareAndEndCloseJoinedSession(t *testing.T) {
 	rig.share(t)
 	rig.open(t)
 	resp, err := rig.client.Post(rig.guestSrv.URL+"/api/session/"+id+"/end", "", nil)
-	if err != nil || resp.StatusCode != http.StatusAccepted {
+	if err != nil || resp.StatusCode != http.StatusNotFound || rig.sess.isEnding() {
 		t.Fatalf("end from the guest: %v %v", resp, err)
 	}
+	endSessionByUUID(id)
 	eventually(t, "ended on the owner's box", func() bool {
 		sessionsMu.RLock()
 		defer sessionsMu.RUnlock()

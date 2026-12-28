@@ -14,7 +14,7 @@ import { createAssembler, addChunk, isComplete, getReceivedCount, assemble, rese
 import { getStatusBarClasses, renderStatusInfo, renderServiceLinks, renderCustomLinks, renderAssistantLink } from './modules/status-renderer.js';
 import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
-import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
+import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, loginToSave } from './modules/cred-autosend.js';
 import { dropOldSigningCopy, forgetSigningKey, pickSigningKey, signingKeyInUse } from './modules/saved-secrets.js';
 import { secrets } from './secrets.js';
 import { PROTECTION } from './modules/secret-store.js';
@@ -263,6 +263,8 @@ function buildPresetIcon(rects) {
 const PANES_IN_ORDER = ['agent-terminal', 'agent-chat', 'preview', 'files', 'shell', 'browser'];
 
 // Human-readable labels for slot tab bar buttons.
+// What a guest in a teammate's session sees and cannot use.
+const WATCH_ONLY_PANES = ['agent-terminal', 'shell', 'browser'];
 const PANE_LABELS = {
     'agent-terminal': 'Agent Terminal',
     'agent-chat':     'Agent Chat',
@@ -600,6 +602,8 @@ class TerminalUI extends HTMLElement {
     }
 
     // The machine a teammate's session runs on, '' for a session of our own.
+    // On a teammate's we are a guest: we watch, chat with people and use
+    // Preview. That machine refuses the rest; this page leaves it out.
     get teamBox() {
         return this.dataset.teamBox || '';
     }
@@ -1049,7 +1053,7 @@ class TerminalUI extends HTMLElement {
                                             <input type="checkbox" id="settings-portal-share-box">
                                             <span>Shared on <span id="settings-portal-share-host"></span></span>
                                         </label>
-                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can see this session and has full control of it. <strong>Through it they can reach everything on this machine, not just this session.</strong> If it is still shared when it ends, they can also view its whole recording. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
+                                        <p class="settings-panel__hint settings-panel__hint--inline">Everyone on the portal can open this session as a guest: watch it, read its files, use the app in Preview, and chat with you. <strong>The agent does not see their messages, and they cannot type in its terminals.</strong> If it is still shared when it ends, they can also view its whole recording. New sessions in this repo start with the same choice; other running sessions stay as they are.</p>
                                     </div>
                                     <div id="settings-portal-none" hidden>
                                         <h3 class="settings-panel__pane-title">Share this session</h3>
@@ -1368,7 +1372,8 @@ class TerminalUI extends HTMLElement {
         const xtermTheme = resolvedTheme === 'light' ? LIGHT_XTERM_THEME : DARK_XTERM_THEME;
 
         this.term = new Terminal({
-            cursorBlink: true,
+            cursorBlink: !this.teamBox,
+            disableStdin: !!this.teamBox,
             fontSize: 16,
             fontFamily: 'JetBrains Mono',
             scrollback: 5000,
@@ -1646,8 +1651,28 @@ class TerminalUI extends HTMLElement {
     }
 
     sendResize() {
+        if (this.teamBox) return;
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(encodeResize(this.term.rows, this.term.cols));
+        }
+    }
+
+    // Fill the pane. A guest's terminal instead has the size it has on the
+    // machine it runs on, in letters small enough to show all of it.
+    _fitTerminal() {
+        if (!this.teamBox || !this.ptyCols || !this.ptyRows) {
+            this.fitAddon.fit();
+            return;
+        }
+        const size = this.term.options.fontSize;
+        const room = this.fitAddon.proposeDimensions();
+        if (room && room.cols && room.rows) {
+            this._ownFontSize = this._ownFontSize || size;
+            const fits = Math.floor(size * Math.min(room.cols / this.ptyCols, room.rows / this.ptyRows) * 2) / 2;
+            this.term.options.fontSize = Math.max(5, Math.min(this._ownFontSize, fits));
+        }
+        if (this.term.cols !== this.ptyCols || this.term.rows !== this.ptyRows) {
+            this.term.resize(this.ptyCols, this.ptyRows);
         }
     }
 
@@ -1661,7 +1686,7 @@ class TerminalUI extends HTMLElement {
         const scrolledUp = maxLine - buffer.viewportY;
         const nearBottom = scrolledUp < this.term.rows / 2;
 
-        this.fitAddon.fit();
+        this._fitTerminal();
         this.sendResize();
 
         if (nearBottom) {
@@ -1777,6 +1802,8 @@ class TerminalUI extends HTMLElement {
             this._refreshTeamNotice();
             this._refreshSharedLabel();
             this.startUptimeTimer();
+            if (this._notOpenYet) this.term.reset();
+            this._notOpenYet = false;
             this.sendResize();
             this.startHeartbeat();
             // Browser-side auto-restore of the SSH signing key AND HTTPS
@@ -1789,7 +1816,6 @@ class TerminalUI extends HTMLElement {
             secrets.ready.then(() => {
                 if (this.ws !== opened || opened.readyState !== WebSocket.OPEN) return;
                 this._maybeAutoConnectSecrets();
-                this._savedLoginsChanged();
             });
         };
 
@@ -1826,6 +1852,16 @@ class TerminalUI extends HTMLElement {
 
             // Parent session not found (e.g., after server reboot) -- retry so
             // the parent tab has a chance to reconnect and recreate first.
+            if (event.code === 4001 && this.teamBox) {
+                this.updateStatus('connecting', 'Not open yet');
+                if (this.term) {
+                    this.term.reset();
+                    this.term.write('This Terminal is not open on ' + this.teamBox + ' yet. It shows here once it is.');
+                    this._notOpenYet = true;
+                }
+                this.reconnectTimeout = setTimeout(() => this.connect(), 5000);
+                return;
+            }
             if (event.code === 4001) {
                 this.updateStatus('connecting', 'Waiting for parent session...');
                 setTimeout(() => this.scheduleReconnect(), 1000);
@@ -2003,6 +2039,7 @@ class TerminalUI extends HTMLElement {
     }
 
     sendJSON(obj) {
+        if (this.teamBox && obj.type !== 'ping') return;
         if (this.ws && this.ws.readyState === WebSocket.OPEN) {
             this.ws.send(JSON.stringify(obj));
         }
@@ -2228,6 +2265,11 @@ class TerminalUI extends HTMLElement {
                 this.viewers = msg.viewers || 0;
                 this.ptyCols = msg.cols || 0;
                 this.ptyRows = msg.rows || 0;
+                if (this.teamBox && this.term) this.fitAndPreserveScroll();
+                if (this.teamBox && this._chatReadOnly !== !!msg.guestChatReadOnly) {
+                    this._chatReadOnly = !!msg.guestChatReadOnly;
+                    this._refreshTeamNotice();
+                }
                 if (msg.assistant) {
                     this.assistantName = msg.assistant;
                 }
@@ -2605,7 +2647,7 @@ class TerminalUI extends HTMLElement {
             const name = this.querySelector('.terminal-ui__team-box');
             if (name) name.textContent = 'On ' + listed.box;
         }
-        const notice = teamSessionNotice(st, this.uuid, this.teamBox);
+        const notice = teamSessionNotice(st, this.uuid, this.teamBox, { chatReadOnly: this._chatReadOnly });
         const text = notice ? notice.text : '';
         const closed = 'swe-swe:team-notice-closed';
         const close = el.querySelector('button');
@@ -2794,11 +2836,17 @@ class TerminalUI extends HTMLElement {
 
         if (sessionNameEl) {
             sessionNameEl.textContent = this.sessionName || this.uuidShort || 'Session';
+            if (this.teamBox) sessionNameEl.removeAttribute('title');
         }
         const teamBoxEl = this.querySelector('.terminal-ui__team-box');
         if (teamBoxEl && this.teamBox) {
             teamBoxEl.textContent = 'On ' + this.teamBox;
+            teamBoxEl.title = 'You are a guest here';
             teamBoxEl.hidden = false;
+            for (const id of WATCH_ONLY_PANES) {
+                const option = this.querySelector(`.terminal-ui__mobile-nav-select option[value="${id}"]`);
+                if (option) option.textContent = this._paneTabLabel(id);
+            }
         }
         // The name arrives over the websocket, well after the server rendered
         // <title>, and changes again whenever the agent renames the session.
@@ -2816,14 +2864,14 @@ class TerminalUI extends HTMLElement {
         // Show/hide chat button based on viewer count (always show in preview mode for testing)
         const chatBtn = this.querySelector('.terminal-ui__chat-btn');
         if (chatBtn) {
-            chatBtn.style.display = (this.previewMode || this.viewers > 1) ? 'inline-flex' : 'none';
+            chatBtn.style.display = (this.previewMode || (this.viewers > 1 && !this.teamBox)) ? 'inline-flex' : 'none';
         }
 
         // Update all assistant badges (mobile + desktop) with name and mode toggle
         const assistantBadges = this.querySelectorAll('.terminal-ui__assistant-badge');
         assistantBadges.forEach(badge => {
             const name = (this.assistantName || this.assistant || 'CLAUDE').toUpperCase();
-            if (this.yoloSupported) {
+            if (this.yoloSupported && !this.teamBox) {
                 // Show toggle with mode label inside: "NAME [* normal]" or "NAME [yolo *]"
                 const toggleClass = this.yoloMode ? 'active' : '';
                 const modeLabel = this._yoloPending ? 'restarting...' : (this.yoloMode ? 'yolo' : 'normal');
@@ -2938,6 +2986,7 @@ class TerminalUI extends HTMLElement {
     }
 
     promptRenameSession() {
+        if (this.teamBox) return;
         while (true) {
             const newName = window.prompt('Enter session name:', this.sessionName);
 
@@ -2963,7 +3012,7 @@ class TerminalUI extends HTMLElement {
     }
 
     toggleYoloMode() {
-        if (!this.yoloSupported) {
+        if (!this.yoloSupported || this.teamBox) {
             return;
         }
 
@@ -3465,7 +3514,6 @@ class TerminalUI extends HTMLElement {
         const panel = this.querySelector('.settings-panel');
         const host = (panel?.querySelector('#settings-cred-host')?.value || '').trim() || this._resolvedCredHost();
         try { secrets.removeItem(this._credsLocalKey(host)); } catch (e) {}
-        this._savedLoginsChanged();
         this._refreshCredsForgetButton();
         this._refreshSigningForgetButton();
         this._refreshTrustControls();
@@ -3723,21 +3771,10 @@ class TerminalUI extends HTMLElement {
         if (!frame || !frame.contentWindow || !this.currentUserName) return;
         let profile;
         try { profile = readProfile(localStorage, this.currentUserName); } catch (e) { return; }
-        if (this.teamBox) {
-            // For the agent, to credit us in commits. Only the email: never
-            // anything else from a saved login.
-            const email = savedEmail(this._resolvedCredHost(), this._readAllCredsLocal());
-            if (email) profile.email = email;
-        }
         let origin;
         try { origin = new URL(frame.src, window.location.href).origin; } catch (e) { return; }
         if (origin === 'null') return; // about:blank
         frame.contentWindow.postMessage({ type: 'agent-chat-profile', profile }, origin);
-    }
-
-    // A git login was saved or removed, here or in another tab.
-    _savedLoginsChanged() {
-        if (this.teamBox) this._sendChatProfile();
     }
 
     // The chat is shared and this browser still has the name it was given.
@@ -3815,14 +3852,16 @@ class TerminalUI extends HTMLElement {
         }, 10000);
     }
 
-    // Settings of a teammate's session: sharing it is its owner's business,
-    // leaving is ours.
+    // Settings of a teammate's session: our own name, how it looks here, and
+    // leaving. The rest is for the people on that machine.
     _setUpTeamSettings(panel) {
-        const nav = panel.querySelector('.settings-panel__nav-item[data-tab="share"]');
-        nav.previousElementSibling.hidden = true; // its heading
-        nav.hidden = true;
+        for (const el of panel.querySelectorAll('.settings-panel__nav-section, .settings-panel__nav-item')) {
+            el.hidden = !['session', 'appearance'].includes(el.dataset.tab);
+        }
+        panel.querySelector('#settings-session').readOnly = true;
+        panel.querySelector('[data-pane="session"] .settings-panel__pane-footer').style.display = 'none';
+        panel.querySelector('#settings-end-session').hidden = true;
         const box = this.teamBox;
-        panel.querySelector('.settings-panel__end-confirm-title').textContent = 'End this session on ' + box + ', for everyone?';
         const leave = panel.querySelector('#settings-leave-session');
         leave.hidden = false;
         leave.title = 'Close it on this machine only. It keeps running on ' + box + '.';
@@ -3970,7 +4009,6 @@ class TerminalUI extends HTMLElement {
         }
         const repoSetsAuthor = !!(this.dataset.localUserName || this.dataset.localUserEmail);
         this._writeCredsLocal(host, loginToSave({ username, token, name, email }, this._readCredsLocal(host), repoSetsAuthor));
-        this._savedLoginsChanged();
         // Mark this as a user-initiated save so the credentials_stored ack
         // can offer to trust this browser for auto-send (vs an auto-send,
         // which must not re-prompt).
@@ -5303,6 +5341,7 @@ class TerminalUI extends HTMLElement {
     // Mobile keyboard methods
     // Returns false when there is no connection to send it over.
     sendKey(code) {
+        if (this.teamBox) return false;
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return false;
         this.ws.send(new TextEncoder().encode(code));
         return true;
@@ -5336,7 +5375,7 @@ class TerminalUI extends HTMLElement {
         row.classList.toggle('visible', this.ctrlActive);
         // Re-fit terminal after keyboard row changes
         requestAnimationFrame(() => {
-            this.fitAddon.fit();
+            this._fitTerminal();
             this.sendResize();
             const buf = this.term.buffer.active;
             if (buf.viewportY >= buf.baseY - this.term.rows) this.term.scrollToBottom();
@@ -5351,7 +5390,7 @@ class TerminalUI extends HTMLElement {
         row.classList.toggle('visible', this.navActive);
         // Re-fit terminal after keyboard row changes
         requestAnimationFrame(() => {
-            this.fitAddon.fit();
+            this._fitTerminal();
             this.sendResize();
             const buf = this.term.buffer.active;
             if (buf.viewportY >= buf.baseY - this.term.rows) this.term.scrollToBottom();
@@ -5378,6 +5417,7 @@ class TerminalUI extends HTMLElement {
         const isNarrow = window.matchMedia('(max-width: 768px)').matches;
         const forceShow = new URLSearchParams(location.search).get('keyboard') === 'show';
 
+        if (this.teamBox) return;
         if ((hasTouch && isNarrow) || forceShow) {
             keyboard.classList.add('visible');
         }
@@ -5614,7 +5654,7 @@ class TerminalUI extends HTMLElement {
 
         // Refit terminal immediately (no setTimeout - use rAF)
         requestAnimationFrame(() => {
-            this.fitAddon.fit();
+            this._fitTerminal();
             this.sendResize();
             const buf = this.term.buffer.active;
             if (buf.viewportY >= buf.baseY - this.term.rows) this.term.scrollToBottom();
@@ -5815,9 +5855,6 @@ class TerminalUI extends HTMLElement {
             if (this.querySelector('.settings-panel')?.hidden !== false) return;
             this.populateCredentialsSection();
             this.populateEnvSection();
-        });
-        secrets.onChange((name) => {
-            if (name.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
         });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel
@@ -6093,7 +6130,7 @@ class TerminalUI extends HTMLElement {
         });
 
         // File drag-drop support
-        this.setupFileDrop();
+        if (!this.teamBox) this.setupFileDrop();
 
         // Clipboard paste support for files
         this.setupClipboardPaste();
@@ -6253,6 +6290,7 @@ class TerminalUI extends HTMLElement {
     }
 
     async handleFile(file) {
+        if (this.teamBox) return;
         console.log('File dropped:', file.name, file.type, file.size);
 
         if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
@@ -7445,6 +7483,7 @@ class TerminalUI extends HTMLElement {
     // the tab "working" without the static "(Loading)" noise.
     _paneTabLabel(paneId) {
         let label = PANE_LABELS[paneId] || paneId;
+        if (this.teamBox && WATCH_ONLY_PANES.includes(paneId)) label += ' (watch only)';
         if (paneId === 'agent-chat' && !this._agentChatAvailable && (this._agentChatProbing || this._agentChatPending)) {
             const frame = CHAT_LOADING_FRAMES[(this._chatLoadingFrame || 0) % CHAT_LOADING_FRAMES.length];
             label += ' ' + frame;
@@ -7582,6 +7621,7 @@ class TerminalUI extends HTMLElement {
                 sessionUUID: this.uuid,
                 vncProxyPort: this.vncProxyPort,
                 v,
+                viewOnly: !!this.teamBox,
             });
         }
         return buildVNCViewerUrl({
@@ -7590,6 +7630,7 @@ class TerminalUI extends HTMLElement {
             location: loc,
             sessionUUID: this.uuid,
             v,
+            viewOnly: !!this.teamBox,
         });
     }
 
@@ -8514,7 +8555,8 @@ class TerminalUI extends HTMLElement {
             // Pinned mode: one vhost at a time. Register the pin on the bare
             // origin's listener, then load that bare origin.
             base = `${protocol}//${reach}:${proxyPort}`;
-            try {
+            // Which app is pinned is not a guest's to choose: they get that one.
+            if (!this.teamBox) try {
                 await fetch(base + '/__agent-reverse-proxy-debug__/vhost-pin', {
                     method: 'POST',
                     mode: 'cors',

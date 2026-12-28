@@ -778,6 +778,11 @@ test('buildSubdomainVNCUrl returns null when either input is missing', () => {
 // string differs per form because noVNC derives its WebSocket target from its
 // own page location unless told otherwise.
 
+test('buildVNCViewerUrl says when the viewer can only watch', () => {
+    const url = buildVNCViewerUrl({ base: 'http://h/proxy/u/vnc', mode: 'path', sessionUUID: 'u', v: '1', viewOnly: true });
+    assert.match(url, /&view_only=1&v=1$/);
+});
+
 test('buildVNCViewerUrl (subdomain) lets noVNC derive host and port from its own origin', () => {
     assert.strictEqual(
         buildVNCViewerUrl({

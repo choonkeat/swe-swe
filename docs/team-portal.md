@@ -1,8 +1,10 @@
 # Team portal: open your teammates' sessions
 
 With a team portal, everyone on the team sees the sessions the others share,
-and can open them from their own swe-swe: the terminal, the chat, Preview,
-Files and Agent View. The agent keeps running on its owner's machine.
+and can open them from their own swe-swe as a **guest**: watch the terminals
+and Agent View, read Files, use the app in Preview, and chat with the people
+there. The agent keeps running on its owner's machine and takes instructions
+only from someone logged in there.
 
 One swe-swe **hosts** the portal. The others **join** it. Joined machines only
 make outgoing connections, so a laptop behind a home router can join, and two
@@ -22,13 +24,31 @@ On every other machine: open the same section, paste the link, press **Join**.
 The link stays the same until you press **Regenerate link**. After that, the
 old link stops working and everyone has to join again with the new one.
 
-> **Anyone with the link has full control of every shared session**, including
-> its terminal, on the machine it runs on. Send it like a password. If it gets
-> out, regenerate it.
+> **Anyone with the link sees every shared session**: its terminals, its chat,
+> and every file its Files pane shows, including ones like `.env`. Send it like a
+> password. If it gets out, regenerate it.
 
-> **A shared session is not walled off from the rest of its machine.** Its agent
-> and terminal can reach the machine's other repos and sessions. Share only from
-> a machine where that is fine.
+### What a guest can do
+
+Everybody who opens a session through the portal is a guest in it. There is
+nothing to choose when you share.
+
+| Where | A guest can | A guest cannot |
+|-------|-------------|----------------|
+| Chat | Read, write to the people there, attach files | Reach the agent: it does not see what guests write |
+| Files | Read | Save |
+| Preview | Use the session's app, and the one you pinned | Open other ports of your machine, or change the pinned app |
+| Agent View | Watch | Click, type, paste |
+| Terminal, Agent Terminal | Watch | Type, or open a Terminal you have not opened |
+| Session | Leave | End or rename it, or change its settings |
+
+To pass on what a guest wrote, choose **Draft reply** in the menu of their
+message: it is quoted in your text box, and the agent gets it from you.
+
+Your machine checks all of this itself, so it also holds for a guest whose
+swe-swe is older. It does need a current swe-swe **on the machine that shares**:
+an older one still gives everyone on the portal full control. Preview is the real
+app, so a guest can do there whatever the app lets its visitors do.
 
 ### Your name and icon
 
@@ -66,17 +86,15 @@ Press **Join Session**. The header shows whose machine it runs on. **Preview**
 opens the session's app in a new tab; it is there while the app is running, if
 the owner's swe-swe is recent enough to say so.
 
-- What you type and change happens on the owner's machine: a file edited in
-  Files is their file.
+- You are a guest there: see [What a guest can do](#what-a-guest-can-do).
 - In the chat, everyone's messages carry their username and icon, also in the
-  saved chat log and for the agent, and you see who is typing. This needs a
-  current swe-swe and agent-chat 0.28.0 or later on the owner's machine.
-- Your saved logins and signing keys are not sent to it. The email saved with
-  your git login is passed to the agent so it can credit you in commits, and it
-  is not shown in the chat; this needs agent-chat 0.34.0 or later on the
-  owner's machine.
-- **Leave**, in the session's settings, closes it on your machine only. **End**
-  ends it for everyone.
+  saved chat log, and you see who is typing. Yours are marked "not sent to the
+  agent". If the owner's agent-chat is too old to keep them from the agent, you
+  can only read the chat, and the page says so.
+- The terminals have the size they have on the owner's machine, in smaller
+  letters if your window is smaller.
+- Your saved logins and signing keys are not sent to it.
+- **Leave**, in the session's settings, closes it on your machine only.
 - A teammate's session you open takes up a place on your machine, as one of
   your own does, until you leave it. With every place taken (20 unless you
   changed the preview ports), **New Session** and **Join Session** are disabled,
@@ -122,3 +140,4 @@ downloads make way for typing.
 ## See also
 
 - [ADR-0047](adr/0047-team-portal-is-a-role.md) -- why this is not a separate service
+- [ADR-0049](adr/0049-portal-guests-observe-and-chat.md) -- why guests observe and chat

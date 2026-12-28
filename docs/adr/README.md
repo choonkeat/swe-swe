@@ -74,3 +74,4 @@ Bad: ...
 | [046](0046-wildcard-host-demux.md) | Wildcard host-demux (one port, no tunnel) | Accepted |
 | [047](0047-team-portal-is-a-role.md) | The team portal is a role, not a service | Accepted |
 | [048](0048-saved-secrets-are-encrypted-in-the-browser.md) | Saved secrets are encrypted in the browser | Accepted |
+| [049](0049-portal-guests-observe-and-chat.md) | Portal guests observe and chat | Accepted |
