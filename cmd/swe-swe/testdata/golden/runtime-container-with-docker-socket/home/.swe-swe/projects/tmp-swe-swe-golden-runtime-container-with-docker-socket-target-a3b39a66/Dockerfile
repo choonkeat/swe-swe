@@ -215,11 +215,6 @@ COPY --from=server-builder /build-git-credential-swe-swe/git-credential-swe-swe 
 COPY --from=server-builder /build-git-sign-swe-swe/git-sign-swe-swe /usr/local/bin/git-sign-swe-swe
 COPY --from=server-builder /build-prctx/prctx /usr/local/bin/prctx
 COPY --from=server-builder /build-swe-run/swe-run /usr/local/bin/swe-run
-# The launcher for shared sessions. The app user is in the Docker group, which is
-# as good as root on the host, so this copy may drop groups and does nothing else.
-RUN apt-get update && apt-get install -y --no-install-recommends libcap2-bin && rm -rf /var/lib/apt/lists/* && \
-    cp /usr/local/bin/swe-swe-server /usr/local/bin/swe-swe-lock && \
-    setcap cap_setgid+ep /usr/local/bin/swe-swe-lock
 
 # Copy entrypoint script
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh

@@ -24,14 +24,6 @@ const (
 func fileCompletions(root, query string) []autocompleteItem {
 	items := []autocompleteItem{}
 	root = filepath.Clean(root)
-	if r := sharedRootOf(root); r != "" {
-		// The session can replace its own folder with a link that leads out.
-		real, err := filepath.EvalSymlinks(root)
-		own, err2 := filepath.EvalSymlinks(string(r))
-		if err != nil || err2 != nil || !strings.HasPrefix(real, own+"/repo/") {
-			return items
-		}
-	}
 	dir, absolute := root, strings.HasPrefix(query, "/")
 	if absolute {
 		if dir = fileAnchor(root, query); dir == "" {

@@ -33,11 +33,6 @@ type lockSpec struct {
 	MustFailPaths   []string `json:"mustFailPaths"`
 	MustFailSockets []string `json:"mustFailSockets"`
 	MustFailPorts   []int    `json:"mustFailPorts"`
-	// Command and Env replace the ones the launcher was started with, so that
-	// nothing in them (BASH_ENV, SHELL, a stray ";") acts before the lock. They
-	// hold secrets: a spec with an Env is deleted once read.
-	Command []string `json:"command,omitempty"`
-	Env     []string `json:"env,omitempty"`
 }
 
 // lockSystemPaths are readable in every lock. /proc is left out on purpose:
@@ -87,22 +82,12 @@ func readLockSpec(path string) (lockSpec, error) {
 // runLockedExec locks the calling process and replaces it with argv. It
 // returns only when something went wrong, and then argv has not run.
 func runLockedExec(specPath string, argv []string) error {
+	if len(argv) == 0 {
+		return errors.New("no command given")
+	}
 	spec, err := readLockSpec(specPath)
 	if err != nil {
 		return err
-	}
-	env := os.Environ()
-	if spec.Env != nil {
-		if err := os.Remove(specPath); err != nil {
-			return err
-		}
-		env = spec.Env
-	}
-	if spec.Command != nil {
-		argv = spec.Command
-	}
-	if len(argv) == 0 {
-		return errors.New("no command given")
 	}
 	bin, err := exec.LookPath(argv[0])
 	if err != nil {
@@ -119,7 +104,7 @@ func runLockedExec(specPath string, argv []string) error {
 	}
 	// Exec keeps the process id. The command cannot look it up under /proc, and
 	// the chat-wake hook needs it.
-	env = append(filterEnv(env, lockedPIDEnvKey), fmt.Sprintf("%s=%d", lockedPIDEnvKey, os.Getpid()))
+	env := append(filterEnv(os.Environ(), lockedPIDEnvKey), fmt.Sprintf("%s=%d", lockedPIDEnvKey, os.Getpid()))
 	return fmt.Errorf("start %s: %w", bin, syscall.Exec(bin, argv, env))
 }
 

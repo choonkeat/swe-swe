@@ -77,9 +77,6 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 }
 
 func sessionGitconfigPath(sid string) string {
-	if r := sharedRootOfSID(sid); r != "" {
-		return r.path("git", sid)
-	}
 	return filepath.Join(sessionGitconfigDir, sid)
 }
 
@@ -88,9 +85,6 @@ func sessionGitconfigPath(sid string) string {
 // `git verify-commit` (and friends) can verify signatures produced by
 // the in-session broker without needing a process-wide ~/.ssh/allowed_signers.
 func sessionAllowedSignersPath(sid string) string {
-	if r := sharedRootOfSID(sid); r != "" {
-		return r.path("git", sid+".allowed_signers")
-	}
 	return filepath.Join(sessionGitconfigDir, sid+".allowed_signers")
 }
 
@@ -104,9 +98,6 @@ func ensureSessionGitconfig(sid, workDir string) (string, error) {
 	}
 	if err := os.MkdirAll(sessionGitconfigDir, 0700); err != nil {
 		return "", err
-	}
-	if r := sharedRootOf(workDir); r != "" {
-		sharedSIDs.Store(sid, r)
 	}
 	path := sessionGitconfigPath(sid)
 	// Resolve the workdir fallback email OUTSIDE the per-sid file lock
@@ -147,9 +138,7 @@ func writeSessionGitconfigFile(path, sid, effectiveEmail string) error {
 
 	home, _ := os.UserHomeDir()
 	body := "# managed by swe-swe-server; edits will be overwritten\n"
-	// Git stops when it cannot read an included file, and a shared session
-	// cannot read this one. Its clone has the name and email.
-	if home != "" && sharedRootOfSID(sid) == "" {
+	if home != "" {
 		body += fmt.Sprintf("[include]\n\tpath = %s/.gitconfig\n", home)
 	}
 
@@ -230,17 +219,6 @@ func removeSessionGitconfig(sid string) {
 	defer mu.Unlock()
 	_ = os.Remove(sessionGitconfigPath(sid))
 	_ = os.Remove(sessionAllowedSignersPath(sid))
-	sharedSIDs.Delete(sid)
-}
-
-// sharedSIDs are the sessions, Terminal children included, whose gitconfig
-// belongs in a shared session's root.
-var sharedSIDs sync.Map // sid -> sharedRoot
-
-func sharedRootOfSID(sid string) sharedRoot {
-	r, _ := sharedSIDs.Load(sid)
-	root, _ := r.(sharedRoot)
-	return root
 }
 
 // sessionEffectiveEmail memoizes the workdir's effective git email per

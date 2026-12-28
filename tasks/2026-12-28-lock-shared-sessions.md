@@ -1,9 +1,7 @@
 # Lock shared sessions to their own repo
 
-Status: phases 0 (password fix, sharing warning) and 1 (launcher) are on main.
-Phase 2 (sessions shared from New Session start locked) is on branch
-`feat/lock-shared-sessions-2`. **Not a finished wall before phase 3**: a shared
-session's agent can still use the swe-swe tools on other, unlocked sessions.
+Status: phase 0 (password fix, sharing warning) is on main. Phase 1 (launcher)
+is on branch `feat/lock-shared-sessions`; no session uses it yet.
 
 ## Problem
 
@@ -23,12 +21,10 @@ shared session. This walls the session off from the rest of the machine.
 3. A shared session may start helper sessions. They are locked as well.
 4. No second wall: a separate container per shared session was considered and
    dropped. It can be added later without redoing this.
-5. Where sessions can use Docker, the launcher drops the Docker group, and
-   no_new_privs keeps it out (`sg` works without the lock and fails with it).
-   Dropping a group needs a privilege, so the image has a copy of the server,
-   `swe-swe-lock`, with only cap_setgid, which refuses to do anything but lock.
-   (First idea: `docker exec`. Dropped, as the session would not be the server's
-   child, which ending it and the git login lookup rely on.)
+5. Where sessions can use Docker, the server starts a shared session with
+   `docker exec -u <uid>:<gid>` into its own container. That leaves out the
+   Docker group, and no_new_privs keeps it out (`sg` works without the lock and
+   fails with it).
 
 ## Lock 1: Landlock (phase 1, built)
 
@@ -65,43 +61,6 @@ Docker group.
 Not tested: login renewal (the test passed a short-lived token), playwright,
 other agents, Codex/Gemini homes, a Mac's Linux VM, a whole chat session started
 through `docker exec`.
-
-## Phase 2: how the server uses it (built)
-
-See `session_shared.go`. A session created as shared gets
-`<workspace>/.swe-swe/shared/<id>/` with its own clone and home, and everything
-that runs in that folder is locked: the agent, its Terminal, a restart, a side
-chat, Files, and the server's own git commands.
-
-- The clone holds committed history only. It is never deleted by the server: it
-  may hold work that was not pushed.
-- The command and its environment travel inside the lock spec. The recorder
-  (`script`) starts a shell before the lock, and BASH_ENV, SHELL or a ";" in the
-  extra arguments would have acted there.
-- The home gets swe-swe's own MCP servers, hooks and commands, and a CLAUDE.md
-  saying that people talk through the chat. Without it Claude refused messages
-  typed in the chat as "from a tool". The user's own settings stay out.
-- Claude's login is copied without the part that renews it, and copied again
-  within a minute of the user's own renewal. If no unlocked Claude runs for
-  hours, nothing renews it and the shared one needs that first.
-- Only Claude and shell sessions can be shared; not on an MCP-less set-up, and
-  only repos with a commit. Asked for: an error. By the repo's last choice: the
-  session starts unshared.
-- No fork, resume or Agent View yet. Ticking "Shared on" in a running session
-  still shares it unlocked, as before; the warning there stays until phase 4.
-
-Tested 2026-12-28 in a throwaway container with the Docker socket mounted: a
-Claude chat session answered in the chat, renamed itself, and kept answering
-after its first login copy had run out. 17 ways out typed in a shared Terminal
-were refused: another repo, the original repo, the workspace, recordings, other
-shared sessions, its own spec, the real login (and writing its copy), the real
-~/.claude.json, the server's environment, the process list, Docker (three ways),
-another session's port, a link out, a machine-wide secret. The web, git and Files
-worked, and Files refused a link that leads out.
-
-Not tested: a build of the whole image (the new Dockerfile lines were run on top
-of the current one), a real login renewal (the copy was given a short life, the
-token stayed the same), the host runtime with a real Claude, a push to a remote.
 
 ## Lock 2: swe-swe tools
 
@@ -156,8 +115,11 @@ given to that session. A container would not change that.
 ## Phases
 
 1. DONE: launcher with its own check; a Claude chat session inside it.
-2. DONE: the server starts shared sessions through it: own clone, own home,
-   short environment. Closes 1, 2, 3, 5 and 8 above.
-3. Tools list and locked helpers. Check 7 above.
-4. Agent View; New Session and settings UI; fork and resume; other agents.
+2. The server starts shared sessions through it: own clone, own home, short
+   environment, `docker exec` where needed. A session started that way is not
+   the server's child, so ending it and the git login lookup (by process
+   ancestry) need work. Decide how the agent's login is renewed when it is used
+   from two homes. Close 1, 2, 3, 7 and 8 above.
+3. Tools list and locked helpers.
+4. Agent View; New Session and settings UI.
 5. e2e: a shared session tries every way out in this file and fails.

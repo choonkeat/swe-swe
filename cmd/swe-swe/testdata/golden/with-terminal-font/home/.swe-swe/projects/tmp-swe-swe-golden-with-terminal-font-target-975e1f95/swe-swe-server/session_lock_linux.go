@@ -64,12 +64,6 @@ func applyLock(spec lockSpec) error {
 	if version < lockMinVersion {
 		return fmt.Errorf("this Linux has Landlock version %d, sharing needs %d (Linux 6.7)", version, lockMinVersion)
 	}
-	// Before anything else: with the Docker group the session would be root on
-	// the host. Only the copy of this program in the image is allowed to. A
-	// failure is not an error here, checkLock tries the socket itself.
-	if err := syscall.Setgroups(nil); err != nil && !errors.Is(err, syscall.EPERM) {
-		return fmt.Errorf("drop groups: %w", err)
-	}
 	runtime.LockOSThread()
 
 	attr := landlockRulesetAttr{fs: fsAll4, net: netBind | netConnect}
