@@ -462,7 +462,7 @@ test.describe('new-session dialog', () => {
       expect(posts[0].url).not.toContain('e2e-secret-token');
       await expect(section.getByRole('button', { name: 'Retry' })).toBeVisible();
     } finally {
-      await page.evaluate((host) => localStorage.removeItem('swe-swe-creds:' + host), HTTPS_HOST);
+      await page.evaluate((host) => window.sweSecrets.removeItem('swe-swe-creds:' + host), HTTPS_HOST);
     }
   });
 
@@ -656,7 +656,7 @@ test.describe('new-session dialog', () => {
       localStorage.setItem(k, 'SAVED=1\n');
       return k;
     }, initSha);
-    const saved = () => page.evaluate((k) => localStorage.getItem(k), key);
+    const saved = () => page.evaluate((k) => window.sweSecrets.getItem(k), key);
     const textarea = page.locator('#new-session-env-vars');
     const scope = page.locator('#new-session-env-scope');
 
@@ -708,7 +708,7 @@ test.describe('new-session dialog', () => {
     expect(sent.env).toContain('KEEP=3');
     expect(sent.once).toBeNull();
     expect(await saved()).toBe('KEEP=3');
-    await page.evaluate((k) => localStorage.removeItem(k), key);
+    await page.evaluate((k) => window.sweSecrets.removeItem(k), key);
   });
 
   // Sketch screen D: "+ New branch" only ever makes something new.
@@ -1120,6 +1120,22 @@ test.describe('new-session dialog', () => {
 
     expect(filtered.values).toEqual([LONGURL_REPO]);
     expect(filtered.highlighted).toBe(true);
+  });
+
+  test('a slow key for the saved secrets does not open the Where list over what was picked', async ({ page }) => {
+    test.skip(!process.env.E2E_SECURE_ORIGIN, 'the key is only asked for on https or localhost');
+    let answered = false;
+    await page.route('**/api/secret-key', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 2000));
+      answered = true;
+      await route.continue();
+    });
+    await openDialog(page);
+    await selectWhere(page, 'clone'); // always listed, so it can be picked early
+    expect(answered).toBe(false);
+    await expect.poll(() => answered).toBe(true);
+    await page.waitForTimeout(1000); // a late list would open now
+    await expect(page.locator('#where-combo')).not.toHaveAttribute('open', '');
   });
 
   // Last: these start sessions, whose lingering processes can leave

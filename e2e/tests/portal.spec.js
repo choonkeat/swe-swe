@@ -177,7 +177,7 @@ test('saving a login does not take over the author the owner\'s repo sets', asyn
   await guest.locator('#settings-cred-token').fill('new-token');
   await guest.locator('#settings-cred-save').click();
   await expect(guest.locator('#settings-cred-status')).toContainText('Stored on server for: git.example.com');
-  expect(await guest.evaluate(() => JSON.parse(localStorage.getItem('swe-swe-creds:git.example.com'))))
+  expect(await guest.evaluate(() => JSON.parse(window.sweSecrets.getItem('swe-swe-creds:git.example.com'))))
     .toEqual({ username: 'ann-login', token: 'new-token', name: 'Ann', email: 'ann@example.com' });
   await guest.keyboard.press('Escape');
 });

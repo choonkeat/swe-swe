@@ -1279,9 +1279,20 @@
         }
     }
 
+    // secrets.js is a module, so it may not have run yet at the first click.
+    function secretsReady() {
+        if (document.readyState !== 'loading' && window.sweSecrets) return window.sweSecrets.ready;
+        return new Promise(function(resolve) {
+            window.addEventListener('load', function() {
+                resolve(window.sweSecrets && window.sweSecrets.ready);
+            });
+            if (document.readyState === 'complete') resolve(window.sweSecrets && window.sweSecrets.ready);
+        });
+    }
+
     // --- Clone credentials (three-state UX) ---
     // Rule: apply saved credentials silently; surface fields only when the
-    // user asks (Change) or when auth fails. Same localStorage store the
+    // user asks (Change) or when auth fails. Same saved secrets the
     // Settings panel uses: swe-swe-creds:<host> -> {username, token, ...}.
 
     // Derive the credential host from the URL via the unit-tested pure module
@@ -1298,7 +1309,7 @@
     function readCloneCreds(host) {
         if (!host) return null;
         try {
-            var raw = localStorage.getItem(credsKey(host));
+            var raw = window.sweSecrets.getItem(credsKey(host));
             return raw ? JSON.parse(raw) : null;
         } catch (e) { return null; }
     }
@@ -1311,7 +1322,7 @@
             var existing = readCloneCreds(host) || {};
             existing.username = username || 'x-access-token';
             existing.token = token || '';
-            localStorage.setItem(credsKey(host), JSON.stringify(existing));
+            window.sweSecrets.setItem(credsKey(host), JSON.stringify(existing));
         } catch (e) {}
     }
 
@@ -1379,15 +1390,16 @@
         var keyPrefix = 'swe-swe:signing-key:';
         var entries = [];
         var keys = {};
-        for (var i = 0; i < localStorage.length; i++) {
-            var k = localStorage.key(i);
+        var store = window.sweSecrets;
+        for (var i = 0; i < store.length; i++) {
+            var k = store.key(i);
             if (!k) continue;
             try {
                 if (k.indexOf(trustPrefix) === 0) {
-                    var t = JSON.parse(localStorage.getItem(k));
+                    var t = JSON.parse(store.getItem(k));
                     if (t) entries.push(t);
                 } else if (k.indexOf(keyPrefix) === 0) {
-                    var bag = JSON.parse(localStorage.getItem(k));
+                    var bag = JSON.parse(store.getItem(k));
                     if (bag) keys[k.slice(keyPrefix.length)] = bag;
                 }
             } catch (e) {}
@@ -1944,12 +1956,12 @@
     }
 
     // Read the repo env-vars blob saved by the terminal-ui settings panel,
-    // keyed by (origin, init_sha) -- the same localStorage scheme the panel and
+    // keyed by (origin, init_sha) -- the same scheme the panel and
     // its auto-sync use. Returns '' when initSha is empty or nothing is stored.
     function readRepoEnvBlob(initSha) {
         if (!initSha) return '';
         try {
-            return localStorage.getItem('swe-swe-env:' + window.location.origin + '|' + initSha) || '';
+            return window.sweSecrets.getItem('swe-swe-env:' + window.location.origin + '|' + initSha) || '';
         } catch (e) {
             return '';
         }
@@ -1958,8 +1970,8 @@
     function writeRepoEnvBlob(initSha, raw) {
         try {
             var key = 'swe-swe-env:' + window.location.origin + '|' + initSha;
-            if (!raw || !raw.trim()) localStorage.removeItem(key);
-            else localStorage.setItem(key, raw);
+            if (!raw || !raw.trim()) window.sweSecrets.removeItem(key);
+            else window.sweSecrets.setItem(key, raw);
         } catch (e) { /* storage blocked: the session still gets the vars */ }
     }
 
@@ -2055,12 +2067,12 @@
 
     // Start Agent Terminal session
     startTerminalBtn.addEventListener('click', function() {
-        startSession('terminal');
+        secretsReady().then(function() { startSession('terminal'); });
     });
 
     // Start Agent Chat session
     startChatBtn.addEventListener('click', function() {
-        startSession('chat');
+        secretsReady().then(function() { startSession('chat'); });
     });
 
     // Dialog open. prefill (optional) carries a recording's settings:
@@ -2074,7 +2086,9 @@
 
         resetDialog();
         loadRepoHistory();
-        var reposLoaded = fetchAndPopulateRepos();
+        // Secrets first: a repo can only be picked once its saved login can be
+        // read.
+        var reposLoaded = secretsReady().then(fetchAndPopulateRepos);
         overlay.style.display = 'flex';
 
         if (prefill) {
@@ -2102,6 +2116,7 @@
         reposLoaded.then(function() {
             if (overlay.style.display === 'none') { return; } // closed meanwhile
             if (dialogState.pendingPrefill) { return; }       // a prefill took over
+            if (modeSelect.value) { return; }                 // already picked
             if (!whereCombo) { return; }
             if (hasPointer && whereCombo._input) {
                 whereCombo._input.focus();

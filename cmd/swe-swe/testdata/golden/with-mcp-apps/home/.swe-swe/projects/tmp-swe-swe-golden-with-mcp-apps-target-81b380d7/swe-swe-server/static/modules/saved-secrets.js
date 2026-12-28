@@ -1,7 +1,7 @@
 /**
- * The secrets this browser keeps in localStorage: which entries they are, and
- * forgetting them. A new kind of secret must be added to KINDS, or "Forget all"
- * leaves it behind.
+ * The secrets this browser keeps: which entries they are, and forgetting them.
+ * A new kind of secret must be added to KINDS, or it is not encrypted and
+ * "Forget all" leaves it behind. `storage` is the store from secrets.js.
  * @module saved-secrets
  */
 
@@ -21,6 +21,11 @@ const KINDS = [
     { prefix: 'swe-swe-server-env:', text: () => 'Environment variables for all new sessions' },
     { prefix: 'swe-swe-server-tunnel:', text: () => 'Tunnel secrets' },
 ];
+
+/** Whether an entry is a secret, and so is kept encrypted (secret-store.js). */
+export function isSecretKey(key) {
+    return KINDS.some((k) => key.startsWith(k.prefix));
+}
 
 function keysOf(storage) {
     return Array.from({ length: storage.length }, (_, i) => storage.key(i));
@@ -48,7 +53,7 @@ export function describeSecrets(storage) {
 /** Remove every secret, and the consents to send them by themselves. */
 export function forgetAllSecrets(storage) {
     for (const key of keysOf(storage)) {
-        if (key.startsWith(SIGNING_TRUST) || KINDS.some((k) => key.startsWith(k.prefix))) storage.removeItem(key);
+        if (key.startsWith(SIGNING_TRUST) || isSecretKey(key)) storage.removeItem(key);
     }
 }
 
@@ -65,6 +70,7 @@ function signingKeys(storage) {
  * is not, it is the only copy: it stays until it is saved again or forgotten.
  */
 export function dropOldSigningCopy(storage) {
+    if (storage.getItem(OLD_SIGNING_KEY) === null) return; // none, or it cannot be read now
     const old = readJSON(storage, OLD_SIGNING_KEY);
     const pem = ((old && old.privateKey) || '').trim();
     if (!pem || signingKeys(storage).some((k) => k.pem.trim() === pem)) storage.removeItem(OLD_SIGNING_KEY);
