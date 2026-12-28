@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lo-fi - Guest access</title>
+<!-- Source: /swe-swe:mockup-lo-fi -- lo-fi wireframe. Deliberately rough; do not polish. -->
+<style>
+  :root{
+    --ink:#141414;        /* text */
+    --paper:#f7f6f2;      /* off-white */
+    --grey:#8b8b86;       /* label grey */
+    --line:#9a9a94;       /* box lines */
+    --grey-lite:#e2e1db;  /* placeholder fill */
+  }
+  *{box-sizing:border-box;}
+  html,body{margin:0;}
+  body{
+    background:var(--paper);
+    color:var(--ink);
+    font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;
+    padding:28px 24px 80px;
+    line-height:1.35;
+  }
+  .sheet{max-width:1000px;margin:0 auto;}
+  .sheet > h1{font-size:21px;margin:0 0 4px;}
+  .sheet > .caption{font-size:13px;color:#555;margin:0 0 22px;}
+  .box{
+    border:1px solid var(--line);
+    border-radius:3px;
+    background:#fff;
+    padding:14px 16px;
+  }
+  .label{font-size:10px;letter-spacing:.08em;text-transform:uppercase;color:#666;}
+  .title{font-weight:600;font-size:14px;margin:2px 0 10px;}
+  .scribble{height:9px;background:var(--grey-lite);border:1px dashed #cfcec8;border-radius:2px;margin:7px 0;}
+  .scribble.short{width:45%;}
+  .scribble.mid{width:70%;}
+  .scribble.long{width:92%;}
+  .btn{
+    display:inline-block;border:1px solid var(--line);border-radius:3px;
+    padding:9px 18px;font-weight:600;font-size:14px;background:#fff;text-align:center;
+  }
+  .btn.filled{background:var(--ink);color:var(--paper);border-color:var(--ink);}
+  .input{border:0;border-bottom:1px solid var(--line);min-width:160px;
+         padding:2px 2px 6px;color:#666;font-size:13px;}
+  .note{font-size:12px;color:#555;}
+
+  /* this sketch */
+  .cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));gap:26px 24px;align-items:start;}
+  h2{font-size:15px;margin:0 0 8px;}
+  .small{padding:4px 10px;font-size:12px;}
+  .row{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;}
+  .choice{margin:12px 0 0 22px;font-size:14px;}
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;}
+  .tab{border:1px solid var(--line);border-radius:3px;padding:4px 8px;font-size:12px;}
+  .tab small{display:block;color:#666;}
+  .bar{background:var(--grey-lite);padding:8px 10px;font-size:13px;border-radius:3px;}
+  .msg{border:1px solid var(--line);border-radius:3px;padding:8px 10px;margin:12px 0;max-width:85%;}
+  .msg.mine{margin-left:auto;}
+  .msg.obs{border-style:dashed;}
+  .event{border-top:1px solid var(--grey-lite);border-bottom:1px solid var(--grey-lite);padding:9px 0;margin:12px 0;font-size:13px;}
+  .diff{font-family:monospace;font-size:12px;border-left:2px solid var(--line);padding-left:8px;margin:8px 0;}
+  .diff div{display:flex;gap:8px;align-items:center;}
+  .diff .scribble{flex:0 1 60%;margin:3px 0;}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <h1>Guest access</h1>
+  <p class="caption">Lo-fi wireframe -- rough on purpose. Structure &amp; flow only. User = logged in on the swe-swe that runs the session. Guest = everyone else (Ann).</p>
+
+  <div class="cols">
+
+    <section>
+      <h2>1. User shares the session</h2>
+      <div class="box">
+        <div class="label">New Session, and the session's settings</div>
+        <p>[x] <b>Shared on</b> team address</p>
+        <div class="note" style="margin-left:22px">Guests can look around, chat with you and edit files. The agent doesn't see their messages.</div>
+      </div>
+      <p class="note">One checkbox, no levels. Guest = anyone who opens it through the portal.</p>
+    </section>
+
+    <section>
+      <h2>2. Guest (Ann) opens it</h2>
+      <div class="box">
+        <div class="bar">You are a guest. The agent won't see what you write.</div>
+        <div class="tabs">
+          <span class="tab">Chat<small>write</small></span>
+          <span class="tab">Preview<small>use</small></span>
+          <span class="tab">Files<small>edit, announced</small></span>
+          <span class="tab">Agent View<small>watch only</small></span>
+          <span class="tab">Terminal<small>read only</small></span>
+          <span class="tab">Agent Terminal<small>read only</small></span>
+        </div>
+        <div class="msg"><div class="label">Agent</div><div class="scribble long"></div><div class="scribble mid"></div></div>
+        <div class="msg mine obs"><div class="label">Ann - guest</div><div class="scribble mid"></div></div>
+        <div class="row"><span class="input" style="flex:1">Message people here (not the agent)</span><span class="btn filled small">Send</span></div>
+      </div>
+      <p class="note">Not there for Ann: quick replies, /clear, End, Rename, settings.</p>
+    </section>
+
+    <section>
+      <h2>3. What the user sees in the chat</h2>
+      <div class="box">
+        <div class="msg"><div class="label">Agent</div><div class="scribble long"></div></div>
+
+        <div class="msg obs">
+          <div class="label">Ann - guest - not sent to the agent</div>
+          <div class="scribble long"></div><div class="scribble mid"></div>
+          <div class="row" style="justify-content:flex-end"><span class="btn small">...</span></div>
+          <div class="box" style="padding:0;margin:6px 0 0 auto;width:190px;font-size:13px">
+            <div style="padding:7px 10px"><b>Draft reply</b> (new)</div>
+            <div style="padding:7px 10px;border-top:1px solid var(--grey-lite)">Copy as markdown</div>
+          </div>
+        </div>
+<p class="note">Same menu on every message; agent messages also keep Speak aloud and Fork from here. Highlighting part of a message still works.</p>
+
+        <div class="event">
+          <div class="row"><span><b>Ann edited</b> README.md, +2 -1</span><span class="btn small">Undo</span></div>
+          <div class="diff">
+            <div>- <span class="scribble"></span></div>
+            <div>+ <span class="scribble"></span></div>
+            <div>+ <span class="scribble"></span></div>
+          </div>
+          <span class="note">Click the line to show or hide the changes.</span>
+        </div>
+
+        <div class="event"><b>Ann edited</b> notes.md, +5 -0 - <b>undone by you</b></div>
+
+        <div class="label">After Draft reply: your text box</div>
+        <div class="box" style="margin:6px 0"><div class="row" style="flex-wrap:nowrap">&gt; <span class="scribble" style="flex:1"></span></div><div class="row" style="flex-wrap:nowrap">&gt; <span class="scribble" style="flex:0 1 60%"></span></div></div>
+        <div class="row"><span class="btn small">Unquote</span><span class="note" style="flex:1">Makes it plain text, as your own words</span><span class="btn filled small">Send</span></div>
+      </div>
+      <p class="note">If the file changed after Ann's edit, Undo says so and changes nothing. The agent gets no message about edits. Guest messages and edits are kept in the saved chat log, marked as such.</p>
+    </section>
+
+    <section>
+      <h2>4. Guest edits a file</h2>
+      <div class="box">
+        <div class="label">Files</div>
+        <div class="row" style="margin:8px 0"><b>README.md</b><span class="btn filled small">Save</span><span class="btn small">Close</span></div>
+        <div class="note">Saving changes the real file and is announced in the chat.</div>
+        <div class="scribble long"></div><div class="scribble mid"></div><div class="scribble long"></div><div class="scribble short"></div>
+      </div>
+      <p class="note">Every file works the same, CLAUDE.md and AGENTS.md too.</p>
+    </section>
+
+  </div>
+</div>
+</body>
+</html>
