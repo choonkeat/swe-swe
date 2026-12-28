@@ -46,7 +46,9 @@ var lockSystemPaths = []string{"/usr", "/bin", "/sbin", "/lib", "/lib64", "/etc"
 // other sessions, so only the command's own terminal is added to these.
 var lockDevices = []string{"/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty"}
 
-// lockAlwaysFails is tried in every lock, whatever the spec says.
+const lockedPIDEnvKey = "SWE_LOCKED_PID"
+
+// These are tried in every lock, whatever the spec says.
 var (
 	lockAlwaysFailPaths   = []string{"/proc/1/cmdline", "/dev/pts", "/dev/shm"}
 	lockAlwaysFailSockets = []string{"/var/run/docker.sock", "/run/docker.sock"}
@@ -100,7 +102,10 @@ func runLockedExec(specPath string, argv []string) error {
 	if err := os.Chdir(spec.Dir); err != nil {
 		return err
 	}
-	return fmt.Errorf("start %s: %w", bin, syscall.Exec(bin, argv, os.Environ()))
+	// Exec keeps the process id. The command cannot look it up under /proc, and
+	// the chat-wake hook needs it.
+	env := append(filterEnv(os.Environ(), lockedPIDEnvKey), fmt.Sprintf("%s=%d", lockedPIDEnvKey, os.Getpid()))
+	return fmt.Errorf("start %s: %w", bin, syscall.Exec(bin, argv, env))
 }
 
 // checkLock tries what must not work.

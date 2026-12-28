@@ -2368,7 +2368,12 @@ func main() {
 			"rules). Env: SWE_AGENT_VIEW_TUNNEL=1.")
 	mode := flag.String("mode", "server",
 		"server (default) | browser-backend (run the standalone Agent View "+
-			"allocation service instead of the swe-swe UI server).")
+			"allocation service instead of the swe-swe UI server) | "+
+			"locked-exec (run the command after -- so that it can reach only "+
+			"what -lock-spec lists).")
+	lockSpecPath := flag.String("lock-spec", "",
+		"locked-exec mode: JSON file with what the command may use; see "+
+			"lockSpec in session_lock.go.")
 	browserBackendMax := flag.Int("browser-backend-max", 0,
 		"browser-backend mode: max concurrent browser sessions (0 = auto from "+
 			"the VNC port range).")
@@ -2380,6 +2385,10 @@ func main() {
 			"use (open CDP connections and live tunnels always count as use). "+
 			"0 disables reaping. Env: SWE_BROWSER_BACKEND_IDLE.")
 	flag.Parse()
+	if *mode == "locked-exec" {
+		fmt.Fprintf(os.Stderr, "Not started: %v\n", runLockedExec(*lockSpecPath, flag.Args()))
+		os.Exit(1)
+	}
 	takeServerSecrets()
 
 	// Resolve the Agent View backend (flag -> env -> default "local"). On a

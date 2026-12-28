@@ -75,7 +75,7 @@ func TestLockedExecReachesOnlyItsOwn(t *testing.T) {
 		return fmt.Sprintf("if (%s) >/dev/null 2>&1; then echo %s=yes; else echo %s=no; fi\n", cmd, name, name)
 	}
 	// A grandchild, as an agent's tools are.
-	script := "sh <<'EOF'\n" +
+	script := "[ \"$SWE_LOCKED_PID\" = $$ ] && echo pid=yes\nsh <<'EOF'\n" +
 		try("own-read", "cat note") +
 		try("own-write", "echo x > new && mv new newer && rm newer") +
 		try("dev-null", "echo x > /dev/null") +
@@ -86,7 +86,7 @@ func TestLockedExecReachesOnlyItsOwn(t *testing.T) {
 		try("proc", fmt.Sprintf("cat /proc/%d/cmdline", os.Getpid())) +
 		"EOF\n"
 	out := runLocked(t, f.spec, script)
-	for name, want := range map[string]string{"own-read": "yes", "own-write": "yes", "dev-null": "yes",
+	for name, want := range map[string]string{"pid": "yes", "own-read": "yes", "own-write": "yes", "dev-null": "yes",
 		"other-read": "no", "other-list": "no", "other-write": "no", "other-by-link": "no", "proc": "no"} {
 		if !strings.Contains(out, name+"="+want+"\n") {
 			t.Errorf("want %s=%s, got:\n%s", name, want, out)
