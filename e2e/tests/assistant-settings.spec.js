@@ -1,6 +1,6 @@
 import { test, expect } from './_helpers/reaper.js';
 import { execSync } from 'child_process';
-import { openSessionViaPost } from './_helpers/sessions.js';
+import { endSessions, openSessionViaPost } from './_helpers/sessions.js';
 
 // The Assistant prepares a settings change; nothing changes until the user
 // applies it, and then in the browser that opened the link.
@@ -85,6 +85,7 @@ test('a prepared change is applied once, by the user, in this browser', async ({
   await expect(tab.locator('#change-status')).toHaveText('This change was applied already.');
   await expect(tab.locator('#change-apply')).toBeHidden();
   expect((await callTool(page, key, 'list_settings')).proposals.map((p) => p.state)).toEqual(['applied']);
+  await endSessions(page, [uuid]);
 });
 
 test('an unknown link explains itself, on a phone too', async ({ page }) => {

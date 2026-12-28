@@ -2829,6 +2829,14 @@
                         <h3 class="settings-panel__pane-title">Saved secrets</h3>
                         <p class="settings-panel__pane-sub">What this browser remembers for you, at this address.</p>
                         <ul class="settings-panel__pane-sub" id="secrets-list" style="padding-left: 18px;"></ul>
+                        <p class="settings-panel__pane-sub" id="secrets-protection"></p>
+                        <div id="secrets-locked" style="margin-bottom: 12px;" hidden>
+                            <p class="settings-panel__pane-sub" id="secrets-locked-text"></p>
+                            <form class="portal__row" id="secrets-unlock">
+                                <input type="password" class="settings-panel__input" id="secrets-password" aria-label="Earlier login password" placeholder="Earlier login password" autocomplete="off" required>
+                                <button type="submit" class="settings-panel__btn settings-panel__btn--primary">Get them back</button>
+                            </form>
+                        </div>
                         <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="secrets-forget">Forget all secrets saved in this browser</button>
                         <div class="settings-env__status" id="secrets-status" role="status"></div>
                     </section>
@@ -3234,6 +3242,7 @@
     <script type="module" src="/homepage-preview-link.js"></script>
     <script type="module" src="/settings-gear.js"></script>
     <script type="module" src="/portal.js"></script>
+    <script type="module" src="/secrets.js"></script>
     <script type="module" src="/theme-mode.js"></script>
     <script type="module" src="/homepage-theme.js"></script>
     <script type="module" src="/homepage-settings.js"></script>

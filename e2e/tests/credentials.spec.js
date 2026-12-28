@@ -122,7 +122,7 @@ test.describe('per-session git credentials UI', () => {
     // the values the user entered. The server-side response is NOT stored
     // here -- we only confirm the browser-side write.
     const stored = await page.evaluate(() => {
-      const raw = localStorage.getItem('swe-swe-creds:github.com');
+      const raw = window.sweSecrets.getItem('swe-swe-creds:github.com');
       return raw ? JSON.parse(raw) : null;
     });
     expect(stored).toEqual({
@@ -312,7 +312,7 @@ test.describe('per-session SSH commit signing UI', () => {
     // localStorage round-trip: the key + label persist; passphrase
     // does NOT persist (consumed once on save, not retained).
     const stored = await page.evaluate((fp) => {
-      const raw = localStorage.getItem('swe-swe:signing-key:' + fp);
+      const raw = window.sweSecrets.getItem('swe-swe:signing-key:' + fp);
       return raw ? JSON.parse(raw) : null;
     }, TEST_SIGNING_FINGERPRINT);
     expect(stored).toMatchObject({
@@ -320,7 +320,7 @@ test.describe('per-session SSH commit signing UI', () => {
       label: 'e2e-signing-key',
     });
     // One copy only.
-    expect(await page.evaluate(() => localStorage.getItem('swe-swe-signing:default'))).toBeNull();
+    expect(await page.evaluate(() => window.sweSecrets.getItem('swe-swe-signing:default'))).toBeNull();
     expect(stored).not.toHaveProperty('passphrase');
 
     // Close + re-open: key + label rehydrate from localStorage.
@@ -607,7 +607,7 @@ test.describe('per-session SSH commit signing UI', () => {
     }, initSha);
     expect(trustAfter).toBeNull();
     // So is the key itself, in every copy, and the form no longer shows it.
-    const holders = await page.evaluate(() => Object.keys(localStorage).filter((k) => localStorage.getItem(k).includes('PRIVATE KEY')));
+    const holders = await page.evaluate(() => Object.keys(localStorage).filter((k) => /signing-key:|signing:default/.test(k) || localStorage.getItem(k).includes('PRIVATE KEY')));
     expect(holders).toEqual([]);
     await expect(page.locator('#settings-cred-signing-key')).toHaveValue('');
     await expect(forgetBtn).toBeHidden();

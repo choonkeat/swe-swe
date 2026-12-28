@@ -16,6 +16,8 @@ import { IframeLoadSupervisor } from './modules/iframe-load-supervisor.js';
 import { collectPreviewCheck } from './modules/preview-check.js';
 import { REASON as AUTOSEND_REASON, isAutoSendSafe, orderedCredHosts, pickPaneHost, planAutoSend, autoRestoreHint, savedEmail, loginToSave } from './modules/cred-autosend.js';
 import { dropOldSigningCopy, forgetSigningKey, pickSigningKey, signingKeyInUse } from './modules/saved-secrets.js';
+import { secrets } from './secrets.js';
+import { PROTECTION } from './modules/secret-store.js';
 import { DARK_XTERM_THEME, LIGHT_XTERM_THEME } from './theme-mode.js';
 import { teamSessionNotice, goneText, sharedLabel } from './modules/portal-view.js';
 import { isApplePlatform, copyHint, isCopyShortcut } from './modules/copy-keys.js';
@@ -1783,7 +1785,12 @@ class TerminalUI extends HTMLElement {
             // Sends ONE combined message when both are present so the server
             // rewrites the per-session gitconfig once (no 2N-write herd on
             // many browsers reconnecting). See _maybeAutoConnectSecrets.
-            this._maybeAutoConnectSecrets();
+            const opened = this.ws;
+            secrets.ready.then(() => {
+                if (this.ws !== opened || opened.readyState !== WebSocket.OPEN) return;
+                this._maybeAutoConnectSecrets();
+                this._savedLoginsChanged();
+            });
         };
 
         this.ws.onmessage = (event) => {
@@ -3392,7 +3399,7 @@ class TerminalUI extends HTMLElement {
         const btn = this.querySelector('#settings-cred-signing-forget');
         if (!btn) return;
         const key = this._savedSigningKey();
-        btn.hidden = !(this._isTrustedForRepo() || (key && !signingKeyInUse(localStorage, key.fingerprint)));
+        btn.hidden = !(this._isTrustedForRepo() || (key && !signingKeyInUse(secrets, key.fingerprint)));
     }
 
     _forgetSigningKeyOnThisDevice() {
@@ -3400,9 +3407,9 @@ class TerminalUI extends HTMLElement {
         this._clearSigningTrust(this.dataset.initSha || '');
         // A save still waiting for the server's answer must not bring it back.
         this._signingPendingSave = null;
-        const keep = !!key && signingKeyInUse(localStorage, key.fingerprint);
+        const keep = !!key && signingKeyInUse(secrets, key.fingerprint);
         if (key && !keep) {
-            try { forgetSigningKey(localStorage, key); } catch (e) {}
+            try { forgetSigningKey(secrets, key); } catch (e) {}
             ['key', 'label', 'passphrase'].forEach((f) => {
                 const input = this.querySelector('#settings-cred-signing-' + f);
                 if (input) input.value = '';
@@ -3457,7 +3464,7 @@ class TerminalUI extends HTMLElement {
         // forgetting the wrong one left the real PAT on the device.
         const panel = this.querySelector('.settings-panel');
         const host = (panel?.querySelector('#settings-cred-host')?.value || '').trim() || this._resolvedCredHost();
-        try { localStorage.removeItem(this._credsLocalKey(host)); } catch (e) {}
+        try { secrets.removeItem(this._credsLocalKey(host)); } catch (e) {}
         this._savedLoginsChanged();
         this._refreshCredsForgetButton();
         this._refreshSigningForgetButton();
@@ -3479,12 +3486,12 @@ class TerminalUI extends HTMLElement {
         return 'swe-swe-env:' + window.location.origin + '|' + (this.dataset.initSha || '');
     }
     _readEnvLocal() {
-        try { return localStorage.getItem(this._envLocalKey()); } catch (e) { return null; }
+        try { return secrets.getItem(this._envLocalKey()); } catch (e) { return null; }
     }
     _writeEnvLocal(raw) {
         try {
-            if (!raw || !raw.trim()) localStorage.removeItem(this._envLocalKey());
-            else localStorage.setItem(this._envLocalKey(), raw);
+            if (!raw || !raw.trim()) secrets.removeItem(this._envLocalKey());
+            else secrets.setItem(this._envLocalKey(), raw);
         } catch (e) {}
     }
 
@@ -3593,7 +3600,7 @@ class TerminalUI extends HTMLElement {
     // next session doesn't inherit stale vars). Leaves the shared (origin,
     // init_sha) trust intact -- the PAT / signing key still rely on it.
     _forgetEnvOnThisDevice() {
-        try { localStorage.removeItem(this._envLocalKey()); } catch (e) {}
+        try { secrets.removeItem(this._envLocalKey()); } catch (e) {}
         this._envCount = 0;
         this._envRevealed = false;
         this._envCleared = false;
@@ -4047,7 +4054,7 @@ class TerminalUI extends HTMLElement {
         if (this._signingPendingSave && this._signingPendingSave.pem) {
             this._writeSigningKeyByFp(fingerprint, this._signingPendingSave);
             this._signingPendingSave = null;
-            try { dropOldSigningCopy(localStorage); } catch (e) {}
+            try { dropOldSigningCopy(secrets); } catch (e) {}
         }
         // If this browser is already trusted for this repo, bind the new
         // fingerprint straight into that entry. The user consented once, for
@@ -4104,7 +4111,7 @@ class TerminalUI extends HTMLElement {
         }
     }
 
-    // localStorage layout for signing:
+    // How signing is saved (the key itself encrypted, see secrets.js):
     //
     //   swe-swe:signing-key:<fingerprint>
     //     One entry per ed25519 key seen. { pem, label, fingerprint, savedAt }
@@ -4136,9 +4143,9 @@ class TerminalUI extends HTMLElement {
     // The saved key the SSH pane shows, or null.
     _savedSigningKey() {
         try {
-            dropOldSigningCopy(localStorage);
+            dropOldSigningCopy(secrets);
             const trust = this._readSigningTrust(this.dataset.initSha || '');
-            return pickSigningKey(localStorage, [trust && trust.fingerprint, this._signingFingerprint]);
+            return pickSigningKey(secrets, [trust && trust.fingerprint, this._signingFingerprint]);
         } catch (e) {
             return null;
         }
@@ -4146,7 +4153,7 @@ class TerminalUI extends HTMLElement {
     _readSigningKeyByFp(fp) {
         if (!fp) return null;
         try {
-            const raw = localStorage.getItem(this._signingKeyByFpKey(fp));
+            const raw = secrets.getItem(this._signingKeyByFpKey(fp));
             return raw ? JSON.parse(raw) : null;
         } catch (e) {
             return null;
@@ -4161,7 +4168,7 @@ class TerminalUI extends HTMLElement {
                 fingerprint: fp,
                 savedAt: Date.now(),
             };
-            localStorage.setItem(this._signingKeyByFpKey(fp), JSON.stringify(data));
+            secrets.setItem(this._signingKeyByFpKey(fp), JSON.stringify(data));
         } catch (e) {}
     }
     _readSigningTrust(initSha) {
@@ -4297,8 +4304,8 @@ class TerminalUI extends HTMLElement {
     _readAllCredsLocal() {
         const out = {};
         try {
-            for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
+            for (let i = 0; i < secrets.length; i++) {
+                const k = secrets.key(i);
                 if (!k || !k.startsWith('swe-swe-creds:')) continue;
                 const host = k.slice('swe-swe-creds:'.length);
                 if (!host) continue;
@@ -4319,8 +4326,8 @@ class TerminalUI extends HTMLElement {
     _readAllSigningKeysLocal() {
         const out = {};
         try {
-            for (let i = 0; i < localStorage.length; i++) {
-                const k = localStorage.key(i);
+            for (let i = 0; i < secrets.length; i++) {
+                const k = secrets.key(i);
                 if (!k || !k.startsWith('swe-swe:signing-key:')) continue;
                 const fp = k.slice('swe-swe:signing-key:'.length);
                 if (!fp) continue;
@@ -4380,7 +4387,12 @@ class TerminalUI extends HTMLElement {
         else if (!on) reason = AUTOSEND_REASON.UNTRUSTED;
         else reason = '';
         const haveSecrets = this._storedCredHosts().length > 0 || !!this._savedSigningKey();
-        const text = haveSecrets ? autoRestoreHint(reason) : '';
+        let text = haveSecrets ? autoRestoreHint(reason) : '';
+        if (secrets.lockedNames().length) {
+            text = secrets.protection === PROTECTION.UNAVAILABLE
+                ? 'Saved secrets could not be read: the server did not give the key. Reload the page.'
+                : 'Some secrets were saved with an earlier login password. Get them back on the homepage: Settings, Saved secrets.';
+        }
         ['#settings-cred-autorestore-hint', '#settings-cred-signing-autorestore-hint'].forEach((sel) => {
             const el = panel.querySelector(sel);
             if (!el) return;
@@ -4832,8 +4844,8 @@ class TerminalUI extends HTMLElement {
         this.populateEnvSection();
     }
 
-    // Populate the credentials section from localStorage. Token is intentionally
-    // re-prompted each session if not already in localStorage, so a shared
+    // Populate the credentials section from the saved secrets. Token is intentionally
+    // re-prompted each session if not already saved, so a shared
     // browser doesn't auto-leak the secret to a different operator.
     populateCredentialsSection() {
         const panel = this.querySelector('.settings-panel');
@@ -4910,7 +4922,7 @@ class TerminalUI extends HTMLElement {
         this._refreshCredsForgetButton();
         this._refreshTrustControls();
 
-        // Rehydrate the signing key textarea + label from localStorage.
+        // Rehydrate the signing key textarea + label from the saved secrets.
         // Passphrase intentionally stays blank -- not persisted.
         const sigKey = panel.querySelector('#settings-cred-signing-key');
         const sigLabel = panel.querySelector('#settings-cred-signing-label');
@@ -4928,7 +4940,7 @@ class TerminalUI extends HTMLElement {
 
     _readCredsLocal(host) {
         try {
-            const raw = localStorage.getItem(this._credsLocalKey(host));
+            const raw = secrets.getItem(this._credsLocalKey(host));
             return raw ? JSON.parse(raw) : null;
         } catch (e) {
             return null;
@@ -4937,7 +4949,7 @@ class TerminalUI extends HTMLElement {
 
     _writeCredsLocal(host, bag) {
         try {
-            localStorage.setItem(this._credsLocalKey(host), JSON.stringify(bag));
+            secrets.setItem(this._credsLocalKey(host), JSON.stringify(bag));
         } catch (e) {}
     }
 
@@ -5797,7 +5809,15 @@ class TerminalUI extends HTMLElement {
         window.addEventListener('storage', (e) => {
             if (e.key === 'swe-swe-username' && e.newValue) this.setUsername(e.newValue);
             else if (e.key === ICON_KEY) this._profileChanged();
-            else if (e.key && e.key.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
+        });
+        secrets.ready.then(() => {
+            // Opened before the saved secrets could be read: fill it now.
+            if (this.querySelector('.settings-panel')?.hidden !== false) return;
+            this.populateCredentialsSection();
+            this.populateEnvSection();
+        });
+        secrets.onChange((name) => {
+            if (name.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
         });
         window.addEventListener('message', (e) => {
             // When shell in right panel exits, show Preview instead of closing the panel

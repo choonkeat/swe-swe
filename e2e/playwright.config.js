@@ -16,6 +16,10 @@ const storageStatePath = path.join(__dirname, '.auth', 'state.json');
 const runLLM = !!process.env.E2E_LLM;
 
 const resolverArgs = await wildcardResolverArgs(baseURL);
+// Plain http on a name other than localhost gets no crypto.subtle, so saved
+// secrets are not encrypted there. E2E_SECURE_ORIGIN=1 runs any spec as if the
+// address were https.
+const secureArgs = process.env.E2E_SECURE_ORIGIN ? [`--unsafely-treat-insecure-origin-as-secure=${new URL(baseURL).origin}`] : [];
 
 export default defineConfig({
   testDir: './tests',
@@ -50,7 +54,7 @@ export default defineConfig({
       // Default to the system chromium; CHROMIUM_BIN overrides it when that
       // build is broken on the host (see scripts/e2e-test.sh + global-setup.js).
       executablePath: process.env.CHROMIUM_BIN || '/usr/bin/chromium',
-      args: ['--no-sandbox', '--disable-gpu', ...resolverArgs],
+      args: ['--no-sandbox', '--disable-gpu', ...resolverArgs, ...secureArgs],
     },
   },
   projects: [

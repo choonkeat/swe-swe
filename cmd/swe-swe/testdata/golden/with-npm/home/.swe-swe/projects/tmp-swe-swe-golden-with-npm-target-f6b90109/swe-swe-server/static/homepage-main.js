@@ -564,12 +564,12 @@ document.addEventListener('DOMContentLoaded', function() {
         },
     };
     function readSaved(key) {
-        try { return localStorage.getItem(key) || ''; } catch (e) { return ''; }
+        return window.sweSecrets.getItem(key) || '';
     }
     function writeSaved(key, raw) {
         try {
-            if (raw && raw.trim()) localStorage.setItem(key, raw);
-            else localStorage.removeItem(key);
+            if (raw && raw.trim()) window.sweSecrets.setItem(key, raw);
+            else window.sweSecrets.removeItem(key);
         } catch (e) {}
     }
 
@@ -603,9 +603,6 @@ document.addEventListener('DOMContentLoaded', function() {
             apply.hidden = false;
         }
 
-        var stored = readSaved(kind.key);
-        remember.checked = !!stored;
-        if (stored) showCollapsed(stored); else showEditor('');
 
         pane.querySelector('.settings-env__edit').onclick = function() {
             showEditor(readSaved(kind.key));
@@ -644,7 +641,17 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Auto-apply what this device remembers, tunnel first (it is the
         // thing that makes the rest reachable).
-        if (stored) {
+        function useSaved() {
+            var stored = readSaved(kind.key);
+            remember.checked = !!stored;
+            if (!stored) {
+                showEditor('');
+                if (window.sweSecrets.lockedNames().indexOf(kind.key) >= 0) {
+                    setStatus('Something is saved here, but it cannot be read now. See Saved secrets.', true);
+                }
+                return;
+            }
+            showCollapsed(stored);
             setStatus('Applying saved values...');
             kind.apply(stored).then(function(msg) {
                 setStatus(msg);
@@ -652,9 +659,18 @@ document.addEventListener('DOMContentLoaded', function() {
                 setStatus('Saved values were not accepted: ' + err.message, true);
             });
         }
+        useSaved();
+        // An earlier password was entered (homepage-secrets.js).
+        document.addEventListener('swe-swe-secrets-unlocked', function() {
+            if (!remember.checked && readSaved(kind.key)) useSaved();
+        });
     }
     var panes = Array.prototype.slice.call(document.querySelectorAll('.settings-env'));
-    panes.sort(function(a) { return a.dataset.kind === 'tunnel' ? -1 : 1; }).forEach(wirePane);
+    panes.sort(function(a) { return a.dataset.kind === 'tunnel' ? -1 : 1; });
+    // secrets.js is a module: it has run once the document is complete.
+    document.addEventListener('DOMContentLoaded', function() {
+        window.sweSecrets.ready.then(function() { panes.forEach(wirePane); });
+    });
 
     // Tunnel status in the Settings tunnel pane. The settings gear itself is
     // <settings-gear> (static/settings-gear.js): it carries the tunnel's colour

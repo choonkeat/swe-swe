@@ -3066,6 +3066,12 @@ func main() {
 			return
 		}
 
+		// What a browser encrypts its saved secrets with.
+		if r.URL.Path == secretKeyAPI {
+			handleSecretKeyAPI(w, r)
+			return
+		}
+
 		// A settings change the Assistant prepared, for the user to apply.
 		if strings.HasPrefix(r.URL.Path, settingsProposalAPI) {
 			handleSettingsProposalAPI(w, r)

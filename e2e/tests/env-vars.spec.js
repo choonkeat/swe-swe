@@ -104,7 +104,7 @@ test.describe('per-repo environment variables UI', () => {
     // localStorage round-trip: the raw blob is stored verbatim under the
     // (origin, init_sha) key. No server response is stored here.
     const key = await envLocalKey(page);
-    const stored = await page.evaluate((k) => localStorage.getItem(k), key);
+    const stored = await page.evaluate((k) => window.sweSecrets.getItem(k), key);
     expect(stored).toBe(blob);
 
     // Nav badge shows the count (2 vars).
@@ -307,7 +307,7 @@ test.describe('per-repo environment variables UI', () => {
 
     await waitForUi(page, () => window.terminalUI && window.terminalUI._envCleared === true);
 
-    const after = await page.evaluate((k) => localStorage.getItem(k), key);
+    const after = await page.evaluate((k) => window.sweSecrets.getItem(k), key);
     expect(after).toBeNull();
     await expect(page.locator('#settings-nav-badge-env')).toBeHidden();
   });
