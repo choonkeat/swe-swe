@@ -28,7 +28,7 @@ const (
 )
 
 // errPortalWrongKey stops the retry loop: the same key will never work.
-var errPortalWrongKey = errors.New("the host refused the team key; ask for a new link and join again")
+var errPortalWrongKey error = portalAnswer{errors.New("the host refused the team key; ask for a new link and join again")}
 
 // errPortalLost is all the user is told when a working link ends; why goes to
 // the log.
@@ -111,14 +111,29 @@ func (m *portalMemberLink) run(ctx context.Context) {
 	}
 }
 
-// connectOnce dials, then serves the link until it ends.
-func (m *portalMemberLink) connectOnce(ctx context.Context) error {
-	dialer := websocket.Dialer{HandshakeTimeout: portalHandshakeTimeout, Proxy: m.opts.proxy}
+func (m *portalMemberLink) dialAddress(ctx context.Context, address string) (*websocket.Conn, error) {
+	offer := &portalCertOffer{load: m.opts.clientCert}
+	dialer := websocket.Dialer{
+		HandshakeTimeout: portalHandshakeTimeout, Proxy: m.opts.proxy,
+		TLSClientConfig: &tls.Config{RootCAs: m.opts.rootCAs, GetClientCertificate: offer.answer},
+	}
 	hdr := http.Header{"Authorization": {"Bearer " + m.key}}
-	wsURL := "ws" + strings.TrimPrefix(m.address, "http") + portalConnectPath
+	wsURL := "ws" + strings.TrimPrefix(address, "http") + portalConnectPath
 	ws, resp, err := dialer.DialContext(ctx, wsURL, hdr)
 	if err != nil {
-		return explainPortalDialError(resp, err)
+		if certErr := offer.explain(resp, err); certErr != nil {
+			return nil, certErr
+		}
+		return nil, explainPortalDialError(resp, err)
+	}
+	return ws, nil
+}
+
+// connectOnce dials, then serves the link until it ends.
+func (m *portalMemberLink) connectOnce(ctx context.Context) error {
+	ws, err := m.dialAddress(ctx, m.address)
+	if err != nil {
+		return err
 	}
 	conn := newPortalConn(ws, m.opts.deadAfter)
 	defer conn.Close()
@@ -177,9 +192,9 @@ func explainPortalDialError(resp *http.Response, err error) error {
 		case code >= 300 && code < 400:
 			return errPortalLoginInFront
 		case code == http.StatusNotFound:
-			return errors.New("that machine is not hosting a team portal right now")
+			return portalAnswer{errors.New("that machine is not hosting a team portal right now")}
 		case code == http.StatusTooManyRequests:
-			return errors.New("the host is refusing connections for a few minutes after too many wrong keys")
+			return portalAnswer{errors.New("the host is refusing connections for a few minutes after too many wrong keys")}
 		default:
 			return fmt.Errorf("the host answered %s", resp.Status)
 		}

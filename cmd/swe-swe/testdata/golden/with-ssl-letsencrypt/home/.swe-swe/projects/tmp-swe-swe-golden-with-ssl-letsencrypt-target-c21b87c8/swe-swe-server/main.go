@@ -3318,7 +3318,9 @@ func main() {
 	signal.Notify(shutdownSig, syscall.SIGINT, syscall.SIGTERM)
 
 	// Team portal: a joined box starts dialing its host. Off = does nothing.
-	teamPortal = openPortal(portalStatePath(), defaultPortalOptions())
+	portalOpts := defaultPortalOptions()
+	portalOpts.clientCert = tunnelClientCertLoader(resolvedTunnelClientCert)
+	teamPortal = openPortal(portalStatePath(), portalOpts)
 
 	// Landing/health server on $PORT, if separate from the swe-swe listener.
 	startLandingServer(serverCtx, landingAddr, listenAddr)

@@ -264,6 +264,10 @@ the pubkey you already sent them for identity authorization, and hands
 back the `.crt`. It is not secret on its own (the private key never
 leaves you), so it can travel over normal channels.
 
+**Joining a team portal behind mTLS** uses the same certificate and key, and
+needs nothing more: swe-swe shows the certificate when the portal's server asks
+for one, and never otherwise.
+
 ## Verifying the tunnel came up
 
 Look at the container logs for, in order:
