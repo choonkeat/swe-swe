@@ -208,7 +208,6 @@ function renderRecordings() {
             if (i) meta.appendChild(el('span', 'recording-card__dot', '\u2022'));
             meta.appendChild(item);
         });
-        meta.appendChild(stopSharingButton(r.uuid, r.box));
         info.appendChild(meta);
         if (r.summary) {
             const summary = el('div', 'recording-card__summary', r.summary);
@@ -223,6 +222,7 @@ function renderRecordings() {
             a.href = link.href;
             right.appendChild(a);
         }
+        addStopSharing(right, r.uuid, r.box);
         card.appendChild(right);
         list.appendChild(card);
     }
@@ -232,22 +232,23 @@ function renderRecordings() {
     labelOwnRecordings();
 }
 
-// The line on our own shared recordings, as on our own shared sessions.
+// The line on our own shared recordings, as on our own shared sessions, and the
+// button that ends it.
 function labelOwnRecordings() {
     const shared = new Set(ownRecordings);
     for (const card of document.querySelectorAll('.recording-card[data-uuid]')) {
-        card.querySelector('.shared-line')?.remove();
+        card.querySelectorAll('.shared-line, .stop-sharing').forEach((e) => e.remove());
         if (!shared.has(card.dataset.uuid)) continue;
         const line = el('div', 'shared-line');
         line.appendChild(el('span', 'shared-line__text', sharedOnText(status)));
-        line.appendChild(stopSharingButton(card.dataset.uuid, ''));
         card.querySelector('.recording-card__info').appendChild(line);
+        addStopSharing(card.querySelector('.recording-card__right'), card.dataset.uuid, '');
     }
 }
 
-// box: whose recording it is, '' for our own.
-function stopSharingButton(uuid, box) {
-    const button = el('button', 'shared-line__change', 'Stop sharing');
+// Last in a card's row of buttons. box: whose recording it is, '' for our own.
+function addStopSharing(row, uuid, box) {
+    const button = el('button', 'btn-view stop-sharing', 'Stop sharing');
     button.type = 'button';
     button.addEventListener('click', () => {
         if (!confirm(stopSharingQuestion(box))) return;
@@ -262,7 +263,7 @@ function stopSharingButton(uuid, box) {
             }))
             .catch((err) => { button.disabled = false; alert('Still shared: ' + err.message); });
     });
-    return button;
+    row.append(el('span', 'recording-card__separator stop-sharing'), button);
 }
 
 // Preview needs the session open here, which takes a slot, so it is opened

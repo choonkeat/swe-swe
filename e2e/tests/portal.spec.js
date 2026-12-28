@@ -530,6 +530,10 @@ test('recordings of shared sessions are on every homepage', async () => {
   await expect(own(hub, hubRec)).toContainText(`Shared on ${HUB}`);
   await own(owner, rec).scrollIntoViewIfNeeded();
   await owner.screenshot({ path: test.info().outputPath('own-recording-shared.png') });
+  await owner.setViewportSize({ width: 390, height: 844 });
+  await own(owner, rec).scrollIntoViewIfNeeded();
+  await owner.screenshot({ path: test.info().outputPath('own-recording-shared-phone.png') });
+  await owner.setViewportSize({ width: 1280, height: 720 });
   const stop = (card) => card.getByRole('button', { name: 'Stop sharing' }).click();
   await guest.evaluate(() => { window.confirm = () => false; }); // Cancel
   await stop(listed(guest, hubRec));
