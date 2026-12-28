@@ -846,7 +846,12 @@ func buildSessionEnv(p SessionEnvParams) []string {
 	// SWE_TUNNEL_IDENTITY_KEY (tunnel_runtime.go) and the login password
 	// (server_secrets.go) are the server's own secrets and must never reach an
 	// agent, whichever way they arrived.
-	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", passwordEnvKey, "SWE_TUNNEL_IDENTITY_KEY")
+	base, path := os.Environ(), os.Getenv("PATH")
+	shared := sharedRootOf(p.WorkDir)
+	if shared != "" {
+		base = shared.baseEnv()
+	}
+	env := filterEnv(base, "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", passwordEnvKey, "SWE_TUNNEL_IDENTITY_KEY")
 	env = append(env,
 		"TERM=xterm-256color",
 		fmt.Sprintf("PORT=%d", p.PreviewPort),
@@ -855,7 +860,7 @@ func buildSessionEnv(p SessionEnvParams) []string {
 		fmt.Sprintf("BROWSER_CDP_PORT=%d", p.CDPPort),
 		fmt.Sprintf("BROWSER_VNC_PORT=%d", p.VNCPort),
 		"BROWSER="+filepath.Join(sweHomeDir, "bin", "swe-swe-open"),
-		"PATH="+filepath.Join(workspaceDir, ".swe-swe", "proxy")+":"+filepath.Join(sweHomeDir, "proxy")+":"+filepath.Join(sweHomeDir, "bin")+":"+os.Getenv("PATH"),
+		"PATH="+filepath.Join(workspaceDir, ".swe-swe", "proxy")+":"+filepath.Join(sweHomeDir, "proxy")+":"+filepath.Join(sweHomeDir, "bin")+":"+path,
 		// Wire the per-session credential helper into git for HTTPS remotes.
 		// The helper (git-credential-swe-swe) dials @swe-swe-broker, which
 		// resolves the calling session via SO_PEERCRED + ancestry walk and
@@ -907,14 +912,20 @@ func buildSessionEnv(p SessionEnvParams) []string {
 	// collision. $VAR expands against the session env built above.
 	// Server-wide vars (homepage Settings) go first so the per-session
 	// blob below and .swe-swe/env win on collision.
-	if kept, dropped := serverEnvVars(envLookup(env)); len(kept) > 0 || len(dropped) > 0 {
+	// Not in a shared session: they were saved for this machine, not for a team.
+	if shared != "" {
+	} else if kept, dropped := serverEnvVars(envLookup(env)); len(kept) > 0 || len(dropped) > 0 {
 		if len(dropped) > 0 {
 			log.Printf("Session %s: server env vars dropped reserved keys: %v", p.SID, dropped)
 		}
 		env = append(env, kept...)
 	}
 	if p.SID != "" {
-		kept, dropped := sessionEnvVars(p.SID, envLookup(env))
+		lookup := envLookup(env)
+		if shared != "" {
+			lookup = envLookupOnly(env)
+		}
+		kept, dropped := sessionEnvVars(p.SID, lookup)
 		if len(dropped) > 0 {
 			log.Printf("Session %s: repo env vars dropped reserved keys: %v", p.SID, dropped)
 		}
@@ -923,6 +934,11 @@ func buildSessionEnv(p SessionEnvParams) []string {
 	// Host runtime: point env-configured agents at swe-swe's config
 	// (host_agent_config.go). Nothing on a container. Before .swe-swe/env, so
 	// a workspace that sets its own OPENCODE_CONFIG etc. wins.
+	if shared != "" {
+		// Neither those nor .swe-swe/env below: the session can write that file,
+		// or make it a link to somebody else's.
+		return env
+	}
 	env = append(env, hostAgentEnv()...)
 	// Append user-defined vars from .swe-swe/env (last so they take precedence).
 	// Expand $VAR references against the session env built above, so a line like
@@ -969,6 +985,17 @@ func defaultChatExportEnv(env []string, workDir string) []string {
 // references in .swe-swe/env against the session env being built, not the
 // server's env.
 func envLookup(env []string) func(string) string {
+	only := envLookupOnly(env)
+	return func(k string) string {
+		if envHas(env, k) {
+			return only(k)
+		}
+		return os.Getenv(k)
+	}
+}
+
+// envLookupOnly is envLookup without the server's own environment.
+func envLookupOnly(env []string) func(string) string {
 	return func(k string) string {
 		prefix := k + "="
 		// Iterate in reverse so later (appended) values override earlier ones,
@@ -978,7 +1005,7 @@ func envLookup(env []string) func(string) string {
 				return env[i][len(prefix):]
 			}
 		}
-		return os.Getenv(k)
+		return ""
 	}
 }
 
@@ -1680,13 +1707,11 @@ func (s *Session) RestartProcess(cmdStr string) error {
 
 	// Create new command and PTY
 	cmdName, cmdArgs := parseCommand(cmdStr)
-	cmdArgs = hostAgentArgs(cmdName, cmdArgs)
-
-	// Wrap with script for recording (reuse existing recording prefix)
-	cmdName, cmdArgs = wrapWithScript(cmdName, cmdArgs, s.RecordingPrefix)
-
-	cmd := exec.Command(cmdName, cmdArgs...)
-	cmd.Env = buildSessionEnv(SessionEnvParams{
+	if sharedRootOf(s.WorkDir) == "" {
+		cmdArgs = hostAgentArgs(cmdName, cmdArgs)
+	}
+	ports := sessionPorts{s.PreviewPort, s.AgentChatPort, s.PublicPort, s.FilesPort}
+	env := buildSessionEnv(SessionEnvParams{
 		PreviewPort:   s.PreviewPort,
 		AgentChatPort: s.AgentChatPort,
 		PublicPort:    s.PublicPort,
@@ -1702,12 +1727,14 @@ func (s *Session) RestartProcess(cmdStr string) error {
 	// per-session MCP key must survive a restart, or the in-container shims
 	// (open/xdg-open -> preview proxy open endpoint) break afterwards.
 	// issueSessionKey is idempotent, so this returns the same key.
-	cmd.Env = append(cmd.Env,
+	env = append(env,
 		fmt.Sprintf("SESSION_UUID=%s", s.UUID),
 		fmt.Sprintf("MCP_AUTH_KEY=%s", issueSessionKey(s.UUID)),
 	)
-	if s.WorkDir != "" {
-		cmd.Dir = s.WorkDir
+	// Recorded under the existing prefix.
+	cmd, err := sessionCommand(s.UUID, s.WorkDir, ports, s.ChatLogPath, s.RecordingPrefix, cmdName, cmdArgs, env)
+	if err != nil {
+		return err
 	}
 
 	// Note: pty.Start sets Setsid=true which creates a new session AND process group,
@@ -2388,6 +2415,11 @@ func main() {
 			"use (open CDP connections and live tunnels always count as use). "+
 			"0 disables reaping. Env: SWE_BROWSER_BACKEND_IDLE.")
 	flag.Parse()
+	if exe, err := os.Executable(); err == nil && filepath.Base(exe) == "swe-swe-lock" && *mode != "locked-exec" {
+		// That copy may change groups (see the Dockerfile), so it does one job.
+		fmt.Fprintln(os.Stderr, "swe-swe-lock only runs -mode=locked-exec")
+		os.Exit(1)
+	}
 	if *mode == "locked-exec" {
 		fmt.Fprintf(os.Stderr, "Not started: %v\n", runLockedExec(*lockSpecPath, flag.Args()))
 		os.Exit(1)
@@ -5368,12 +5400,22 @@ func stopSessionBrowser(sess *Session) {
 // refuse to start with it). It lets in exactly who the Files tab already lets
 // in: md-serve accepts edits only over loopback, so only through our proxies.
 func startSessionMdServe(sess *Session) error {
-	cmd := exec.Command("swe-npx", "-y", "@choonkeat/md-serve@latest",
+	argv := []string{"swe-npx", "-y", "@choonkeat/md-serve@latest",
 		"-dir", sess.WorkDir,
 		"-addr", fmt.Sprintf(":%d", sess.FilesPort),
 		"-theme-cookie", "swe-swe-theme",
 		"-edit",
-	)
+	}
+	baseEnv := os.Environ()
+	// In a shared session md-serve must not follow a link out of the folder.
+	if r := sharedRootOf(sess.WorkDir); r != "" {
+		var err error
+		if argv, err = r.lockedArgv("files", r.lockSpecFor(sess.WorkDir, sessionPorts{Files: sess.FilesPort}, ""), argv...); err != nil {
+			return err
+		}
+		baseEnv = r.baseEnv()
+	}
+	cmd := exec.Command(argv[0], argv[1:]...)
 	// swe-npx execs md-serve, so the captured PID IS md-serve (unlike the old
 	// npx wrapper, which kept md-serve as a child). Keep the process group
 	// anyway: it is harmless and protects stopSessionMdServe's kill(-pgid)
@@ -5382,8 +5424,8 @@ func startSessionMdServe(sess *Session) error {
 	// Use a clean PORT-free environment so md-serve cannot accidentally pick up
 	// the server's own PORT and ignore -addr. We still inherit the rest of the
 	// environment (PATH for the md-serve binary, etc.) minus any PORT entry.
-	env := make([]string, 0, len(os.Environ()))
-	for _, kv := range os.Environ() {
+	env := make([]string, 0, len(baseEnv))
+	for _, kv := range baseEnv {
 		if strings.HasPrefix(kv, "PORT=") {
 			continue
 		}
@@ -5662,6 +5704,12 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		}
 	}
 
+	// Before the lock: copying a big repo takes a while.
+	sharedOn, err := prepareSharing(&p, allowCreate)
+	if err != nil {
+		return nil, false, err
+	}
+
 	sessionsMu.Lock()
 	defer sessionsMu.Unlock()
 
@@ -5752,13 +5800,18 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		}
 	}
 
-	if err := upsertAgentDocInclude(workDir, p.Assistant); err != nil {
-		log.Printf("Warning: failed to upsert agent doc include in %s: %v", workDir, err)
+	shared := sharedRootOf(workDir)
+	if shared == "" {
+		if err := upsertAgentDocInclude(workDir, p.Assistant); err != nil {
+			log.Printf("Warning: failed to upsert agent doc include in %s: %v", workDir, err)
+		}
 	}
 	// MCP-less steering rides in the workDir's machine-local memory file;
 	// keep it in sync with the mode either way so a stale block never
 	// misleads an agent after the project switches back to native MCP.
-	if err := syncMcpLessSteering(workDir, p.Assistant, mcpLessEnabled()); err != nil {
+	if shared != "" {
+		// Native MCP only, and the server does not write to its folder.
+	} else if err := syncMcpLessSteering(workDir, p.Assistant, mcpLessEnabled()); err != nil {
 		log.Printf("Warning: failed to sync MCP-less steering in %s: %v", workDir, err)
 	}
 
@@ -5831,8 +5884,11 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 	// extra CLI flags the user supplied (e.g. --channels server:agent-chat).
 	cmdName, cmdArgs := buildAgentArgv(shellCmdToUse, p.ExtraArgs)
 	// Host runtime: load swe-swe's MCP servers + hook guards via launch
-	// flags (host_agent_config.go). Nothing on a container.
-	cmdArgs = hostAgentArgs(cmdName, cmdArgs)
+	// flags (host_agent_config.go). Nothing on a container. A shared session
+	// has them in its own home.
+	if sharedRootOf(workDir) == "" {
+		cmdArgs = hostAgentArgs(cmdName, cmdArgs)
+	}
 	if p.ExtraArgs != "" {
 		log.Printf("Session %s: extra CLI args: %s", p.UUID, p.ExtraArgs)
 	}
@@ -5868,8 +5924,6 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		}
 	}
 
-	// Wrap with script for recording
-	cmdName, cmdArgs = wrapWithScript(cmdName, cmdArgs, recPrefix)
 	log.Printf("Recording session to: %s/%s.{log,timing}", recordingsDir, recPrefix)
 
 	// Populate the child's repo env store BEFORE buildSessionEnv reads it --
@@ -5963,10 +6017,13 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		}
 	}
 
-	cmd := exec.Command(cmdName, cmdArgs...)
-	cmd.Env = env
-	if workDir != "" {
-		cmd.Dir = workDir
+	ports := sessionPorts{previewPort, acPort, pubPort, filesPortFromPreview(previewPort)}
+	cmd, err := sessionCommand(p.UUID, workDir, ports, chatLogPath, recPrefix, cmdName, cmdArgs, env)
+	if err != nil {
+		if sessionCancel != nil {
+			sessionCancel()
+		}
+		return nil, false, err
 	}
 
 	// Note: pty.Start sets Setsid=true which creates a new session AND process group,
@@ -5993,12 +6050,6 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 	checkoutBranch, _ := getCurrentBranch(workDir)
 	if checkoutBranch == "HEAD" {
 		checkoutBranch = ""
-	}
-
-	// The homepage's assistant chat is personal: shared only by hand.
-	sharedOn := ""
-	if p.ParentUUID == "" && !p.HomepageAssistant {
-		sharedOn = teamPortal.shareNewSession(p.ShareAnswer, workDir)
 	}
 
 	now := time.Now()
@@ -6061,6 +6112,9 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		},
 	}
 	sessions[p.UUID] = sess
+	if shared != "" && p.ParentUUID == "" {
+		go keepLoginFresh(sess, shared)
+	}
 
 	// Inherit git credentials/signing from the authenticated calling session
 	// (MCP create_session). Done after the session is registered so the
@@ -7517,6 +7571,9 @@ func sanitizeFilename(name string) string {
 // sessionUploadsDir is where terminal uploads land: .swe-swe/uploads under the
 // session's working directory (server cwd when unset).
 func sessionUploadsDir(sess *Session) string {
+	if r := sharedRootOf(sess.WorkDir); r != "" {
+		return r.path("uploads") // linked from the usual place
+	}
 	baseDir := sess.WorkDir
 	if baseDir == "" {
 		baseDir, _ = os.Getwd()
@@ -9120,6 +9177,9 @@ func validateForkSourceCheap(sourceUUID string) (*hydratedForkSource, forkconvo.
 	if err != nil {
 		return nil, "", http.StatusNotFound, err
 	}
+	if sharedRootOf(src.WorkDir) != "" {
+		return nil, "", http.StatusConflict, fmt.Errorf("a shared session cannot be resumed or forked yet")
+	}
 	if src.SessionMode != "chat" {
 		return nil, "", http.StatusBadRequest, fmt.Errorf("fork supports chat-mode sessions only")
 	}
@@ -9497,7 +9557,7 @@ func forkSourceTailActive(assistant, agentJsonl string) (bool, error) {
 // listing shouldn't pay that cost, and only a definite answer should gate
 // a shutdown.
 func sessionTailBusy(assistant, workDir, agentSessionID string) *bool {
-	if agentSessionID == "" {
+	if agentSessionID == "" || sharedRootOf(workDir) != "" {
 		return nil
 	}
 	switch assistant {
@@ -10195,6 +10255,10 @@ func handleBrowserStartAPI(w http.ResponseWriter, r *http.Request) {
 		sess.BrowserStarted = false
 	}
 
+	if sharedRootOf(sess.WorkDir) != "" {
+		http.Error(w, "Agent View is not available in a shared session yet", http.StatusConflict)
+		return
+	}
 	status, err := startSessionAgentView(sess)
 	sess.mu.Lock()
 	sess.agentViewStartFailed = err != nil

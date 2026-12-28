@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"net/http"
@@ -449,6 +450,60 @@ func (p *portal) shareNewSession(answer, workDir string) (sharedOn string) {
 	return hostname
 }
 
+// prepareSharing decides whether a session about to be created is shared, and on
+// which portal. A shared one gets its own clone and home, and p.WorkDir is
+// pointed there, which is what locks it (session_shared.go).
+//
+// Only a session with a folder still to be picked can become shared: a fork or a
+// side chat runs where its original does, so it is as locked as that one.
+func prepareSharing(p *SessionParams, allowCreate bool) (sharedOn string, err error) {
+	if !allowCreate || p.ParentUUID != "" || p.HomepageAssistant {
+		return "", nil
+	}
+	sessionsMu.RLock()
+	_, exists := sessions[p.UUID]
+	sessionsMu.RUnlock()
+	if exists {
+		return "", nil
+	}
+	repo := firstNonEmpty(p.WorkDir, p.RepoPath, workspaceDir)
+	if r := sharedRootOf(repo); r != "" {
+		if p.Branch != "" {
+			return "", errors.New("a shared session's folder cannot get more branch folders; start from the original repo")
+		}
+		if err := sharingBlocked(p.Assistant); err != nil {
+			return "", err
+		}
+		p.WorkDir = repo
+		return teamPortal.shareNewSession(p.ShareAnswer, r.source()), nil
+	}
+	wanted := p.ShareAnswer == "1" || (p.ShareAnswer == "" && teamPortal.defaultShared(repo))
+	if p.WorkDir != "" && p.ShareAnswer == "1" && teamPortal.hostname() != "" {
+		return "", errors.New("not shared: this session runs in a folder that is not shared")
+	}
+	if teamPortal.hostname() == "" || !wanted || p.WorkDir != "" {
+		if p.WorkDir == "" {
+			teamPortal.shareNewSession(p.ShareAnswer, repo) // remembers an untick
+		}
+		return "", nil
+	}
+	branch := stripRemotePrefix(repo, p.Branch)
+	clone := ""
+	if err = sharingBlocked(p.Assistant); err == nil {
+		clone, err = createSharedCheckout(p.UUID, repo, branch)
+	}
+	if err != nil {
+		if p.ShareAnswer == "1" {
+			return "", fmt.Errorf("not shared: %w", err)
+		}
+		// Nobody asked for it, so it need not stop the session.
+		log.Printf("Session %s: starts unshared: %v", p.UUID, err)
+		return "", nil
+	}
+	p.Branch, p.WorkDir = branch, clone
+	return teamPortal.shareNewSession(p.ShareAnswer, repo), nil
+}
+
 // setSessionShared changes one running session and the repo's default. Other
 // sessions keep what they have.
 func (p *portal) setSessionShared(sess *Session, shared bool) {
@@ -465,6 +520,9 @@ func (p *portal) setSessionShared(sess *Session, shared bool) {
 		sess.Metadata.SharedOn = sess.SharedOn
 	}
 	workDir := sess.WorkDir
+	if r := sharedRootOf(workDir); r != "" {
+		workDir = r.source()
+	}
 	sess.mu.Unlock()
 	if err := sess.saveMetadata(); err != nil {
 		log.Printf("team portal: could not save whether the recording of session %s is shared: %v", sess.UUID, err)

@@ -77,6 +77,9 @@ func handleAutocompleteAPI(w http.ResponseWriter, r *http.Request) {
 // Assistant box asks before one exists.
 func commandCompletions(assistant string, format SlashCommandFormat, workDir, query string) []autocompleteItem {
 	systemDir, ext := slashCommandDirForAgent(assistant, format)
+	if sharedRootOf(workDir) != "" {
+		workDir = "" // may hold links that lead out of the shared session
+	}
 
 	// Self-heal project/worktree command projections before discovery. This keeps
 	// Pi sessions compatible with existing projects that only have Claude-style
@@ -211,7 +214,7 @@ func slashCommandDirForAgent(assistant string, format SlashCommandFormat) (dir s
 // given agent, based on the session's working directory. Returns "" if the
 // agent has no project-level command convention or workDir is empty.
 func projectCommandDir(assistant string, workDir string) string {
-	if workDir == "" {
+	if workDir == "" || sharedRootOf(workDir) != "" {
 		return ""
 	}
 	switch assistant {
