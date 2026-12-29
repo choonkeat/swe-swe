@@ -155,7 +155,8 @@ test('Settings says so before joining when only one address is reachable', async
   await guest.waitForTimeout(8000);
   await expect(note).toBeHidden();
   await guest.route(PANE_PORTS, (route) => route.abort());
-  await guest.reload();
+  await guest.goto('about:blank'); // a reload closes Settings
+  await guest.goto('/#settings/team');
   await expect(note).toBeVisible({ timeout: 20_000 });
   await guest.screenshot({ path: test.info().outputPath('one-address-note.png') });
   await guest.unroute(PANE_PORTS);
