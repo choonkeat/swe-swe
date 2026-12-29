@@ -38,7 +38,8 @@
         </div>
         {{else}}
         <h1>Fork this conversation?</h1>
-        <p><strong>{{if .SourceName}}{{.SourceName}}{{else}}This conversation{{end}}</strong>{{if .Bubble}}, {{if or (eq .Mode "after") (eq .Mode "before")}}{{.Mode}}{{else}}from{{end}} message #{{.Bubble}}{{end}}</p>
+        <p><strong>{{if .SourceName}}{{.SourceName}}{{else}}This conversation{{end}}</strong>{{if .Bubble}}, {{if or (eq .Mode "after") (eq .Mode "before")}}{{.Mode}}{{else}}from{{end}} {{if .Summary}}this message:{{else}}message #{{.Bubble}}{{end}}{{end}}</p>
+        {{if .Summary}}<div class="panel snippet" title="{{.Summary}}">{{.Summary}}</div>{{end}}
         <!-- Informational (not a choice): populated by the script below when
              this browser holds repo env vars for the fork's repo. -->
         <p id="fork-env-note" hidden></p>

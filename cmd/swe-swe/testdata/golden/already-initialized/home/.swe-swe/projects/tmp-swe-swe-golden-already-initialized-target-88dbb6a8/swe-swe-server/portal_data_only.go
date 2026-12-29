@@ -74,7 +74,10 @@ func opensAPage(r *http.Request) bool {
 var noTeamPage = template.Must(template.ParseFS(pageTemplatesFS, "page-templates/team-page-blocked.html"))
 
 func (j *joinedSession) serveNoTeamPage(w http.ResponseWriter, r *http.Request, name string) {
-	d := struct{ Theme, Box, TrustURL, Nonce string }{Theme: "dark", Box: name, Nonce: uuid.NewString()}
+	d := struct {
+		Theme, Box, TrustURL, Nonce string
+		SinglePort                  bool // or else something blocks the other ports
+	}{Theme: "dark", Box: name, Nonce: uuid.NewString(), SinglePort: singlePortMode}
 	if c, err := r.Cookie("swe-swe-theme"); err == nil && c.Value == "light" {
 		d.Theme = "light"
 	}

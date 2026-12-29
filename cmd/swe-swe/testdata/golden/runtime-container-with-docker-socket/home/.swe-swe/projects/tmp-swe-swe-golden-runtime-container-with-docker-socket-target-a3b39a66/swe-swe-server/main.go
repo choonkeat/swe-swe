@@ -88,6 +88,7 @@ var forkConfirmTemplate *template.Template
 type forkConfirmData struct {
 	SourceUUID string
 	SourceName string
+	Summary    string // the message forked from, or the newest: "{who}: {message}"
 	Assistant  string
 	Bubble     string
 	Mode       string
@@ -8139,7 +8140,10 @@ func calculateTerminalDimensions(logPath string) TerminalDimensions {
 //
 //	"red" if agent is busy or user message unanswered, "" if unknown.
 func getSessionSummaryFromChat(recordingUUID string) (summaryLine string, status string) {
-	eventsPath := findChatEventsFile(recordingUUID)
+	return summaryFromChatFile(findChatEventsFile(recordingUUID))
+}
+
+func summaryFromChatFile(eventsPath string) (summaryLine string, status string) {
 	if eventsPath == "" {
 		return "", ""
 	}
@@ -9296,6 +9300,7 @@ func handleForkConfirmPage(w http.ResponseWriter, r *http.Request) {
 	} else {
 		data.SourceName = src.Name
 		data.Assistant = src.Assistant
+		data.Summary = forkSummary(src.ChatLogPath, data.Bubble)
 		// Expose the repo init_sha so the page can locate this repo's env-vars
 		// blob in localStorage and attach it to the fork POST (see the script
 		// in fork-confirm.html). Empty for a non-git / missing workdir.
@@ -9305,6 +9310,29 @@ func handleForkConfirmPage(w http.ResponseWriter, r *http.Request) {
 	if err := forkConfirmTemplate.Execute(w, data); err != nil {
 		log.Printf("fork confirm page render error: %v", err)
 	}
+}
+
+// forkSummary is the line a session card would show, about the message that is
+// forked from. Empty if that one is not found: another would mislead.
+func forkSummary(eventsPath, bubble string) string {
+	if bubble == "" {
+		line, _ := summaryFromChatFile(eventsPath)
+		return line
+	}
+	seq, err := strconv.ParseInt(bubble, 10, 64)
+	if err != nil {
+		return ""
+	}
+	ev, _, err := loadBubbleAndConsume(eventsPath, seq)
+	if err != nil {
+		return ""
+	}
+	raw, err := json.Marshal(map[string]string{"type": ev.Type, "text": ev.Text})
+	if err != nil {
+		return ""
+	}
+	line, _, _ := summaryFromChatEvent(raw)
+	return line
 }
 
 // renderForkError renders the fork-confirm modal in its error state (styled

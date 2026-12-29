@@ -2,6 +2,8 @@ package main
 
 import (
 	"html/template"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -69,5 +71,24 @@ func TestForkConfirmErrorStateHasNoEnvNote(t *testing.T) {
 	})
 	if strings.Contains(out, "fork-env-note") {
 		t.Errorf("error-state fork page must not show the env-applied notice")
+	}
+}
+
+func TestForkSummaryIsOfTheMessageForkedFrom(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "chat.events.jsonl")
+	lines := `{"seq":1,"type":"userMessage","text":"fix the **login** page"}
+{"seq":2,"type":"agentMessage","text":"Done."}
+{"seq":3,"type":"userMessage","text":"thanks"}
+`
+	if err := os.WriteFile(path, []byte(lines), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for bubble, want := range map[string]string{"": "You: thanks", "1": "You: fix the login page", "2": "Agent: Done.", "9": "", "x": ""} {
+		if got := forkSummary(path, bubble); got != want {
+			t.Errorf("bubble %q: %q, want %q", bubble, got, want)
+		}
+	}
+	if got := forkSummary("", ""); got != "" {
+		t.Errorf("no chat log: %q", got)
 	}
 }

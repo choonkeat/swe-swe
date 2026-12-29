@@ -77,6 +77,17 @@ body {
 }
 .panel:focus-within { outline: 2px solid var(--accent-primary); }
 
+.snippet {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    padding: 0;
+    border: 0.8rem solid var(--mp-panel-bg); /* padding would show a third line */
+    border-width: 0.8rem 1rem;
+    overflow: hidden;
+    overflow-wrap: anywhere;
+}
+
 .label { margin-bottom: 0.5rem; font-size: 0.8rem; color: var(--mp-label); }
 .error { color: var(--mp-error); }
 

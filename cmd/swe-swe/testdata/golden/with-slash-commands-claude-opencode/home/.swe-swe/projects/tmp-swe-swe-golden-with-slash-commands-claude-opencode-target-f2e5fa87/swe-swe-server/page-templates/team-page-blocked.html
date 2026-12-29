@@ -10,7 +10,8 @@
     <main class="page">
         <h1>Page from {{.Box}} not shown</h1>
         {{if .TrustURL}}
-        <p>If you proceed, that machine can control everything in your swe-swe.</p>
+        <p>{{if .SinglePort}}Your swe-swe is using single-port setup{{else}}Your browser can reach only one port of your swe-swe{{end}}, which means if <strong>{{.Box}}</strong> is malicious, they could control everything in your swe-swe.</p>
+        <p>Proceed only if you trust that machine and everyone who uses it.</p>
         <p class="error" id="error" role="alert" hidden></p>
         <div class="actions">
             <button type="button" class="btn btn-danger" id="proceed" data-url="{{.TrustURL}}">Proceed anyway (dangerous)</button>
