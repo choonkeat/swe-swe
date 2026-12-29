@@ -148,6 +148,8 @@ test('the machine name starts from the login name', async () => {
 test('Settings says so before joining when only one address is reachable', async () => {
   const note = guest.locator('#portal-one-address');
   const own = await openSessionViaPost(guest, { assistant: 'shell', session: 'terminal' }); // its port is what is tried
+  await guest.locator('.terminal-ui__terminal').waitFor(); // the server makes the session when its page connects
+  await expect.poll(async () => JSON.stringify(await (await guest.request.get('/api/sessions/live')).json())).toContain(own);
   await guest.goto('/#settings/team');
   await expect(guest.locator('#portal-join-link')).toBeVisible();
   await guest.waitForTimeout(8000);
