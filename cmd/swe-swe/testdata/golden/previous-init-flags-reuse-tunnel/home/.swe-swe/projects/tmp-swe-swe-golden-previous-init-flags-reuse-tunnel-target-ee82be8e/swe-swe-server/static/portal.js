@@ -7,7 +7,7 @@ import { addressWarning, nameHint, suggestedMachineName, portalSummary, refusedL
 import { chosenName, drawAvatar } from './modules/profile-editor.js';
 import { NAME_KEY } from './modules/profile.js';
 import { makeProbe } from './modules/proxy-base.js';
-import { resolvePreviewLink } from './modules/preview-link.js';
+import { reachesOneAddress, resolvePreviewLink } from './modules/preview-link.js';
 import { validateUsername } from './modules/validation.js';
 
 const POLL_MS = 3000;
@@ -77,6 +77,23 @@ function renderName() {
     $('portal-rename').disabled = !name.value.trim() || name.value.trim() === status.name;
 }
 
+// Before joining or hosting: say what is missing on a machine with one address.
+// Only a live session's port can tell, unless the server runs with -single-port.
+let oneAddress = null; // null = not known yet
+let checkingAddress = false;
+function showOneAddress() {
+    show($('portal-one-address'), status.single_port || oneAddress === true);
+}
+function checkAddresses(live) {
+    if (!status || status.role !== 'off' || status.single_port || checkingAddress || oneAddress !== null) return;
+    if (!$('portal-pane') || !$('portal-pane').offsetParent) return; // Settings is closed
+    checkingAddress = true;
+    reachesOneAddress(window.location, live, probe)
+        .then((one) => { oneAddress = one; showOneAddress(); })
+        .catch(() => {}) // the next list of live sessions tries again
+        .then(() => { checkingAddress = false; });
+}
+
 function renderSettings() {
     const pane = $('portal-pane');
     if (!pane) return;
@@ -84,6 +101,7 @@ function renderSettings() {
     renderYou();
     renderName();
     show($('portal-off'), role === 'off');
+    showOneAddress();
     show($('portal-on'), role !== 'off');
     show($('portal-host-tools'), role === 'host');
     $('portal-summary').textContent = portalSummary(status);
@@ -475,6 +493,7 @@ function wireSettings() {
 }
 
 document.addEventListener('swe-swe:live-sessions', (e) => {
+    checkAddresses(e.detail);
     if (full === !!e.detail.full) return;
     full = !!e.detail.full;
     if (status) renderTeam();

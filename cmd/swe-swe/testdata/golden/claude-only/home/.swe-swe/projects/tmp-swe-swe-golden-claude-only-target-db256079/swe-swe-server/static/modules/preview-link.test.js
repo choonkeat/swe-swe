@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert';
-import { makePreviewLinkUpdater, resolvePreviewLink } from './preview-link.js';
+import { makePreviewLinkUpdater, reachesOneAddress, resolvePreviewLink } from './preview-link.js';
 
 const LOCAL = { protocol: 'http:', hostname: 'box', port: '1977' };
 const TUNNEL = { protocol: 'https:', hostname: 'me.example.com', port: '' };
@@ -24,6 +24,14 @@ test('link falls back to the same-origin path', async () => {
 test('link uses the subdomain when the page came through the tunnel', async () => {
     const probe = reach('https://23000.me.example.com');
     assert.strictEqual(await resolvePreviewLink(TUNNEL, S, 'me.example.com', probe), 'https://23000.me.example.com/');
+});
+
+test('one address: known only by trying a live session', async () => {
+    const live = { sessions: [{ uuid: 'u0', ending: true, previewProxyPort: 22999 }, S] };
+    assert.strictEqual(await reachesOneAddress(LOCAL, live, reach('http://box:23000')), false);
+    assert.strictEqual(await reachesOneAddress(LOCAL, live, reach()), true);
+    assert.strictEqual(await reachesOneAddress(TUNNEL, { ...live, publicHostname: 'me.example.com' }, reach('https://23000.me.example.com')), false);
+    assert.strictEqual(await reachesOneAddress(LOCAL, { sessions: [] }, reach()), null);
 });
 
 test('single-port mode (no proxy port) never probes', async () => {

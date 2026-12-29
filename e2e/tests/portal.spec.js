@@ -35,6 +35,9 @@ async function openAsGuest() {
   await expect(guest.locator('.terminal-ui__team-box')).toHaveText("On Owner's laptop");
 }
 
+// Where the panes have their own addresses: blocked, a page has only one.
+const PANE_PORTS = /^https?:\/\/[^/]+:(2[0-9]|3[0-9])\d{3}\//;
+
 const show = (page, name) => page.evaluate((p) => {
   const ui = window.terminalUI;
   const slot = ui._slotForPane(p);
@@ -140,6 +143,21 @@ test('the machine name starts from the login name', async () => {
   await expect(status).toContainText('Not done');
   await expect(owner.locator('#portal-you-name')).toHaveText('Your team sees you as Ann');
   await owner.evaluate(() => localStorage.removeItem('swe-swe-username'));
+});
+
+test('Settings says so before joining when only one address is reachable', async () => {
+  const note = guest.locator('#portal-one-address');
+  const own = await openSessionViaPost(guest, { assistant: 'shell', session: 'terminal' }); // its port is what is tried
+  await guest.goto('/#settings/team');
+  await expect(guest.locator('#portal-join-link')).toBeVisible();
+  await guest.waitForTimeout(8000);
+  await expect(note).toBeHidden();
+  await guest.route(PANE_PORTS, (route) => route.abort());
+  await guest.reload();
+  await expect(note).toBeVisible({ timeout: 20_000 });
+  await guest.screenshot({ path: test.info().outputPath('one-address-note.png') });
+  await guest.unroute(PANE_PORTS);
+  await endSessions(guest, [own]);
 });
 
 test('host, join and share', async () => {
@@ -466,6 +484,25 @@ test('Preview and Files show the owner\'s', async () => {
     const files = await pane(guest, 'files'); // again: Preview can still come to the front
     await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 5000 });
   }).toPass({ timeout: 60_000 });
+});
+
+test('with one address, a teammate\'s panes give way to an explanation', async () => {
+  await guest.route(PANE_PORTS, (route) => route.abort());
+  await openAsGuest();
+  await watchingWorks();
+  for (const name of ['preview', 'files', 'agent-chat']) {
+    if (name === 'agent-chat' && !await guest.locator('.terminal-ui__slot-tab[data-pane="agent-chat"]').count()) continue;
+    await show(guest, name);
+    const selector = name === 'agent-chat' ? '.terminal-ui__agent-chat-iframe' : `.terminal-ui__iframe[data-pane="${name}"]`;
+    await expect(guest.locator(selector).contentFrame().getByText('Only the terminals work here')).toBeVisible({ timeout: 60_000 });
+  }
+  await guest.screenshot({ path: test.info().outputPath('one-address.png') });
+  // Asked for in any other way, it is still not a page.
+  const answer = await guest.request.get(`/proxy/${id}/preview/`, { headers: { Accept: '*/*' } });
+  expect(answer.headers()['content-type']).toBe('text/plain; charset=utf-8');
+  expect(answer.headers()['content-security-policy']).toMatch(/^sandbox;/);
+  await guest.unroute(PANE_PORTS);
+  await openAsGuest();
 });
 
 test('a guest edits a file, the chat says so, and the user undoes it', async ({ browser }) => {

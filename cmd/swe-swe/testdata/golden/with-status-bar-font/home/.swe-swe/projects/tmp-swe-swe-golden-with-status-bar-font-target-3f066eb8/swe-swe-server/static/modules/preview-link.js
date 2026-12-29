@@ -30,6 +30,21 @@ export async function resolvePreviewLink(location, session, publicHostname, prob
 }
 
 /**
+ * Whether this browser reaches only the address the page itself is on. It takes
+ * a live session's port to find out.
+ * @param {object} location - Location-like object
+ * @param {{sessions: Array, publicHostname?: string}} body - /api/sessions/live
+ * @param {(base: string) => Promise<boolean>} probe
+ * @returns {Promise<boolean|null>} null = no session to try
+ */
+export async function reachesOneAddress(location, body, probe) {
+    const session = (body.sessions || []).find((s) => s.previewProxyPort && !s.ending);
+    if (!session) return null;
+    const url = await resolvePreviewLink(location, session, body.publicHostname || '', probe);
+    return url.startsWith(getBaseUrl(location) + '/proxy/');
+}
+
+/**
  * Track which sessions have a running app across polls. The address is
  * resolved once each time an app comes up, not on every poll, and the button
  * is shown only once it is known so a click never lands on a wrong form.
