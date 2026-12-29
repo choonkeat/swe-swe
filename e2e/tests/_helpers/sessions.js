@@ -45,8 +45,7 @@ export async function openSessionViaPost(page, opts = {}) {
   return m[1];
 }
 
-// End every session currently visible on the home page. Uses the page's
-// auth cookie via page.evaluate so we don't need a separate cookie jar.
+// End every live session, with the page's own auth cookie.
 //
 // Used in two places:
 //   - playwright globalSetup, to give the suite a clean baseline
@@ -55,24 +54,18 @@ export async function openSessionViaPost(page, opts = {}) {
 // On failed tests we deliberately skip the afterEach call so the failed
 // session sticks around for inspection.
 export async function endAllSessions(page) {
-  const uuids = await page.evaluate(async () => {
-    const r = await fetch('/', { credentials: 'include' });
-    const html = await r.text();
-    const set = new Set();
-    const re = /\/session\/([a-f0-9-]{36})/g;
-    let m;
-    while ((m = re.exec(html)) !== null) set.add(m[1]);
-    return [...set];
-  });
+  // Not from the homepage: it leaves out Shell sessions, and they piled up
+  // until the server had no place left for the last tests. page.request is not
+  // answered by a test's own page.route stubs.
+  const resp = await page.request.get(`${BASE_URL}/api/sessions/live`);
+  const uuids = (await resp.json()).sessions.map((s) => s.uuid);
 
   for (const uuid of uuids) {
     await page.evaluate(async (u) => {
       try {
         await fetch(`/api/session/${u}/end`, { method: 'POST', credentials: 'include' });
       } catch (e) {
-        // Session may have already ended (recordings list also contains
-        // historical UUIDs that return 404). Ignore -- we only care that
-        // the live ones are gone.
+        // It may have ended by itself. We only care that it is gone.
       }
     }, uuid);
   }
