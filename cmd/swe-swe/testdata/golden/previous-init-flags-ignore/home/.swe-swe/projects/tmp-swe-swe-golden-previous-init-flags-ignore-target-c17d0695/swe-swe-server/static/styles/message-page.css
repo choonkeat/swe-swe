@@ -1,0 +1,118 @@
+/* Pages that only say or ask one thing: fork, Ask aside, and a teammate's page
+   that is not shown. They look like the App Preview page shown before an app
+   runs, which is in agent-reverse-proxy (previewProxyErrorPage). */
+
+:root {
+    --mp-bg: #1e1e1e;
+    --mp-text: #9ca3af;
+    --mp-heading: #e5e7eb;
+    --mp-panel-bg: #262626;
+    --mp-panel-text: #d1d5db;
+    --mp-label: #8b93a1;
+    --mp-border: #3f3f46;
+    --mp-error: #f87171;
+    --mp-danger: #dc2626;
+    --mp-danger-hover: #b91c1c;
+    /* A page that knows the session's own color sets these on <html>. */
+    --accent-primary: #7c3aed;
+    --accent-hover: #6d28d9;
+    --accent-text: #ffffff;
+}
+
+[data-theme="light"] {
+    --mp-bg: #ffffff;
+    --mp-text: #64748b;
+    --mp-heading: #1e293b;
+    --mp-panel-bg: #f1f5f9;
+    --mp-panel-text: #334155;
+    --mp-label: #64748b;
+    --mp-border: #cbd5e1;
+    --mp-error: #b91c1c;
+}
+
+* { box-sizing: border-box; }
+
+body {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 100vh;
+    min-height: 100dvh;
+    margin: 0;
+    background: var(--mp-bg);
+    color: var(--mp-text);
+    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-size: 0.9rem;
+    line-height: 1.5;
+}
+
+[hidden] { display: none !important; }
+
+.page { width: 100%; max-width: 440px; padding: 24px 20px; text-align: center; }
+.page h1 { margin: 0 0 1rem; overflow-wrap: anywhere; font-size: 1.25rem; font-weight: 500; line-height: 1.3; color: var(--mp-heading); }
+.page p { margin: 0 0 0.75rem; overflow-wrap: anywhere; }
+.page strong { font-weight: 600; color: var(--mp-heading); }
+
+.panel {
+    margin: 1rem 0;
+    padding: 1rem 1.25rem;
+    text-align: left;
+    color: var(--mp-panel-text);
+    background: var(--mp-panel-bg);
+    border-radius: 8px;
+}
+.panel > :last-child { margin-bottom: 0; }
+.panel textarea {
+    display: block;
+    width: 100%;
+    min-height: 140px;
+    padding: 0;
+    font: inherit;
+    font-size: 16px; /* iOS zooms the page when a smaller field takes focus */
+    color: inherit;
+    background: transparent;
+    border: 0;
+    outline: 0;
+    resize: vertical;
+}
+.panel:focus-within { outline: 2px solid var(--accent-primary); }
+
+.label { margin-bottom: 0.5rem; font-size: 0.8rem; color: var(--mp-label); }
+.error { color: var(--mp-error); }
+
+.status { margin-top: 1.5rem; font-size: 0.8rem; color: var(--mp-label); }
+.status-dot {
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-right: 6px;
+    vertical-align: middle;
+    background: currentColor;
+    border-radius: 50%;
+    animation: pulse 2s ease-in-out infinite;
+}
+@keyframes pulse { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .status-dot { animation: none; } }
+
+.actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 10px; margin-top: 1.5rem; }
+.btn {
+    display: inline-block;
+    padding: 8px 16px;
+    font: inherit;
+    font-weight: 500;
+    text-decoration: none;
+    color: var(--mp-heading);
+    background: transparent;
+    border: 1px solid var(--mp-border);
+    border-radius: 6px;
+    cursor: pointer;
+}
+.btn:hover { background: var(--mp-panel-bg); }
+.btn-primary { color: var(--accent-text); background: var(--accent-primary); border-color: transparent; }
+.btn-primary:hover { background: var(--accent-hover); }
+.btn-danger { color: #ffffff; background: var(--mp-danger); border-color: transparent; }
+.btn-danger:hover { background: var(--mp-danger-hover); }
+.btn-link { padding: 8px 0; color: var(--mp-text); border-color: transparent; text-decoration: underline; }
+.btn-link:hover { color: var(--mp-heading); background: transparent; }
+.btn:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.btn:disabled { opacity: 0.6; cursor: default; }

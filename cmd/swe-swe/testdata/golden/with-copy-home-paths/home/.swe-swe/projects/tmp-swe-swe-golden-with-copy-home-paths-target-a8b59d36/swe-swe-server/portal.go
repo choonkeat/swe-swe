@@ -298,8 +298,6 @@ type portalStatus struct {
 	Address     string `json:"address,omitempty"`
 	Version     string `json:"version"`
 	Protocol    int    `json:"protocol"`
-	// SinglePort: here a teammate's session shows only its terminals.
-	SinglePort bool `json:"single_port,omitempty"`
 	// JoinLink contains the team key. Host only.
 	JoinLink string `json:"join_link,omitempty"`
 	// Status and Error describe a joined box's link to the host.
@@ -324,7 +322,7 @@ func (p *portal) status() portalStatus {
 	out := portalStatus{
 		Role: p.state.Role, Name: p.state.Name, DefaultName: p.state.nameOrDefault(), Address: p.state.Address,
 		Hostname: portalHostname(p.state.Address),
-		Version:  p.opts.version, Protocol: portalProtocol, SinglePort: singlePortMode,
+		Version:  p.opts.version, Protocol: portalProtocol,
 		Boxes: []portalBoxStatus{}, Sessions: p.teamSessionsLocked(), Shared: shared,
 		RecordingsTag: p.sharedRecordingsLocked().Tag,
 	}

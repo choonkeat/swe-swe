@@ -115,6 +115,9 @@ the owner's swe-swe is recent enough to say so.
   your swe-swe shows them only on addresses of their own, away from your login.
   If your browser can reach just one address of your swe-swe (`-single-port`, or
   a firewall that blocks the other ports), you can only watch the terminals.
+  **Proceed anyway (dangerous)** shows the rest too, but then the owner's
+  machine can control everything in your swe-swe. It lasts until you leave the
+  session or your swe-swe restarts.
 - **Leave**, in the session's settings, closes it on your machine only.
 - A teammate's session you open takes up a place on your machine, as one of
   your own does, until you leave it. With every place taken (20 unless you
@@ -157,7 +160,7 @@ place on your machine.
 | This portal requires a client certificate, and this machine has none | The portal's server uses mTLS. This machine shows the certificate of its [tunnel](tunnel-explained.md#mtls-when-the-tunnel-server-requires-client-certificates), so set that up. Portals that do not ask for one need none. |
 | The portal did not accept this machine's client certificate, or it expired | Get a new certificate from whoever runs the portal's server. It is used at the next try, without a restart. |
 | The host asks for a login on the portal address | The host's swe-swe was set up before this feature. On the host, run `swe-swe init` again and restart. |
-| Only the terminals work here | Your browser reaches just one address of your swe-swe. Open the other ports, or use a [tunnel](tunnel-explained.md). |
+| Page from ... not shown | Your browser reaches just one address of your swe-swe. Open the other ports, or use a [tunnel](tunnel-explained.md). |
 | {machine} runs swe-swe X, this machine runs Y | Only a warning. If something does not work, update the older one. |
 
 Everything passes through the host, so its connection sets the speed. Large

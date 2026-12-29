@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="{{.Theme}}">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Not shown - swe-swe</title>
+    <link rel="stylesheet" href="/styles/message-page.css">
+</head>
+<body>
+    <main class="page">
+        <h1>Page from {{.Box}} not shown</h1>
+        {{if .TrustURL}}
+        <p>If you proceed, that machine can control everything in your swe-swe.</p>
+        <p class="error" id="error" role="alert" hidden></p>
+        <div class="actions">
+            <button type="button" class="btn btn-danger" id="proceed" data-url="{{.TrustURL}}">Proceed anyway (dangerous)</button>
+        </div>
+        {{else}}
+        <p>Open it from the session's own page.</p>
+        {{end}}
+    </main>
+    {{if .TrustURL}}
+    <script nonce="{{.Nonce}}">
+        (function () {
+            var button = document.getElementById('proceed');
+            var error = document.getElementById('error');
+            // The session's other panes show this page too.
+            var channel = window.BroadcastChannel ? new BroadcastChannel(button.dataset.url) : null;
+            if (channel) channel.onmessage = function () { location.reload(); };
+            button.addEventListener('click', function () {
+                button.disabled = true;
+                error.hidden = true;
+                fetch(button.dataset.url, { method: 'POST' }).then(function (r) {
+                    if (!r.ok) return r.text().then(function (t) { throw new Error(t || 'the server answered ' + r.status); });
+                    if (channel) channel.postMessage('');
+                    location.reload();
+                }).catch(function (e) {
+                    button.disabled = false;
+                    error.textContent = 'Not done: ' + e.message;
+                    error.hidden = false;
+                });
+            });
+        })();
+    </script>
+    {{end}}
+</body>
+</html>

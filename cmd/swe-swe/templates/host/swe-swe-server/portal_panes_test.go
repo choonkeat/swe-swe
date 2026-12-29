@@ -83,9 +83,6 @@ func testJoinedPanes(t *testing.T, ownerSingle, guestSingle bool) {
 	fakePaneApp(t, "vnc", rig.sess.VNCPort)
 	singlePortMode = guestSingle
 	rig.open(t)
-	if rig.guest.status().SinglePort != guestSingle {
-		t.Error("Settings cannot tell how many addresses there are")
-	}
 
 	ws, _, err := rig.dial(t, "/ws/"+id+"?assistant=fake&team=1")
 	if err != nil {
