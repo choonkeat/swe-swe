@@ -24,6 +24,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -2065,11 +2066,33 @@ const agentChatWaitingPage = `<!DOCTYPE html>
 // X-Agent-Reverse-Proxy without proxying. This path bypasses ForwardAuth
 // in Traefik (higher-priority router) so Safari's stricter cross-port
 // CORS+credentials handling doesn't cause a fallback to path-based mode.
+//
+// Only swe-swe's own pages may read or act through it. See same_origin.go.
 func corsWrapper(next http.Handler) http.Handler {
+	return paneCORS(next, func(*http.Request) bool { return false })
+}
+
+// previewCORS is corsWrapper for Preview: the app's own paths stay open to any
+// page, so that one app can call another. swe-swe's paths on that port do not.
+func previewCORS(next http.Handler) http.Handler {
+	return paneCORS(next, func(r *http.Request) bool { return !isPreviewControl(r.URL.Path) })
+}
+
+func paneCORS(next http.Handler, open func(*http.Request) bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
-		w.Header().Set("Access-Control-Allow-Credentials", "true")
-		w.Header().Set("Access-Control-Expose-Headers", "X-Agent-Reverse-Proxy")
+		allowed, refuse := true, false
+		if r.URL.Path != "/__probe__" && !open(r) {
+			allowed, refuse = paneFromPage(r)
+		}
+		if refuse {
+			refuseOtherPage(w, r)
+			return
+		}
+		if allowed {
+			w.Header().Set("Access-Control-Allow-Origin", r.Header.Get("Origin"))
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+			w.Header().Set("Access-Control-Expose-Headers", "X-Agent-Reverse-Proxy")
+		}
 		if r.Method == http.MethodOptions {
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 			w.Header().Set("Access-Control-Allow-Headers", "Content-Type, Authorization, X-Requested-With")
@@ -2092,6 +2115,13 @@ func agentChatProxyHandler(target *url.URL) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Mark responses so browser probes can detect our proxy.
 		w.Header().Set("X-Agent-Reverse-Proxy", "1")
+
+		// The agent's own endpoints. A page, of this address too, could use them
+		// to speak as the user, and none of ours needs them.
+		if clean := path.Clean("/" + r.URL.Path); sentByPage(r) && (clean == "/mcp" || strings.HasPrefix(clean, "/mcp/")) {
+			http.NotFound(w, r)
+			return
+		}
 
 		if isGuest(r.Context()) && !guestMayChat(r, r.URL.Path) {
 			http.NotFound(w, r)
@@ -3333,6 +3363,7 @@ func main() {
 		handler = setupEmbeddedAuth(authPassword)
 		log.Printf("Embedded auth enabled (SWE_SWE_PASSWORD set)")
 	}
+	handler = ownPagesOnly(serverPassword(), handler)
 
 	// Wildcard host-demux (phase 2): serve {port}.{apex} on this same
 	// listener. Outermost wrap, ahead of auth, because each per-port
@@ -6348,7 +6379,7 @@ func startPerSessionProxyListeners(d perSessionProxyDeps) {
 	authPassword := serverPassword()
 
 	previewPP := previewProxyPort(d.PreviewPort)
-	previewHandler := corsWrapper(requireAuthCookie(authPassword, panes["preview"]))
+	previewHandler := previewCORS(requireAuthCookie(authPassword, panes["preview"]))
 	sess.trackProxyServer(
 		startProxyListener("preview", sess.UUID, fmt.Sprintf(":%d", previewPP), previewHandler),
 		func(s *Session, srv *http.Server) { s.PreviewProxyServer = srv })

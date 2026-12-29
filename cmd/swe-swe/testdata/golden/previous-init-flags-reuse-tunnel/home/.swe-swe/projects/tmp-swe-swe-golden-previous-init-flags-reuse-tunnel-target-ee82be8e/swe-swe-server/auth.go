@@ -174,39 +174,10 @@ func safeRedirect(target string) string {
 	return target
 }
 
-// checkWebSocketOrigin is the Upgrader.CheckOrigin allow-list. It permits:
-//   - requests with no Origin header (non-browser clients), and
-//   - browser requests whose Origin host matches the request host, the live
-//     tunnel apex, or a "{port}.{apex}" per-port subdomain.
-//
-// Everything else is rejected, closing the cross-site WebSocket hijacking
-// vector that "return true" left open.
+// checkWebSocketOrigin is the Upgrader.CheckOrigin rule: a client that is not a
+// page, or one of swe-swe's own pages. The same host on another port is neither.
 func checkWebSocketOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true // non-browser client; no Origin to validate
-	}
-	u, err := url.Parse(origin)
-	if err != nil || u.Host == "" {
-		return false
-	}
-	host := u.Hostname()
-	// Same host as the request (covers localhost / LAN / apex, with or
-	// without a port on r.Host).
-	if reqHost, _, err := net.SplitHostPort(r.Host); err == nil {
-		if host == reqHost {
-			return true
-		}
-	} else if host == r.Host {
-		return true
-	}
-	// Tunnel apex and any "{port}.{apex}" per-port subdomain.
-	if ph := getLiveTunnelHostname(); ph != "" {
-		if host == ph || strings.HasSuffix(host, "."+ph) {
-			return true
-		}
-	}
-	return false
+	return !comesFromAnotherPage(r) || isMainAddress(originHost(r.Header.Get("Origin")))
 }
 
 // authSignCookie creates an HMAC-signed cookie value: "timestamp|signature".

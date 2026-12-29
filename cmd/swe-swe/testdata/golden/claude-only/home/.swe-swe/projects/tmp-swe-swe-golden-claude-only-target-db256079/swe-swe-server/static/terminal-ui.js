@@ -1579,7 +1579,7 @@ class TerminalUI extends HTMLElement {
             }
             const legacyStatusText = statusBar.querySelector('.terminal-ui__status-text-legacy');
             if (legacyStatusText) {
-                legacyStatusText.innerHTML = message;
+                legacyStatusText.textContent = message; // may hold words from another machine
             }
         }
 
@@ -5872,6 +5872,13 @@ class TerminalUI extends HTMLElement {
             if (name.startsWith(this._credsLocalKey(''))) this._savedLoginsChanged();
         });
         window.addEventListener('message', (e) => {
+            // These type into the agent's terminal and move the panes. Every
+            // frame in this page can post a message here, the app in Preview
+            // and anything it embeds included, so only the chat is heard.
+            if (typeof e.data?.type === 'string' && e.data.type.startsWith('agent-chat-')) {
+                const chat = this.querySelector('.terminal-ui__agent-chat-iframe');
+                if (!chat || e.source !== chat.contentWindow) return;
+            }
             // When shell in right panel exits, show Preview instead of closing the panel
             if (e.data && e.data.type === 'swe-swe-session-ended') {
                 this.switchPanelTab('preview');
@@ -5894,8 +5901,6 @@ class TerminalUI extends HTMLElement {
                 }
             }
             if (e.data && (e.data.type === 'agent-chat-profile-wanted' || e.data.type === 'agent-chat-shared')) {
-                const frame = this.querySelector('.terminal-ui__agent-chat-iframe');
-                if (!frame || e.source !== frame.contentWindow) return;
                 if (e.data.type === 'agent-chat-shared') {
                     this._chatShared = true;
                     this._askForName();
@@ -5951,8 +5956,6 @@ class TerminalUI extends HTMLElement {
             // chat redraw that line, so only a failure is answered.
             if (e.data && e.data.type === 'agent-chat-undo-guest-edit' && !this.teamBox) {
                 const { source, origin } = e;
-                const frame = this.querySelector('.terminal-ui__agent-chat-iframe');
-                if (!frame || source !== frame.contentWindow) return;
                 const { id } = e.data;
                 fetch(`/api/session/${this.uuid}/guest-edits/${encodeURIComponent(id)}/undo`, { method: 'POST' })
                     .then(async (res) => { if (!res.ok) throw new Error((await res.text()).trim()); })

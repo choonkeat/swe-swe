@@ -1,5 +1,5 @@
 import { test, expect } from './_helpers/reaper.js';
-import { endSessions, openSessionViaPost } from './_helpers/sessions.js';
+import { endSessions, openSessionViaPost, postFromChat } from './_helpers/sessions.js';
 
 // agent-chat's "Agent stuck?" link: swe-swe advertises terminal_link=1 on the
 // chat iframe and answers agent-chat-open-terminal by revealing Agent Terminal.
@@ -14,9 +14,7 @@ async function openChat(page) {
   await expect(page.locator('.terminal-ui__agent-chat-placeholder')).toHaveClass(/\bhidden\b/, { timeout: 90_000 });
 }
 
-// Posted from the chat iframe in real use; the handler does not read the source.
-const ask = (page) => page.evaluate(() =>
-  window.postMessage({ type: 'agent-chat-open-terminal' }, '*'));
+const ask = (page) => postFromChat(page, { type: 'agent-chat-open-terminal' });
 
 test.describe('Agent stuck? link', () => {
   test.beforeEach(() => { sessions = []; });
@@ -61,19 +59,26 @@ test.describe('Agent stuck? link', () => {
 
   test('an interrupt types Esc, the line, Enter; without a connection it says so', async ({ page }) => {
     await openChat(page);
-    const run = (offline) => page.evaluate(async (offline) => {
-      const ui = window.terminalUI;
-      const typed = [], answers = [];
-      const ws = ui.ws;
-      const listen = (e) => { if (e.data?.type === 'agent-chat-interrupt-failed') answers.push(e.data.type); };
-      window.addEventListener('message', listen);
-      ui.ws = { readyState: offline ? WebSocket.CLOSED : WebSocket.OPEN, send: (b) => typed.push(new TextDecoder().decode(b)) };
-      window.postMessage({ type: 'agent-chat-interrupt', text: 'hi', report_failure: true }, '*');
-      await new Promise((r) => setTimeout(r, 1000));
-      ui.ws = ws;
-      window.removeEventListener('message', listen);
-      return { typed, answers };
-    }, offline);
+    const chat = await (await page.locator('.terminal-ui__agent-chat-iframe').elementHandle()).contentFrame();
+    await chat.evaluate(() => {
+      window.__answers = [];
+      window.addEventListener('message', (e) => {
+        if (e.data?.type === 'agent-chat-interrupt-failed') window.__answers.push(e.data.type);
+      });
+    });
+    const run = async (offline) => {
+      await chat.evaluate(() => { window.__answers = []; });
+      await page.evaluate((offline) => {
+        const ui = window.terminalUI;
+        window.__typed = [];
+        window.__ws = ui.ws;
+        ui.ws = { readyState: offline ? WebSocket.CLOSED : WebSocket.OPEN, send: (b) => window.__typed.push(new TextDecoder().decode(b)) };
+      }, offline);
+      await postFromChat(page, { type: 'agent-chat-interrupt', text: 'hi', report_failure: true });
+      await page.waitForTimeout(1000);
+      const typed = await page.evaluate(() => { window.terminalUI.ws = window.__ws; return window.__typed; });
+      return { typed, answers: await chat.evaluate(() => window.__answers) };
+    };
     expect(await run(false)).toEqual({ typed: ['\x1b', 'hi', '\r'], answers: [] });
     expect(await run(true)).toEqual({ typed: [], answers: ['agent-chat-interrupt-failed'] });
   });

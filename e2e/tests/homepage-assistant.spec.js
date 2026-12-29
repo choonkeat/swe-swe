@@ -510,8 +510,12 @@ test.describe('Preview of the Assistant\'s app', () => {
   test('the old Assistant\'s app moves to its new session card', async ({ page }) => {
     const w = await home(page, [app('stub', true)]);
     await expect(preview(page)).toBeVisible(EXPECT);
+    // The page fetches a new session list when the Assistant ends. Wait for it,
+    // or it can replace the card made below.
+    await page.evaluate(() => { document.querySelector('.sessions-list').dataset.old = '1'; });
     w.found = NONE;
     await expect(preview(page)).toBeHidden(EXPECT);
+    await expect(page.locator('.sessions-list[data-old]')).toHaveCount(0, EXPECT);
     await setCards(page, 1);
     await page.evaluate(() => {
       document.querySelector('.sessions-list .session-card').dataset.sessionUuid = 'stub';
