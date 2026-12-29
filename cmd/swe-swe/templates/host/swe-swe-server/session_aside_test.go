@@ -330,7 +330,7 @@ func TestHandleSessionAsideAPIGetServesLaunchPage(t *testing.T) {
 	body := rr.Body.String()
 	for _, want := range []string{"/modules/aside-launch.js", "launchAside", "/api/session/parent-g/aside",
 		// Themed like the rest of the app, with the parent chat's color.
-		"/styles/theme.css", `data-parent="parent-g"`, `data-where-key="/repos/themed"`} {
+		"/styles/message-page.css", `data-parent="parent-g"`, `data-where-key="/repos/themed"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("launch page missing %q:\n%s", want, body)
 		}

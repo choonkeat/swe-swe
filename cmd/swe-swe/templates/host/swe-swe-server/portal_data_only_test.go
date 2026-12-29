@@ -48,7 +48,7 @@ func TestNoTeamPagesOnTheMainAddress(t *testing.T) {
 					h := w.Header()
 					ours := method == "GET" && strings.HasPrefix(path, "/proxy/") && opensAPage(r)
 					if ours {
-						if w.Code != 200 || !strings.Contains(w.Body.String(), "Only the terminals work here") || strings.Contains(w.Body.String(), evilScript) ||
+						if w.Code != 200 || !strings.Contains(w.Body.String(), "not shown</h1>") || strings.Contains(w.Body.String(), evilScript) ||
 							h.Get("X-Frame-Options") != "SAMEORIGIN" {
 							t.Errorf("%s: %d %v %s", what, w.Code, h, w.Body)
 						}
@@ -65,6 +65,52 @@ func TestNoTeamPagesOnTheMainAddress(t *testing.T) {
 			}
 		}
 		j.cancel()
+	}
+}
+
+func TestTrustPages(t *testing.T) {
+	p, j := joinedFromEvil(200)
+	defer j.cancel()
+	do := func(method, path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, nil)
+		r.Header.Set("Sec-Fetch-Dest", "iframe")
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		w := httptest.NewRecorder()
+		if !p.routeJoined(w, r) {
+			t.Fatalf("%s: not routed", path)
+		}
+		return w
+	}
+	pane, trust := "/proxy/"+recA+"/preview/", "/api/session/"+recA+"/trust-pages"
+	const button = "Proceed anyway"
+
+	if b := do("GET", pane).Body.String(); !strings.Contains(b, button) {
+		t.Errorf("no button: %s", b)
+	}
+	if w := do("GET", trust); w.Code != http.StatusMethodNotAllowed || j.trusted.Load() {
+		t.Errorf("GET: %d, trusted %v", w.Code, j.trusted.Load())
+	}
+
+	// With the panes' own addresses in reach there is nothing to let through.
+	j.panesReached.Store(true)
+	if b := do("GET", pane).Body.String(); strings.Contains(b, button) {
+		t.Errorf("button though the panes are reached: %s", b)
+	}
+	if w := do("POST", trust); w.Code != http.StatusConflict || j.trusted.Load() {
+		t.Errorf("panes reached: %d, trusted %v", w.Code, j.trusted.Load())
+	}
+	j.panesReached.Store(false)
+
+	if w := do("POST", trust); w.Code != http.StatusNoContent || !j.trusted.Load() {
+		t.Fatalf("%d, trusted %v", w.Code, j.trusted.Load())
+	}
+	w := do("GET", pane)
+	if !strings.Contains(w.Body.String(), evilScript) || w.Header().Get("X-Frame-Options") != "SAMEORIGIN" {
+		t.Errorf("still not shown: %v %s", w.Header(), w.Body)
+	}
+	// Only the panes: answers under /api/ are data for our own pages.
+	if h := do("GET", "/api/session/"+recA+"/other").Header(); h.Get("Content-Type") != "text/plain; charset=utf-8" {
+		t.Errorf("/api/: %v", h)
 	}
 }
 

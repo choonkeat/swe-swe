@@ -14,7 +14,7 @@
 ### Fixes
 
 - **Security fixes: please update.** Every machine on a team portal needs this version, because a host on 2.50.0 refuses older ones.
-- **On setups where only one address is reachable, a teammate's session shows only its terminals**; Preview, Agent Chat, Files and Agent View need their separate addresses.
+- **On setups where only one address is reachable, a teammate's session shows only its terminals**; Preview, Agent Chat, Files and Agent View need their separate addresses, or your OK to a warning.
 - **Sessions no longer get your swe-swe login password.**
 - **Forgetting a signing key removes every saved copy**, and Settings can forget all saved secrets at once.
 

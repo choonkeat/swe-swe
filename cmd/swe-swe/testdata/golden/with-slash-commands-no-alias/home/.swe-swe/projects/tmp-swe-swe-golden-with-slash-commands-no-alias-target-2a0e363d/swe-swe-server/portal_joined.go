@@ -21,6 +21,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -42,6 +43,9 @@ type joinedSession struct {
 	// Our listeners, by pane name. A pane without one is not shown.
 	panePorts   map[string]int
 	paneServers []*http.Server
+
+	trusted      atomic.Bool // the user lets its pages onto the main address
+	panesReached atomic.Bool // some browser got to a pane's own address
 
 	children map[string]bool // Terminal panes seen; guarded by portal.mu
 	box      string          // info.Box, kept current; guarded by portal.mu
@@ -439,7 +443,11 @@ func (j *joinedSession) startPanes() {
 				r.URL.Path = prefix + r.URL.Path
 				j.forward(w, r)
 			})))
-		if srv := startProxyListener("joined "+pane, j.info.UUID, fmt.Sprintf(":%d", port), handler); srv != nil {
+		reached := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			j.noteReached(r)
+			handler.ServeHTTP(w, r)
+		})
+		if srv := startProxyListener("joined "+pane, j.info.UUID, fmt.Sprintf(":%d", port), reached); srv != nil {
 			j.panePorts[pane] = port
 			j.paneServers = append(j.paneServers, srv)
 		}
@@ -536,6 +544,10 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 		p.mu.Lock()
 		box := j.box
 		p.mu.Unlock()
+		if r.URL.Path == "/api/session/"+j.info.UUID+"/trust-pages" {
+			j.handleTrust(w, r, box)
+			return true
+		}
 		j.serveTeamData(w, r, box)
 	}
 	return true

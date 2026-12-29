@@ -155,24 +155,6 @@ test('the machine name starts from the login name', async () => {
   await owner.evaluate(() => localStorage.removeItem('swe-swe-username'));
 });
 
-test('Settings says so before joining when only one address is reachable', async () => {
-  const note = guest.locator('#portal-one-address');
-  const own = await openSessionViaPost(guest, { assistant: 'opencode', session: 'terminal' }); // its port is what is tried; Shell has no card
-  await guest.locator('.terminal-ui__terminal').waitFor(); // the server makes the session when its page connects
-  await expect.poll(async () => JSON.stringify(await (await guest.request.get('/api/sessions/live')).json())).toContain(own);
-  await guest.goto('/#settings/team');
-  await expect(guest.locator('#portal-join-link')).toBeVisible();
-  await guest.waitForTimeout(8000);
-  await expect(note).toBeHidden();
-  await guest.route(PANE_PORTS, (route) => route.abort());
-  await guest.goto('about:blank'); // a reload closes Settings
-  await guest.goto('/#settings/team');
-  await expect(note).toBeVisible({ timeout: 20_000 });
-  await guest.screenshot({ path: test.info().outputPath('one-address-note.png') });
-  await guest.unroute(PANE_PORTS);
-  await endSessions(guest, [own]);
-});
-
 test('host, join and share', async () => {
   const { join_link: link } = await post(hub, '/api/portal/host', { address: process.env.E2E_PORTAL_ADDRESS, name: 'Hub' });
   for (const [page, name] of [[owner, "Owner's laptop"], [guest, "Guest's laptop"]]) {
@@ -505,23 +487,44 @@ test('Preview and Files show the owner\'s', async () => {
   }
 });
 
-test('with one address, a teammate\'s panes give way to an explanation', async () => {
+test('with one address, a teammate\'s panes wait for the user\'s OK', async () => {
+  const leave = async () => expect((await guest.request.post(`/api/session/${id}/leave`)).ok()).toBe(true);
+  const texts = async () => (await Promise.all(guest.frames().filter((f) => f !== guest.mainFrame())
+    .map((f) => f.evaluate(() => document.body?.innerText || '').catch(() => '')))).join('\n');
+  await leave(); // opened anew: the panes' addresses were reached before
   await guest.route(PANE_PORTS, (route) => route.abort());
   await openAsGuest();
   await watchingWorks();
-  for (const name of ['preview', 'files', 'agent-chat']) {
+  const frame = (name) => guest.locator(name === 'agent-chat' ? '.terminal-ui__agent-chat-iframe' : `.terminal-ui__iframe[data-pane="${name}"]`).contentFrame();
+  const proceed = { name: 'Proceed anyway (dangerous)' };
+  for (const name of ['agent-chat', 'files', 'preview']) {
     if (name === 'agent-chat' && !await guest.locator('.terminal-ui__slot-tab[data-pane="agent-chat"]').count()) continue;
     await show(guest, name);
-    const selector = name === 'agent-chat' ? '.terminal-ui__agent-chat-iframe' : `.terminal-ui__iframe[data-pane="${name}"]`;
-    await expect(guest.locator(selector).contentFrame().getByText('Only the terminals work here')).toBeVisible({ timeout: 60_000 });
+    await expect(frame(name).getByRole('heading', { name: /^Page from .* not shown$/ })).toBeVisible({ timeout: 60_000 });
+    await expect(frame(name).getByRole('button', proceed)).toBeVisible();
   }
   await guest.screenshot({ path: test.info().outputPath('one-address.png') });
   // Asked for in any other way, it is still not a page.
   const answer = await guest.request.get(`/proxy/${id}/preview/`, { headers: { Accept: '*/*' } });
   expect(answer.headers()['content-type']).toBe('text/plain; charset=utf-8');
   expect(answer.headers()['content-security-policy']).toMatch(/^sandbox;/);
+
+  // One click shows all of the session's panes.
+  await frame('preview').getByRole('button', proceed).click();
+  await expect.poll(texts, { timeout: 60_000 }).toContain('Owner app');
+  await show(guest, 'files');
+  await expect(frame('files').getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 60_000 });
+  await guest.screenshot({ path: test.info().outputPath('proceeded.png') });
+
+  // Leaving ends it. With the panes' addresses in reach there is no such button.
+  await leave();
   await guest.unroute(PANE_PORTS);
   await openAsGuest();
+  await expect(async () => {
+    const page = await (await guest.request.get(`/proxy/${id}/preview/`, { headers: { Accept: 'text/html' } })).text();
+    expect(page).toContain('not shown');
+    expect(page).not.toContain('Proceed anyway');
+  }).toPass({ timeout: 60_000 });
 });
 
 test('a guest edits a file, the chat says so, and the user undoes it', async ({ browser }) => {

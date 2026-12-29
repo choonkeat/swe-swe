@@ -1136,6 +1136,28 @@
             margin: 10px 0 4px;
         }
         .portal__you { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text-primary); margin-bottom: 14px; }
+        .portal__part { margin-bottom: 14px; padding: 14px 16px 16px; border: 1px solid var(--border-primary); border-radius: 8px; }
+        .portal__part-title { margin: 0 0 10px; font-size: 13px; font-weight: 600; color: var(--text-primary); }
+        .portal__part .portal__you, .portal__part .portal__hint { margin-bottom: 0; }
+        .portal__choices { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-bottom: 14px; }
+        .portal__choice {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            padding: 10px 12px;
+            font-size: 13px;
+            color: var(--text-primary);
+            background: var(--bg-primary);
+            border: 1px solid var(--border-primary);
+            border-radius: 6px;
+            cursor: pointer;
+        }
+        .portal__choice:has(input:checked) { border-color: var(--accent-primary); box-shadow: inset 0 0 0 1px var(--accent-primary); }
+        .portal__choice:has(input:focus-visible) { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+        .portal__choice input { margin: 2px 0 0; accent-color: var(--accent-primary); }
+        .portal__choice strong { display: block; font-weight: 600; }
+        .portal__choice span span { font-size: 12px; color: var(--text-secondary); }
+        @media (max-width: 480px) { .portal__choices { grid-template-columns: 1fr; } }
         .portal__row { display: flex; gap: 8px; }
         .portal__row .settings-panel__input { flex: 1; min-width: 0; }
         .portal__summary { font-size: 13px; color: var(--text-secondary); margin: 10px 0 8px; word-break: break-word; }
@@ -2899,36 +2921,54 @@
                     <section class="settings-panel__pane" data-pane="team" role="tabpanel" id="portal-pane" hidden>
                         <h3 class="settings-panel__pane-title">Team portal</h3>
                         <p class="settings-panel__pane-sub">See sessions your teammates share from their own swe-swe. One machine hosts; the others join with its link. Everyone who joins can watch the shared sessions, edit their files, use their apps and chat with the people there.</p>
-                            <div class="portal__you" id="portal-you" hidden>
-                                <span class="settings-panel__avatar" id="portal-you-icon" aria-hidden="true"></span>
-                                <span id="portal-you-name"></span>
-                                <button type="button" class="settings-panel__btn settings-panel__btn--secondary" data-tab="profile" id="portal-you-change">Change</button>
-                            </div>
-                            <div id="portal-ask-name" hidden>
-                                <label class="portal__label" for="portal-your-name">Your name, as your team sees it</label>
-                                <input type="text" class="settings-panel__input" id="portal-your-name" maxlength="16" autocomplete="off" placeholder="e.g. Ann">
-                            </div>
-                            <label class="portal__label" for="portal-name">This machine's name, as your team sees it</label>
-                            <div class="portal__row">
-                                <input type="text" class="settings-panel__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's machine" aria-describedby="portal-name-hint">
-                                <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-rename" hidden>Save name</button>
-                            </div>
-                            <p class="portal__hint" id="portal-name-hint" hidden></p>
-                            <div id="portal-off">
-                                <p class="portal__hint" id="portal-one-address" hidden>Your browser reaches just one address of this swe-swe. So of a teammate's session you will see only the terminals, not Preview, Agent Chat, Files or Agent View. <a href="https://github.com/choonkeat/swe-swe/blob/main/docs/team-portal.md#open-a-teammates-session" target="_blank" rel="noopener">Why</a></p>
-                                <label class="portal__label" for="portal-join-link">Join a portal: paste the link you were sent</label>
-                                <div class="portal__row">
-                                    <input type="text" class="settings-panel__input" id="portal-join-link" autocomplete="off" spellcheck="false" placeholder="https://.../swe-swe-portal/connect#...">
-                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-join">Join</button>
+                            <section class="portal__part" aria-labelledby="portal-names-title">
+                                <h4 class="portal__part-title" id="portal-names-title">Names your team sees</h4>
+                                <div class="portal__you" id="portal-you" hidden>
+                                    <span class="settings-panel__avatar" id="portal-you-icon" aria-hidden="true"></span>
+                                    <span id="portal-you-name"></span>
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" data-tab="profile" id="portal-you-change">Change</button>
                                 </div>
-                                <label class="portal__label" for="portal-address">Or host one: the address your team uses to open this machine</label>
-                                <div class="portal__row">
-                                    <input type="text" class="settings-panel__input" id="portal-address" autocomplete="off" spellcheck="false">
-                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-host">Host</button>
+                                <div id="portal-ask-name" hidden>
+                                    <label class="portal__label" for="portal-your-name">You</label>
+                                    <input type="text" class="settings-panel__input" id="portal-your-name" maxlength="16" autocomplete="off" placeholder="e.g. Ann">
                                 </div>
-                                <p class="portal__warning" id="portal-address-warning" hidden></p>
-                            </div>
-                            <div id="portal-on" hidden>
+                                <label class="portal__label" for="portal-name">This machine</label>
+                                <div class="portal__row">
+                                    <input type="text" class="settings-panel__input" id="portal-name" maxlength="80" autocomplete="off" placeholder="e.g. Ann's machine" aria-describedby="portal-name-hint">
+                                    <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-rename" hidden>Save name</button>
+                                </div>
+                                <p class="portal__hint" id="portal-name-hint" hidden></p>
+                            </section>
+                            <section class="portal__part" id="portal-off" aria-labelledby="portal-role-title">
+                                <h4 class="portal__part-title" id="portal-role-title">Connect: choose one</h4>
+                                <div class="portal__choices" role="radiogroup" aria-labelledby="portal-role-title">
+                                    <label class="portal__choice">
+                                        <input type="radio" name="portal-role" value="join" id="portal-choose-join" checked>
+                                        <span><strong>Join a portal</strong><span>A teammate sent you a link.</span></span>
+                                    </label>
+                                    <label class="portal__choice">
+                                        <input type="radio" name="portal-role" value="host" id="portal-choose-host">
+                                        <span><strong>Host a portal</strong><span>Your team connects to this machine.</span></span>
+                                    </label>
+                                </div>
+                                <div id="portal-join-part">
+                                    <label class="portal__label" for="portal-join-link">The link you were sent</label>
+                                    <div class="portal__row">
+                                        <input type="text" class="settings-panel__input" id="portal-join-link" autocomplete="off" spellcheck="false" placeholder="https://.../swe-swe-portal/connect#...">
+                                        <button type="button" class="settings-panel__btn settings-panel__btn--primary" id="portal-join">Join</button>
+                                    </div>
+                                </div>
+                                <div id="portal-host-part" hidden>
+                                    <label class="portal__label" for="portal-address">The address your team uses to open this machine</label>
+                                    <div class="portal__row">
+                                        <input type="text" class="settings-panel__input" id="portal-address" autocomplete="off" spellcheck="false">
+                                        <button type="button" class="settings-panel__btn settings-panel__btn--primary" id="portal-host">Host</button>
+                                    </div>
+                                    <p class="portal__warning" id="portal-address-warning" hidden></p>
+                                </div>
+                            </section>
+                            <section class="portal__part" id="portal-on" aria-labelledby="portal-on-title" hidden>
+                                <h4 class="portal__part-title" id="portal-on-title"></h4>
                                 <p class="portal__summary" id="portal-summary" aria-live="polite"></p>
                                 <div data-portal-refused hidden></div>
                                 <div id="portal-host-tools" hidden>
@@ -2940,7 +2980,7 @@
                                     <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-regenerate">Regenerate link</button>
                                 </div>
                                 <button type="button" class="settings-panel__btn settings-panel__btn--secondary" id="portal-leave">Leave portal</button>
-                            </div>
+                            </section>
                             <div class="settings-env__status" id="portal-status" aria-live="polite"></div>
                     </section>
                     <section class="settings-panel__pane" data-pane="tunnel" role="tabpanel" hidden>

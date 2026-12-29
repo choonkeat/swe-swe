@@ -7,7 +7,7 @@ import { addressWarning, nameHint, suggestedMachineName, portalSummary, refusedL
 import { chosenName, drawAvatar } from './modules/profile-editor.js';
 import { NAME_KEY } from './modules/profile.js';
 import { makeProbe } from './modules/proxy-base.js';
-import { reachesOneAddress, resolvePreviewLink } from './modules/preview-link.js';
+import { resolvePreviewLink } from './modules/preview-link.js';
 import { validateUsername } from './modules/validation.js';
 
 const POLL_MS = 3000;
@@ -77,23 +77,6 @@ function renderName() {
     $('portal-rename').disabled = !name.value.trim() || name.value.trim() === status.name;
 }
 
-// Before joining or hosting: say what is missing on a machine with one address.
-// Only a live session's port can tell, unless the server runs with -single-port.
-let oneAddress = null; // null = not known yet
-let checkingAddress = false;
-function showOneAddress() {
-    show($('portal-one-address'), status.single_port || oneAddress === true);
-}
-function checkAddresses(live) {
-    if (!status || status.role !== 'off' || status.single_port || checkingAddress || oneAddress !== null) return;
-    if (!$('portal-pane') || !$('portal-pane').offsetParent) return; // Settings is closed
-    checkingAddress = true;
-    reachesOneAddress(window.location, live, probe)
-        .then((one) => { oneAddress = one; showOneAddress(); })
-        .catch(() => {}) // the next list of live sessions tries again
-        .then(() => { checkingAddress = false; });
-}
-
 function renderSettings() {
     const pane = $('portal-pane');
     if (!pane) return;
@@ -101,9 +84,9 @@ function renderSettings() {
     renderYou();
     renderName();
     show($('portal-off'), role === 'off');
-    showOneAddress();
     show($('portal-on'), role !== 'off');
     show($('portal-host-tools'), role === 'host');
+    $('portal-on-title').textContent = role === 'host' ? 'This machine hosts' : 'This machine joined';
     $('portal-summary').textContent = portalSummary(status);
     if (role === 'host' && $('portal-link').value !== status.join_link) $('portal-link').value = status.join_link;
     $('portal-leave').textContent = role === 'host' ? 'Stop hosting' : 'Leave portal';
@@ -450,6 +433,16 @@ function wireSettings() {
         act(rename, 'name', { name: name.value }, 'Name saved.');
     });
 
+    // Join or host, never both: only the chosen one's fields are there.
+    const choose = () => {
+        const host = $('portal-choose-host').checked;
+        show($('portal-join-part'), !host);
+        show($('portal-host-part'), host);
+        say('');
+    };
+    for (const id of ['portal-choose-join', 'portal-choose-host']) $(id).addEventListener('change', choose);
+    choose(); // a browser can keep the choice over a reload
+
     $('portal-host').addEventListener('click', (e) => {
         if (!haveName()) return;
         act(e.currentTarget, 'host', { address: address.value, name: $('portal-name').value }, 'Hosting. Send the link to your team.');
@@ -493,7 +486,6 @@ function wireSettings() {
 }
 
 document.addEventListener('swe-swe:live-sessions', (e) => {
-    checkAddresses(e.detail);
     if (full === !!e.detail.full) return;
     full = !!e.detail.full;
     if (status) renderTeam();
