@@ -2438,6 +2438,10 @@ class TerminalUI extends HTMLElement {
                                 return chosen ? chosen.base : acPathUrl;
                             });
                         }).then((chosenUrl) => {
+                            // files_url below needs that answer too.
+                            const pending = this.filesProxyPort ? this._resolveFilesBase() : null;
+                            return pending ? pending.then(() => chosenUrl) : chosenUrl;
+                        }).then((chosenUrl) => {
                             this._agentChatAvailable = true;
                             this._agentChatProbing = false;
                             this._agentChatPending = false;
@@ -6808,6 +6812,9 @@ class TerminalUI extends HTMLElement {
                 this.setPreviewURL(null);
                 break;
             case 'files': {
+                // A teammate's Files answers only on its own address, which the
+                // first status message brings; its handler calls us again.
+                if (this.teamBox && !this.sessionUUID) return;
                 // Which of the three forms is reachable is decided once by
                 // _resolveFilesBase(); until it answers, _filesBaseUrl() gives
                 // the same-origin path form, which always works. Wait for the

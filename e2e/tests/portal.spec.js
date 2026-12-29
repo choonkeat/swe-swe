@@ -497,6 +497,12 @@ test('Preview and Files show the owner\'s', async () => {
     const files = await pane(guest, 'files'); // again: Preview can still come to the front
     await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 5000 });
   }).toPass({ timeout: 60_000 });
+  // Opened before the page has heard of that port, as the front tab is.
+  for (let i = 0; i < 3; i++) {
+    await openAsGuest();
+    await show(guest, 'files');
+    await expect(guest.locator('iframe[data-pane="files"]')).toHaveAttribute('src', /:295\d\d\//);
+  }
 });
 
 test('with one address, a teammate\'s panes give way to an explanation', async () => {
