@@ -92,3 +92,10 @@ export async function endSessions(page, uuids) {
 }
 
 export { BASE_URL };
+
+// Post a message to the session page the way agent-chat does. The page takes
+// agent-chat-* messages from the chat's own frame only.
+export async function postFromChat(page, data) {
+  const frame = await (await page.locator('.terminal-ui__agent-chat-iframe').elementHandle()).contentFrame();
+  await frame.evaluate((d) => window.parent.postMessage(d, '*'), data);
+}

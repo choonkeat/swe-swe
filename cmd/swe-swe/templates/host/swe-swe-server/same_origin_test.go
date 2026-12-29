@@ -127,7 +127,7 @@ func TestPanePortsHearOnlySwesweAndThemselves(t *testing.T) {
 	}
 }
 
-func TestChatProxyKeepsTheAgentEndpointsToItself(t *testing.T) {
+func TestChatProxyKeepsPagesFromTheAgentEndpoints(t *testing.T) {
 	asked := ""
 	up := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { asked = r.URL.Path }))
 	defer up.Close()
@@ -136,10 +136,15 @@ func TestChatProxyKeepsTheAgentEndpointsToItself(t *testing.T) {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest("POST", "/", nil)
 		r.URL.Path = p
+		r.Header.Set("Origin", "http://"+r.Host)
 		agentChatProxyHandler(target).ServeHTTP(w, r)
 		if w.Code != 404 || asked != "" {
 			t.Errorf("%s: %d, agent-chat was asked %q", p, w.Code, asked)
 		}
+	}
+	agentChatProxyHandler(target).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/mcp", nil))
+	if asked != "/mcp" {
+		t.Error("a client that is not a page was refused")
 	}
 }
 

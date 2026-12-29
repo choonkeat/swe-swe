@@ -37,6 +37,12 @@ func comesFromAnotherPage(r *http.Request) bool {
 	return host != bareHost(r.Host) && host != bareHost(r.Header.Get("X-Forwarded-Host"))
 }
 
+// sentByPage is true for what a script or form in a browser sends, whichever
+// page it is on.
+func sentByPage(r *http.Request) bool {
+	return r.Header.Get("Origin") != "" || r.Header.Get("Sec-Fetch-Site") != ""
+}
+
 func originHost(origin string) string {
 	u, err := url.Parse(origin)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") {

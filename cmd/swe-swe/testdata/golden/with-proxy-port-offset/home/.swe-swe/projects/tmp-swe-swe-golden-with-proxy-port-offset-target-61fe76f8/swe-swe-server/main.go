@@ -2116,9 +2116,9 @@ func agentChatProxyHandler(target *url.URL) http.Handler {
 		// Mark responses so browser probes can detect our proxy.
 		w.Header().Set("X-Agent-Reverse-Proxy", "1")
 
-		// The agent's own endpoints. The agent asks agent-chat directly, never
-		// through here, and a page could use them to speak as the user.
-		if clean := path.Clean("/" + r.URL.Path); clean == "/mcp" || strings.HasPrefix(clean, "/mcp/") {
+		// The agent's own endpoints. A page, of this address too, could use them
+		// to speak as the user, and none of ours needs them.
+		if clean := path.Clean("/" + r.URL.Path); sentByPage(r) && (clean == "/mcp" || strings.HasPrefix(clean, "/mcp/")) {
 			http.NotFound(w, r)
 			return
 		}

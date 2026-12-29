@@ -150,9 +150,8 @@ func TestChatRelayNamesTheSender(t *testing.T) {
 		t.Errorf("after the rename: %+v", g)
 	}
 
-	// The door for this box's own server and agent takes messages unlabelled, so
-	// it is not reachable through the proxy. They ask agent-chat directly.
-	for path, want := range map[string]int{"/own/mcp/orchestrator": 404, "/own/upload": 200, "/team/mcp/orchestrator": 404, "/team/mcp": 404, "/team/upload": 200} {
+	// The door for this box's own server and agent takes messages unlabelled.
+	for path, want := range map[string]int{"/own/mcp/orchestrator": 200, "/team/mcp/orchestrator": 404, "/team/mcp": 404, "/team/upload": 200} {
 		resp, err := http.Post(srv.URL+path, "application/json", nil)
 		if err != nil {
 			t.Fatal(err)

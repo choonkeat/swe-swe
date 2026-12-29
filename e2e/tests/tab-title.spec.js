@@ -1,5 +1,5 @@
 import { test, expect } from './_helpers/reaper.js';
-import { endSessions, openSessionViaPost } from './_helpers/sessions.js';
+import { endSessions, openSessionViaPost, postFromChat } from './_helpers/sessions.js';
 
 // The browser tab is the only part of a session visible when the session is
 // not, so it carries the turn. What it puts in front of the session name --
@@ -33,9 +33,7 @@ async function openSession(page) {
 
 // Post exactly what agent-chat posts, and wait for the title to settle.
 async function reportTurn(page, state) {
-  await page.evaluate((s) => {
-    window.postMessage({ type: 'agent-chat-turn-state', ...s }, '*');
-  }, state);
+  await postFromChat(page, { type: 'agent-chat-turn-state', ...state });
   await page.waitForTimeout(100);
 }
 
