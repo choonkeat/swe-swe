@@ -1,5 +1,23 @@
 # CHANGELOG
 
+## v2.50.0 - House Rules
+
+### Features
+
+- **Teammates are now guests in your shared sessions**: they can watch, chat with people, use Preview and edit files, but only you can use the terminals and talk to the agent.
+- **A guest's file edits show in the chat**, and you can undo each one.
+- **Recordings of shared sessions are listed on every teammate's homepage** while the owner's machine is connected, and anyone on the portal can stop the sharing.
+- **The Assistant can prepare settings changes** for you to apply with one click.
+- **Secrets saved in your browser are encrypted** when swe-swe has a login password and runs over https.
+- **Join a team portal that asks for a client certificate**, using the one your tunnel already has.
+
+### Fixes
+
+- **Security fixes: please update.** Every machine on a team portal needs this version, because a host on 2.50.0 refuses older ones.
+- **On setups where only one address is reachable, a teammate's session shows only its terminals**; Preview, Agent Chat, Files and Agent View need their separate addresses.
+- **Sessions no longer get your swe-swe login password.**
+- **Forgetting a signing key removes every saved copy**, and Settings can forget all saved secrets at once.
+
 ## v2.49.0 - Room to Share
 
 ### Features
