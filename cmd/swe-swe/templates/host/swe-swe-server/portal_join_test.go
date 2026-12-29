@@ -332,11 +332,8 @@ func TestPortalJoinTerminalAndChat(t *testing.T) {
 		if strings.Contains(body, authCookieName) || !strings.Contains(body, "mine=yes") {
 			t.Errorf("%s: request cookies: %s", base, body)
 		}
-		if set := strings.Join(hdr.Values("Set-Cookie"), ";"); strings.Contains(set, authCookieName) || !strings.Contains(set, "app=kept") {
+		if set := strings.Join(hdr.Values("Set-Cookie"), ";"); strings.Contains(set, authCookieName) || strings.Contains(base, fmt.Sprint(acProxy)) != strings.Contains(set, "app=kept") {
 			t.Errorf("%s: Set-Cookie: %s", base, set)
-		}
-		if port := strings.Contains(base, fmt.Sprint(acProxy)); port != (hdr.Get("X-Frame-Options") == "") {
-			t.Errorf("%s: X-Frame-Options = %q", base, hdr.Get("X-Frame-Options"))
 		}
 		cw, _, err := rig.dial(t, "ws"+strings.TrimPrefix(base, "http")+"/ws")
 		if err != nil {

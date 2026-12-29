@@ -83,6 +83,9 @@ func testJoinedPanes(t *testing.T, ownerSingle, guestSingle bool) {
 	fakePaneApp(t, "vnc", rig.sess.VNCPort)
 	singlePortMode = guestSingle
 	rig.open(t)
+	if rig.guest.status().SinglePort != guestSingle {
+		t.Error("Settings cannot tell how many addresses there are")
+	}
 
 	ws, _, err := rig.dial(t, "/ws/"+id+"?assistant=fake&team=1")
 	if err != nil {
@@ -110,21 +113,21 @@ func testJoinedPanes(t *testing.T, ownerSingle, guestSingle bool) {
 				(!strings.Contains(body, "host=localhost:") && !(pane == "files" && portForm)) || strings.Contains(body, authCookieName) || !strings.Contains(body, "mine=yes") {
 				t.Fatalf("%s: %d %s", base, code, body)
 			}
-			if portForm != (hdr.Get("X-Frame-Options") == "") {
-				t.Errorf("%s: X-Frame-Options %q", base, hdr.Get("X-Frame-Options"))
+			if sandboxed := strings.HasPrefix(hdr.Get("Content-Security-Policy"), "sandbox;"); sandboxed == portForm {
+				t.Errorf("%s: headers %v", base, hdr)
 			}
 			// Our /__probe__ is answered here, without the owner.
 			if code, _, hdr := rig.get(t, base+"/__probe__"); portForm && (code != 200 || hdr.Get("X-Agent-Reverse-Proxy") != "1") {
 				t.Errorf("%s: probe %d %v", base, code, hdr)
 			}
 			// Agent View only ever loads its own page and socket.
-			if pane != "vnc" {
+			if pane != "vnc" && portForm {
 				u, _ := url.Parse(base)
 				if code, _, hdr := rig.get(t, base+"/go"); code != 302 || hdr.Get("Location") != base+"/landed" && !(pane == "files" && portForm) {
 					t.Errorf("%s: redirect %d to %q (we are %s)", base, code, hdr.Get("Location"), u.Host)
 				}
 			}
-			if code, body, _ := rig.get(t, base+"/page"); code != 200 || !strings.Contains(body, `href="`+strings.TrimPrefix(base, "http://"+strings.TrimPrefix(rig.guestSrv.URL, "http://"))+`/abs"`) && !portForm && pane != "vnc" {
+			if code, body, _ := rig.get(t, base+"/page"); code != 200 || pane != "vnc" && !strings.Contains(body, "/abs") {
 				t.Errorf("%s: page %d %.300s", base, code, body)
 			}
 			c, _, err := rig.dial(t, "ws"+strings.TrimPrefix(base, "http")+"/ws")

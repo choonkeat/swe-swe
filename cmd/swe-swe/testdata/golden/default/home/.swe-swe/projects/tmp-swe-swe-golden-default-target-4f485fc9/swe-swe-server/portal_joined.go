@@ -5,8 +5,7 @@ package main
 // to the owner's box over the portal (portal_owner.go).
 //
 // A joined session is not a Session: no process, recording or folder here. It
-// keeps the owner's uuid, so the owner's /proxy/{uuid}/... pages work as they
-// are, and it holds one port slot, like a session of our own. It is let go
+// keeps the owner's uuid, so the owner's paths work as they are, and it holds one port slot, like a session of our own. It is let go
 // when it ends, is unshared or the user clicks Leave -- not when idle, and not
 // while a link is down.
 
@@ -40,7 +39,7 @@ type joinedSession struct {
 	cancel context.CancelFunc
 
 	slot int // preview port, the key into joinedSlots
-	// Our listeners, by pane name. A pane without one uses the path form.
+	// Our listeners, by pane name. A pane without one is not shown.
 	panePorts   map[string]int
 	paneServers []*http.Server
 
@@ -410,7 +409,7 @@ func previewHostIsBare(host string, port int) bool {
 }
 
 // startPanes opens the ports a session of our own would have. A pane whose port
-// cannot be opened uses /proxy/{uuid}/{pane}, as in single-port mode.
+// cannot be opened is not shown, as in single-port mode: see serveTeamData.
 func (j *joinedSession) startPanes() {
 	j.panePorts = map[string]int{}
 	ports := map[string]int{
@@ -518,8 +517,6 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 		p.serveJoin(w, r, j, listed)
 	case j == nil:
 		return false
-	case strings.HasPrefix(r.URL.Path, "/proxy/"):
-		j.forward(&sameOriginFrameWriter{ResponseWriter: w}, r)
 	case r.URL.Path == "/api/session/"+j.info.UUID+"/leave":
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method Not Allowed", http.StatusMethodNotAllowed)
@@ -536,7 +533,10 @@ func (p *portal) routeJoined(w http.ResponseWriter, r *http.Request) bool {
 		}
 		w.WriteHeader(http.StatusNoContent)
 	default:
-		j.forward(w, r)
+		p.mu.Lock()
+		box := j.box
+		p.mu.Unlock()
+		j.serveTeamData(w, r, box)
 	}
 	return true
 }

@@ -35,6 +35,9 @@ async function openAsGuest() {
   await expect(guest.locator('.terminal-ui__team-box')).toHaveText("On Owner's laptop");
 }
 
+// Where the panes have their own addresses: blocked, a page has only one.
+const PANE_PORTS = /^https?:\/\/[^/]+:(2[0-9]|3[0-9])\d{3}\//;
+
 const show = (page, name) => page.evaluate((p) => {
   const ui = window.terminalUI;
   const slot = ui._slotForPane(p);
@@ -77,17 +80,27 @@ async function watchingWorks(timeout = 20_000) {
 // or localhost, so this puts the guest's box on localhost.
 async function guestOnLocalhost(browser, use) {
   const { hostname, port } = new URL(GUEST);
-  const forward = net.createServer((from) => {
-    const to = net.connect(port, hostname);
-    for (const [a, b] of [[from, to], [to, from]]) a.on('error', () => b.destroy()).pipe(b);
-  });
-  await new Promise((resolve) => forward.listen(0, '127.0.0.1', resolve));
-  const context = await browser.newContext({ baseURL: `http://localhost:${forward.address().port}`, storageState: { cookies: [], origins: [] } });
+  const servers = [];
+  const forward = async (to, here) => {
+    const server = net.createServer((from) => {
+      const conn = net.connect(to, hostname);
+      for (const [a, b] of [[from, conn], [conn, from]]) a.on('error', () => b.destroy()).pipe(b);
+    });
+    servers.push(server);
+    await new Promise((resolve, reject) => server.on('error', reject).listen(here, '127.0.0.1', resolve));
+    return server.address().port;
+  };
+  const main = await forward(port, 0);
+  // A teammate's panes are only shown on their own ports; scripts/e2e-portal.sh has the list.
+  for (const first of [23500, 24500, 27500, 29500]) {
+    for (let p = first; p < first + 5; p++) await forward(p, p);
+  }
+  const context = await browser.newContext({ baseURL: `http://localhost:${main}`, storageState: { cookies: [], origins: [] } });
   try {
     await use(await context.newPage());
   } finally {
     await context.close();
-    forward.close();
+    for (const server of servers) server.close();
   }
 }
 
@@ -140,6 +153,24 @@ test('the machine name starts from the login name', async () => {
   await expect(status).toContainText('Not done');
   await expect(owner.locator('#portal-you-name')).toHaveText('Your team sees you as Ann');
   await owner.evaluate(() => localStorage.removeItem('swe-swe-username'));
+});
+
+test('Settings says so before joining when only one address is reachable', async () => {
+  const note = guest.locator('#portal-one-address');
+  const own = await openSessionViaPost(guest, { assistant: 'opencode', session: 'terminal' }); // its port is what is tried; Shell has no card
+  await guest.locator('.terminal-ui__terminal').waitFor(); // the server makes the session when its page connects
+  await expect.poll(async () => JSON.stringify(await (await guest.request.get('/api/sessions/live')).json())).toContain(own);
+  await guest.goto('/#settings/team');
+  await expect(guest.locator('#portal-join-link')).toBeVisible();
+  await guest.waitForTimeout(8000);
+  await expect(note).toBeHidden();
+  await guest.route(PANE_PORTS, (route) => route.abort());
+  await guest.goto('about:blank'); // a reload closes Settings
+  await guest.goto('/#settings/team');
+  await expect(note).toBeVisible({ timeout: 20_000 });
+  await guest.screenshot({ path: test.info().outputPath('one-address-note.png') });
+  await guest.unroute(PANE_PORTS);
+  await endSessions(guest, [own]);
 });
 
 test('host, join and share', async () => {
@@ -466,6 +497,31 @@ test('Preview and Files show the owner\'s', async () => {
     const files = await pane(guest, 'files'); // again: Preview can still come to the front
     await expect(files.contentFrame().getByText('e2e-notes.txt').first()).toBeVisible({ timeout: 5000 });
   }).toPass({ timeout: 60_000 });
+  // Opened before the page has heard of that port, as the front tab is.
+  for (let i = 0; i < 3; i++) {
+    await openAsGuest();
+    await show(guest, 'files');
+    await expect(guest.locator('iframe[data-pane="files"]')).toHaveAttribute('src', /:295\d\d\//);
+  }
+});
+
+test('with one address, a teammate\'s panes give way to an explanation', async () => {
+  await guest.route(PANE_PORTS, (route) => route.abort());
+  await openAsGuest();
+  await watchingWorks();
+  for (const name of ['preview', 'files', 'agent-chat']) {
+    if (name === 'agent-chat' && !await guest.locator('.terminal-ui__slot-tab[data-pane="agent-chat"]').count()) continue;
+    await show(guest, name);
+    const selector = name === 'agent-chat' ? '.terminal-ui__agent-chat-iframe' : `.terminal-ui__iframe[data-pane="${name}"]`;
+    await expect(guest.locator(selector).contentFrame().getByText('Only the terminals work here')).toBeVisible({ timeout: 60_000 });
+  }
+  await guest.screenshot({ path: test.info().outputPath('one-address.png') });
+  // Asked for in any other way, it is still not a page.
+  const answer = await guest.request.get(`/proxy/${id}/preview/`, { headers: { Accept: '*/*' } });
+  expect(answer.headers()['content-type']).toBe('text/plain; charset=utf-8');
+  expect(answer.headers()['content-security-policy']).toMatch(/^sandbox;/);
+  await guest.unroute(PANE_PORTS);
+  await openAsGuest();
 });
 
 test('a guest edits a file, the chat says so, and the user undoes it', async ({ browser }) => {
