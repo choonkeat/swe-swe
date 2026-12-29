@@ -57,7 +57,7 @@ export async function endAllSessions(page) {
   // Not from the homepage: it leaves out Shell sessions, and they piled up
   // until the server had no place left for the last tests. page.request is not
   // answered by a test's own page.route stubs.
-  const resp = await page.request.get(`${BASE_URL}/api/sessions/live`);
+  const resp = await page.request.get(`${BASE_URL}/api/sessions/live`, { maxRetries: 3 });
   const uuids = (await resp.json()).sessions.map((s) => s.uuid);
 
   for (const uuid of uuids) {
