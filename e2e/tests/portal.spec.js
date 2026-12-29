@@ -764,6 +764,34 @@ test('recordings of shared sessions are on every homepage', async () => {
     await expect(guest.locator('.guest-edit summary')).toHaveText(/ edited e2e-notes\.txt, undone$/);
   }
   await guest.screenshot({ path: test.info().outputPath('team-recording-chat.png') });
+
+  // What the owner's machine sends is only data here, also if it was modified.
+  const page = await guest.request.get(`/recording/${rec}/chat.events.jsonl`);
+  expect(page.headers()['content-type']).toBe('application/x-ndjson');
+  expect(page.headers()['x-content-type-options']).toBe('nosniff');
+  const evil = "javascript:void(window.ran=(window.opener||window).ran=1)";
+  await guest.route('**/chat.events.jsonl', (route) => route.fulfill({ body: [
+    { type: 'agentMessage', text: `<img src=x onerror="window.ran=1"> [a](${evil}) <a href="${evil}">b</a> last` },
+    { type: 'userMessage', text: 'files', files: [
+      { name: 'link', url: evil, type: 'text/plain' },
+      { name: 'picture', url: evil, type: 'image/png' },
+      { name: 'fine', url: 'https://example.com/fine.txt', type: 'text/plain' },
+    ] },
+  ].map((e) => JSON.stringify(e)).join('\n') }));
+  await guest.reload();
+  await expect(guest.locator('.bubble.agent')).toContainText('last');
+  await expect(guest.locator('.file-attachments')).toContainText('linkpicturefine');
+  await expect(guest.locator('.file-attachments a')).toHaveCount(1);
+  await expect(guest.locator('.file-attachments img')).toHaveCount(0);
+  // And were one to get past that, the page's policy still stops it.
+  await guest.evaluate(() => {
+    const div = document.createElement('div');
+    div.innerHTML = '<img src="/no-such-picture" onerror="window.ran=1">';
+    document.body.append(div);
+  });
+  await guest.waitForTimeout(1000);
+  expect(await guest.evaluate(() => window.ran)).toBeUndefined();
+  await guest.unroute('**/chat.events.jsonl');
   await guest.goto('/');
   const log = guest.waitForResponse((r) => r.url().endsWith('/session.log'));
   await listed(guest, hubRec).getByRole('link', { name: 'Agent' }).click();

@@ -8416,25 +8416,38 @@ func handleChatPlaybackPage(w http.ResponseWriter, r *http.Request, parentUUID s
 		return
 	}
 
+	// Load metadata for title
+	name := ""
+	metaPattern := recordingsDir + "/session-" + parentUUID + ".metadata.json"
+	if metaData, err := os.ReadFile(metaPattern); err == nil {
+		var meta RecordingMetadata
+		if json.Unmarshal(metaData, &meta) == nil {
+			name = meta.Name
+		}
+	}
+	writeChatPlaybackPage(w, parentUUID, name)
+}
+
+// writeChatPlaybackPage draws the page for a recording of ours or a teammate's;
+// parentUUID is a valid uuid, name can be anything.
+func writeChatPlaybackPage(w http.ResponseWriter, parentUUID, name string) {
 	// Read embedded assets
 	cssData, _ := agentChatDistFS.ReadFile("agent-chat-dist/style.css")
 	canvasJS, _ := agentChatDistFS.ReadFile("agent-chat-dist/canvas-bundle.js")
 	appJS, _ := agentChatDistFS.ReadFile("agent-chat-dist/app.js")
 
-	// Load metadata for title
 	title := "Chat Playback"
-	metaPattern := recordingsDir + "/session-" + parentUUID + ".metadata.json"
-	if metaData, err := os.ReadFile(metaPattern); err == nil {
-		var meta RecordingMetadata
-		if json.Unmarshal(metaData, &meta) == nil && meta.Name != "" {
-			title = meta.Name + " -- Chat"
-		}
+	if name != "" {
+		title = name + " -- Chat"
 	}
 	// The name is user/agent supplied: escape it so it is shown, never run (CTF #5).
 	title = template.HTMLEscapeString(title)
 
 	eventsURL := "/recording/" + parentUUID + "/chat.events.jsonl"
 
+	// Only the scripts below run, whatever is in the events.
+	nonce := uuid.NewString()
+	w.Header().Add("Content-Security-Policy", "script-src 'nonce-"+nonce+"'; object-src 'none'; base-uri 'none'")
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	fmt.Fprintf(w, `<!DOCTYPE html>
 <html lang="en">
@@ -8471,12 +8484,12 @@ func handleChatPlaybackPage(w http.ResponseWriter, r *http.Request, parentUUID s
       <input type="file" id="file-picker" multiple hidden>
     </div>
   </div>
-  <script>var THEME_COOKIE_NAME = "swe-swe-theme"; var AGENT_CHAT_DEFER_STARTUP = true;</script>
-  <script>%s</script>
-  <script>%s</script>
-  <script>startPlaybackMode(%q);</script>
+  <script nonce="%[6]s">var THEME_COOKIE_NAME = "swe-swe-theme"; var AGENT_CHAT_DEFER_STARTUP = true;</script>
+  <script nonce="%[6]s">%[3]s</script>
+  <script nonce="%[6]s">%[4]s</script>
+  <script nonce="%[6]s">startPlaybackMode(%[5]q);</script>
 </body>
-</html>`, title, string(cssData), string(canvasJS), string(appJS), eventsURL)
+</html>`, title, string(cssData), string(canvasJS), string(appJS), eventsURL, nonce)
 }
 
 // serveRecordingRoute serves everything below /recording/.
@@ -8512,6 +8525,15 @@ func serveRecordingRoute(w http.ResponseWriter, r *http.Request) {
 	handleRecordingPage(w, r, path)
 }
 
+// recordingPageData is what the terminal playback page needs besides the log.
+// For a teammate's recording it comes from their machine as JSON.
+type recordingPageData struct {
+	Name string               `json:"name"`
+	Cols uint16               `json:"cols"`
+	Rows uint32               `json:"rows,omitempty"` // of the content; 0 if not known
+	TOC  []recordtui.TOCEntry `json:"toc,omitempty"`
+}
+
 func handleRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID string) {
 	// Validate UUID format
 	if len(recordingUUID) < 32 {
@@ -8525,7 +8547,10 @@ func handleRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID s
 		http.Error(w, "Recording not found", http.StatusNotFound)
 		return
 	}
+	writeRecordingPage(w, r, recordingUUID, loadRecordingPageData(recordingUUID, logPath))
+}
 
+func loadRecordingPageData(recordingUUID, logPath string) recordingPageData {
 	// Load metadata if exists
 	var metadata *RecordingMetadata
 	metadataPath := recordingsDir + "/session-" + recordingUUID + ".metadata.json"
@@ -8546,45 +8571,13 @@ func handleRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID s
 		name = metadata.Name
 	}
 
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-
-	// Streaming approach (embedded mode removed to avoid reading entire log into memory)
-	var cols uint16
-	if metadata != nil && metadata.PlaybackCols > 0 {
-		cols = metadata.PlaybackCols
-	} else {
+	data := recordingPageData{Name: name}
+	if metadata != nil {
+		data.Cols, data.Rows = metadata.PlaybackCols, metadata.PlaybackRows
+	}
+	if data.Cols == 0 {
 		// Legacy fallback: calculate from content (same algorithm as embedded mode's JS)
-		dims := calculateTerminalDimensions(logPath)
-		cols = dims.Cols
-	}
-
-	// Detect Safari (has "Safari" but not "Chrome"/"Chromium" which also include "Safari")
-	// Safari struggles with large terminal row allocations, so use actual content rows
-	userAgent := r.Header.Get("User-Agent")
-	isSafari := strings.Contains(userAgent, "Safari") &&
-		!strings.Contains(userAgent, "Chrome") &&
-		!strings.Contains(userAgent, "Chromium")
-
-	var maxRows uint32 = 100000
-	if isSafari {
-		// Use actual content rows for Safari to avoid memory allocation issues
-		if metadata != nil && metadata.PlaybackRows > 0 {
-			maxRows = metadata.PlaybackRows
-		} else {
-			// Fallback to a reasonable default for Safari
-			maxRows = 10000
-		}
-	}
-
-	opts := recordtui.StreamingOptions{
-		Title:   name,
-		DataURL: recordingUUID + "/session.log",
-		FooterLink: recordtui.FooterLink{
-			Text: "swe-swe",
-			URL:  "https://github.com/choonkeat/swe-swe",
-		},
-		Cols:    cols,
-		MaxRows: maxRows,
+		data.Cols = calculateTerminalDimensions(logPath).Cols
 	}
 
 	// Build TOC from timing + input + session log files if available.
@@ -8600,9 +8593,44 @@ func handleRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID s
 			sessionReader, err := openLogReader(logPath)
 			if err == nil {
 				defer sessionReader.Close()
-				opts.TOC = recordtui.BuildTOC(timingFile, inputBytes, sessionReader)
+				data.TOC = recordtui.BuildTOC(timingFile, inputBytes, sessionReader)
 			}
 		}
+	}
+	return data
+}
+
+// writeRecordingPage draws the page for a recording of ours or a teammate's.
+// The page streams the log, to avoid reading all of it into memory.
+func writeRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID string, data recordingPageData) {
+	// Detect Safari (has "Safari" but not "Chrome"/"Chromium" which also include "Safari")
+	// Safari struggles with large terminal row allocations, so use actual content rows
+	userAgent := r.Header.Get("User-Agent")
+	isSafari := strings.Contains(userAgent, "Safari") &&
+		!strings.Contains(userAgent, "Chrome") &&
+		!strings.Contains(userAgent, "Chromium")
+
+	var maxRows uint32 = 100000
+	if isSafari {
+		// Use actual content rows for Safari to avoid memory allocation issues
+		if data.Rows > 0 {
+			maxRows = data.Rows
+		} else {
+			// Fallback to a reasonable default for Safari
+			maxRows = 10000
+		}
+	}
+
+	opts := recordtui.StreamingOptions{
+		Title:   data.Name,
+		DataURL: recordingUUID + "/session.log",
+		FooterLink: recordtui.FooterLink{
+			Text: "swe-swe",
+			URL:  "https://github.com/choonkeat/swe-swe",
+		},
+		Cols:    data.Cols,
+		MaxRows: maxRows,
+		TOC:     data.TOC,
 	}
 
 	html, err := recordtui.RenderStreamingHTML(opts)
@@ -8610,6 +8638,7 @@ func handleRecordingPage(w http.ResponseWriter, r *http.Request, recordingUUID s
 		http.Error(w, "Failed to render playback", http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(html))
 }
 
