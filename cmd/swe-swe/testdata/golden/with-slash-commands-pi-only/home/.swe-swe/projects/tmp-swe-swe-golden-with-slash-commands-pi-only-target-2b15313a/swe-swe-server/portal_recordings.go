@@ -14,10 +14,10 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
-	"net/http/httputil"
 	"os"
 	"slices"
 	"sort"
@@ -469,39 +469,79 @@ func (p *portal) handleUnshareRecording(w http.ResponseWriter, r *http.Request, 
 }
 
 // recordingFromPath takes a /recording/ path apart: the recording it belongs
-// to, and whether it is one of the playback paths.
-func recordingFromPath(path string) (root string, ok bool) {
-	stem, what, _ := strings.Cut(strings.TrimPrefix(path, "/recording/"), "/")
+// to, the uuids before the next slash, and what follows it. ok is whether it is
+// one of the playback paths, or the data for one.
+func recordingFromPath(path string) (root, stem, what string, ok bool) {
+	rest, isRecording := strings.CutPrefix(path, "/recording/")
+	stem, what, _ = strings.Cut(rest, "/")
 	root, child, ok := parseRecordingFilename(stem)
-	if !ok || !strings.HasPrefix(path, "/recording/") {
-		return "", false
+	if !ok || !isRecording {
+		return "", "", "", false
 	}
 	switch what {
-	case "", "session.log":
-		return root, true
+	case "", "session.log", portalPageData:
+		return root, stem, what, true
 	case "chat", "chat.events.jsonl":
 		if child == "" {
-			return root, true
+			return root, stem, what, true
 		}
 	}
-	return "", false
+	return "", "", "", false
 }
 
-// serveOwnerRecording answers another box's request for a recording of ours.
+const (
+	// portalPageData, after "/recording/{uuids}/", exists only on links: the
+	// recordingPageData of a terminal recording.
+	portalPageData = "page.json"
+
+	portalMaxPageData = 4 << 20 // bytes
+	portalMaxTOC      = 5000    // entries
+	portalMaxPlayRows = 100000  // what the player starts with anyway
+)
+
+// cleanRecordingPageData makes what another box sent safe to draw a page from.
+func cleanRecordingPageData(d recordingPageData) recordingPageData {
+	d.Name = cleanPortalName(d.Name)
+	d.Rows = min(d.Rows, portalMaxPlayRows)
+	d.TOC = slices.Clone(d.TOC[:min(len(d.TOC), portalMaxTOC)])
+	for i := range d.TOC {
+		d.TOC[i].Label = cleanPortalText(d.TOC[i].Label, portalMaxSummary)
+	}
+	return d
+}
+
+// serveOwnerRecording answers another box's request for a recording of ours,
+// with data only: the other box draws the pages itself.
 func (p *portal) serveOwnerRecording(w http.ResponseWriter, r *http.Request) {
-	id, ok := recordingFromPath(r.URL.Path)
+	id, stem, what, ok := recordingFromPath(r.URL.Path)
 	if !ok || r.Method != http.MethodGet && r.Method != http.MethodHead || !p.recordingShared(id) {
 		http.NotFound(w, r)
 		return
 	}
-	serveRecordingRoute(w, r)
+	switch what {
+	case "session.log", "chat.events.jsonl":
+		serveRecordingRoute(w, r)
+	case portalPageData:
+		logPath := resolveLogPath("session-" + stem)
+		if logPath == "" {
+			http.NotFound(w, r)
+			return
+		}
+		writeJSONStatus(w, http.StatusOK, cleanRecordingPageData(loadRecordingPageData(stem, logPath)))
+	default:
+		http.NotFound(w, r)
+	}
 }
 
 // routeTeamRecording plays a teammate's recording under the URLs our own have,
 // and reports whether r was for one. One of our own always wins. Unlike a
 // session it is not opened here first and takes no slot.
+//
+// These URLs are on the address where the user is logged in, so nothing the
+// other box sends may become a page there: the pages are drawn here, and the
+// rest is passed on as data.
 func (p *portal) routeTeamRecording(w http.ResponseWriter, r *http.Request) bool {
-	id, ok := recordingFromPath(r.URL.Path)
+	id, stem, what, ok := recordingFromPath(r.URL.Path)
 	if !ok {
 		return false
 	}
@@ -515,25 +555,101 @@ func (p *portal) routeTeamRecording(w http.ResponseWriter, r *http.Request) bool
 		return true
 	}
 	rec := list[i]
-	(&httputil.ReverseProxy{
-		Rewrite: func(pr *httputil.ProxyRequest) {
-			pr.Out.URL.Scheme, pr.Out.URL.Host = "http", rec.BoxID
-			pr.Out.Host = portalOwnerHost
-			pr.Out.Header.Del("Cookie") // nothing there reads any
-			pr.Out.Header.Del(portalBrowserHostHeader)
-		},
-		Transport:     p.transport,
-		FlushInterval: -1,
-		ModifyResponse: func(resp *http.Response) error {
-			resp.Header.Del("Set-Cookie")
-			return nil
-		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			if r.Context().Err() == nil {
-				log.Printf("team portal: %s on %q: %v", r.URL.Path, rec.Box, err)
-			}
-			http.Error(w, "Cannot reach "+rec.Box+" through the team portal", http.StatusBadGateway)
-		},
-	}).ServeHTTP(w, r)
+	switch what {
+	case "":
+		p.serveTeamRecordingPage(w, r, rec, stem)
+	case "chat":
+		if !rec.Chat {
+			http.Error(w, "Chat recording not found", http.StatusNotFound)
+			return true
+		}
+		writeChatPlaybackPage(w, id, rec.Name)
+	case "chat.events.jsonl":
+		p.passRecordingData(w, r, rec, "application/x-ndjson")
+	case "session.log":
+		p.passRecordingData(w, r, rec, "application/octet-stream")
+	default:
+		http.NotFound(w, r)
+	}
 	return true
+}
+
+// askRecordingOwner sends a request for path to rec's box. If it returns nil it
+// has answered w.
+func (p *portal) askRecordingOwner(w http.ResponseWriter, r *http.Request, rec portalRecording, method, path string, header http.Header) *http.Response {
+	unreachable := func(err error) {
+		if r.Context().Err() == nil {
+			log.Printf("team portal: %s on %q: %v", path, rec.Box, err)
+		}
+		http.Error(w, "Cannot reach "+rec.Box+" through the team portal", http.StatusBadGateway)
+	}
+	req, err := http.NewRequestWithContext(r.Context(), method, "http://"+rec.BoxID+path, nil)
+	if err != nil {
+		unreachable(err)
+		return nil
+	}
+	req.Host = portalOwnerHost
+	if header != nil {
+		req.Header = header
+	}
+	resp, err := p.transport.RoundTrip(req)
+	if err != nil {
+		unreachable(err)
+		return nil
+	}
+	switch resp.StatusCode {
+	case http.StatusOK, http.StatusPartialContent, http.StatusNotModified, http.StatusRequestedRangeNotSatisfiable:
+		return resp
+	case http.StatusNotFound:
+		http.Error(w, "Recording not found", http.StatusNotFound)
+	default:
+		log.Printf("team portal: %s on %q answered %d", path, rec.Box, resp.StatusCode)
+		http.Error(w, "Cannot play this recording from "+rec.Box, http.StatusBadGateway)
+	}
+	resp.Body.Close()
+	return nil
+}
+
+func (p *portal) serveTeamRecordingPage(w http.ResponseWriter, r *http.Request, rec portalRecording, stem string) {
+	resp := p.askRecordingOwner(w, r, rec, http.MethodGet, "/recording/"+stem+"/"+portalPageData, nil)
+	if resp == nil {
+		return
+	}
+	defer resp.Body.Close()
+	var data recordingPageData
+	if err := json.NewDecoder(io.LimitReader(resp.Body, portalMaxPageData)).Decode(&data); err != nil {
+		log.Printf("team portal: page data of recording %s on %q: %v", stem, rec.Box, err)
+		http.Error(w, "Cannot play this recording from "+rec.Box, http.StatusBadGateway)
+		return
+	}
+	writeRecordingPage(w, r, stem, cleanRecordingPageData(data))
+}
+
+// passRecordingData passes a file of a teammate's recording on. Of the headers
+// only those about its bytes come from there. The type is ours, and opened by
+// itself the file is not a page.
+func (p *portal) passRecordingData(w http.ResponseWriter, r *http.Request, rec portalRecording, contentType string) {
+	header := http.Header{}
+	for _, name := range []string{"Range", "If-Range", "If-Modified-Since"} {
+		if v := r.Header.Get(name); v != "" {
+			header.Set(name, v)
+		}
+	}
+	resp := p.askRecordingOwner(w, r, rec, r.Method, r.URL.Path, header)
+	if resp == nil {
+		return
+	}
+	defer resp.Body.Close()
+	for _, name := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "Last-Modified"} {
+		if v := resp.Header.Get(name); v != "" {
+			w.Header().Set(name, v)
+		}
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Add("Content-Security-Policy", "sandbox")
+	w.WriteHeader(resp.StatusCode)
+	if _, err := io.Copy(w, resp.Body); err != nil && r.Context().Err() == nil {
+		log.Printf("team portal: %s on %q broke off: %v", r.URL.Path, rec.Box, err)
+	}
 }

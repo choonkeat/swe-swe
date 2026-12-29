@@ -342,7 +342,13 @@ function renderFileAttachments(files) {
   for (var i = 0; i < files.length; i++) {
     var f = files[i];
     var isImage = f.type && f.type.indexOf('image/') === 0;
-    if (isImage) {
+    // A recording can come from another machine: an address that is a script
+    // leaves only the name.
+    if (!(isImage ? safeAttr('img', 'src', f.url) : safeAttr('a', 'href', f.url))) {
+      var name = document.createElement('span');
+      name.textContent = f.name;
+      container.appendChild(name);
+    } else if (isImage) {
       var img = document.createElement('img');
       img.className = 'file-thumb';
       img.src = f.url;

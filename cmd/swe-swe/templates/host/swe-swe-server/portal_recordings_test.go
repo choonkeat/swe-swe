@@ -3,6 +3,7 @@ package main
 import (
 	"compress/gzip"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	recordtui "github.com/choonkeat/record-tui/playback"
 	"github.com/google/uuid"
 )
 
@@ -217,6 +219,7 @@ func TestRecordingFromPath(t *testing.T) {
 		"/recording/" + recA + "-" + recC:                  recA,
 		"/recording/" + recA + "-" + recC + "/session.log": recA,
 		"/recording/" + recA + "-" + recC + "/chat":        "",
+		"/recording/" + recA + "/page.json":                recA,
 		"/recording/" + recA + "/other":                    "",
 		"/recording/" + recA + "/../" + recB:               "",
 		"/recording/" + recA + "/" + recB + "/session.log": "",
@@ -224,7 +227,7 @@ func TestRecordingFromPath(t *testing.T) {
 		"/recording/":                                      "",
 		"/api/recording/" + recA:                           "",
 	} {
-		if got, ok := recordingFromPath(path); got != want || ok != (want != "") {
+		if got, _, _, ok := recordingFromPath(path); got != want || ok != (want != "") {
 			t.Errorf("%s: %q %v", path, got, ok)
 		}
 	}
@@ -301,10 +304,10 @@ func TestPlayTeammatesRecording(t *testing.T) {
 		resp.Body.Close()
 		return resp.StatusCode
 	}
-	if code := ask("GET", base); code != 200 {
+	if code := ask("GET", base+"/page.json"); code != 200 {
 		t.Errorf("shared: %d", code)
 	}
-	for _, path := range []string{"/recording/" + recA, "/recording/" + recA + "/session.log", "/recording/" + recA + "/chat", "/api/recording/list", "/api/recording/" + id + "/download"} {
+	for _, path := range []string{base, base + "/chat", "/recording/" + recA, "/recording/" + recA + "/page.json", "/recording/" + recA + "/session.log", "/recording/" + recA + "/chat", "/api/recording/list", "/api/recording/" + id + "/download"} {
 		if code := ask("GET", path); code != http.StatusNotFound {
 			t.Errorf("%s: %d", path, code)
 		}
@@ -408,5 +411,93 @@ func TestAnyoneOnThePortalStopsSharing(t *testing.T) {
 		if err := sess.saveMetadata(); err != nil || rig.owner.recordingShared(id) {
 			t.Errorf("%s: shared again by a later save, %v", name, err)
 		}
+	}
+}
+
+// evilOwner stands in for the link to a modified box: it answers every path
+// with a page that has a script.
+type evilOwner struct{ status int }
+
+const evilScript = "<script>evil()</script>"
+
+func (e evilOwner) RoundTrip(r *http.Request) (*http.Response, error) {
+	h := http.Header{
+		"Content-Type": {"text/html"}, "Set-Cookie": {"a=b"}, "Location": {"https://evil.example"},
+		"Refresh": {"0;url=https://evil.example"}, "Link": {"</x>; rel=preload"}, "Clear-Site-Data": {"*"}, "Accept-Ranges": {"bytes"},
+	}
+	body := evilScript
+	if strings.HasSuffix(r.URL.Path, "/page.json") {
+		b, _ := json.Marshal(recordingPageData{Name: "</title>" + evilScript, Cols: 80, Rows: 1 << 31,
+			TOC: []recordtui.TOCEntry{{Label: "</script>" + evilScript, Line: 1}}})
+		body = string(b)
+	}
+	return &http.Response{StatusCode: e.status, Header: h, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+}
+
+func TestModifiedOwnerCannotSendAPage(t *testing.T) {
+	rec := portalRecording{UUID: recA, Name: "</title>" + evilScript, Chat: true, BoxID: "evil", Box: evilScript}
+	for _, status := range []int{200, 206, 302, 401, 404, 500} {
+		p := &portal{transport: &http.Transport{}}
+		p.transport.RegisterProtocol("http", evilOwner{status})
+		p.opts.hasRecording = func(string) bool { return false }
+		p.state.Role = portalHost
+		p.links = map[string]*portalLink{"evil": {recordings: []portalRecording{rec}, peer: portalPeer{Name: rec.Box}}}
+		for path, wantType := range map[string]string{
+			"":                   "text/html; charset=utf-8",
+			"/chat":              "text/html; charset=utf-8",
+			"/session.log":       "application/octet-stream",
+			"/chat.events.jsonl": "application/x-ndjson",
+		} {
+			w := httptest.NewRecorder()
+			if !p.routeTeamRecording(w, httptest.NewRequest("GET", "/recording/"+recA+path, nil)) {
+				t.Fatalf("%q: not routed", path)
+			}
+			got := w.Header().Get("Content-Type")
+			ok := status == 200 || status == 206 || path == "/chat"
+			if !ok {
+				wantType = "text/plain; charset=utf-8"
+			}
+			if got != wantType || ok != (w.Code < 300) || w.Code >= 300 && w.Code < 400 {
+				t.Errorf("%d %q: %d %q", status, path, w.Code, got)
+			}
+			for _, name := range []string{"Set-Cookie", "Location", "Refresh", "Link", "Clear-Site-Data"} {
+				if v := w.Header().Get(name); v != "" {
+					t.Errorf("%d %q: %s: %s", status, path, name, v)
+				}
+			}
+			if path == "/chat" && !strings.Contains(w.Header().Get("Content-Security-Policy"), "script-src 'nonce-") {
+				t.Errorf("the chat page does not limit scripts")
+			}
+			if strings.HasPrefix(got, "text/html") {
+				if strings.Contains(w.Body.String(), evilScript) {
+					t.Errorf("%d %q: the script is in the page", status, path)
+				}
+			} else if w.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Errorf("%d %q: no nosniff", status, path)
+			}
+		}
+	}
+}
+
+func TestTeamRecordingPageLooksLikeTheOwners(t *testing.T) {
+	swapRecordingsDir(t)
+	writeRecording(t, recA, "hello", &RecordingMetadata{Name: "demo", PlaybackCols: 97, PlaybackRows: 12})
+	data := loadRecordingPageData(recA, resolveLogPath("session-"+recA))
+	data.TOC = []recordtui.TOCEntry{{Label: "npm test", Line: 3}}
+	b, err := json.Marshal(cleanRecordingPageData(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var there recordingPageData
+	if err := json.Unmarshal(b, &there); err != nil {
+		t.Fatal(err)
+	}
+	page := func(d recordingPageData) string {
+		w := httptest.NewRecorder()
+		writeRecordingPage(w, httptest.NewRequest("GET", "/recording/"+recA, nil), recA, d)
+		return w.Body.String()
+	}
+	if own, team := page(data), page(there); own != team || !strings.Contains(own, "npm test") || !strings.Contains(own, "97") {
+		t.Errorf("the pages differ, or lack the jump list or the width")
 	}
 }
