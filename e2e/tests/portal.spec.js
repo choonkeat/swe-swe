@@ -80,17 +80,27 @@ async function watchingWorks(timeout = 20_000) {
 // or localhost, so this puts the guest's box on localhost.
 async function guestOnLocalhost(browser, use) {
   const { hostname, port } = new URL(GUEST);
-  const forward = net.createServer((from) => {
-    const to = net.connect(port, hostname);
-    for (const [a, b] of [[from, to], [to, from]]) a.on('error', () => b.destroy()).pipe(b);
-  });
-  await new Promise((resolve) => forward.listen(0, '127.0.0.1', resolve));
-  const context = await browser.newContext({ baseURL: `http://localhost:${forward.address().port}`, storageState: { cookies: [], origins: [] } });
+  const servers = [];
+  const forward = async (to, here) => {
+    const server = net.createServer((from) => {
+      const conn = net.connect(to, hostname);
+      for (const [a, b] of [[from, conn], [conn, from]]) a.on('error', () => b.destroy()).pipe(b);
+    });
+    servers.push(server);
+    await new Promise((resolve, reject) => server.on('error', reject).listen(here, '127.0.0.1', resolve));
+    return server.address().port;
+  };
+  const main = await forward(port, 0);
+  // A teammate's panes are only shown on their own ports; scripts/e2e-portal.sh has the list.
+  for (const first of [23500, 24500, 27500, 29500]) {
+    for (let p = first; p < first + 5; p++) await forward(p, p);
+  }
+  const context = await browser.newContext({ baseURL: `http://localhost:${main}`, storageState: { cookies: [], origins: [] } });
   try {
     await use(await context.newPage());
   } finally {
     await context.close();
-    forward.close();
+    for (const server of servers) server.close();
   }
 }
 
