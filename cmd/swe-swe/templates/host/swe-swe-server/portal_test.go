@@ -253,16 +253,17 @@ func TestPortalSurvivesHostRestart(t *testing.T) {
 
 func TestPortalSameBoxReplacesOldLink(t *testing.T) {
 	host, _ := hostTestPortal(t, "Hub")
-	key := host.state.Key
+	key, identity := host.state.Key, portalIdentity("ann", "")
 	dial := func() *portalConn {
-		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(host.state.Address, "http")+portalConnectPath,
+		ws, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(host.state.Address, "http")+portalConnectPath,
 			http.Header{"Authorization": {"Bearer " + key}})
 		if err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { ws.Close() })
 		c := newPortalConn(ws, 5*time.Second)
-		if _, err := c.handshake(portalPeer{BoxID: "same-box", Name: "Ann", Protocol: portalProtocol}); err != nil {
+		if _, err := c.handshake(portalPeer{BoxID: portalBoxID(identity), Name: "Ann", Protocol: portalProtocol},
+			signPortalChallenge(identity, resp.Header.Get(portalChallengeHeader))); err != nil {
 			t.Fatal(err)
 		}
 		return c
@@ -536,13 +537,15 @@ func TestPortalPingKeepsQuietLinkAlive(t *testing.T) {
 	}
 
 	// A box that goes silent is noticed.
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(host.state.Address, "http")+portalConnectPath,
+	ws, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(host.state.Address, "http")+portalConnectPath,
 		http.Header{"Authorization": {"Bearer " + host.state.Key}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	if _, err := newPortalConn(ws, time.Minute).handshake(portalPeer{BoxID: "silent", Name: "Silent", Protocol: portalProtocol}); err != nil {
+	identity := portalIdentity("silent", "")
+	proof := signPortalChallenge(identity, resp.Header.Get(portalChallengeHeader))
+	if _, err := newPortalConn(ws, time.Minute).handshake(portalPeer{BoxID: portalBoxID(identity), Name: "Silent", Protocol: portalProtocol}, proof); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "silent box listed", func() bool { return boxNames(host) == "Ann,Silent" })

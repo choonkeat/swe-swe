@@ -98,8 +98,12 @@ func (p *portal) receiveRecordings(l *portalLink, ctl tunnelControl) {
 	list := cleanPortalRecordings(ctl.Recordings)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.staleLocked(l) {
+		return
+	}
 	if p.state.Role == portalHost {
 		list = newestRecordings(list, portalMaxRecordings)
+		list = claimedLocked(p, l.peer, list, func(r portalRecording) string { return r.UUID })
 	}
 	l.recordings = list
 	p.changedLocked()

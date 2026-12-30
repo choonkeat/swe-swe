@@ -38,6 +38,7 @@ type portalMemberLink struct {
 	portal  *portal
 	address string
 	key     string
+	secret  string // see portal_identity.go
 	opts    portalOptions
 	cancel  context.CancelFunc
 
@@ -49,7 +50,7 @@ type portalMemberLink struct {
 
 func startPortalMember(p *portal, st portalState) *portalMemberLink {
 	ctx, cancel := context.WithCancel(context.Background())
-	m := &portalMemberLink{portal: p, address: st.Address, key: st.Key, opts: p.opts, cancel: cancel, status: portalConnecting}
+	m := &portalMemberLink{portal: p, address: st.Address, key: st.Key, secret: st.BoxSecret, opts: p.opts, cancel: cancel, status: portalConnecting}
 	go func() {
 		defer recoverGoroutine("team portal member")
 		m.run(ctx)
@@ -111,9 +112,15 @@ func (m *portalMemberLink) run(ctx context.Context) {
 	}
 }
 
+// portalDialed is a connection and the challenge that came with it.
+type portalDialed struct {
+	ws        *websocket.Conn
+	challenge string
+}
+
 // dial tries the portal's address, then the tunnel port if there is one. The
 // first error is the one to show, unless the second came from the portal.
-func (m *portalMemberLink) dial(ctx context.Context) (*websocket.Conn, error) {
+func (m *portalMemberLink) dial(ctx context.Context) (*portalDialed, error) {
 	ws, err := m.dialAddress(ctx, m.address)
 	if err == nil || ctx.Err() != nil || errors.As(err, new(portalAnswer)) || m.opts.otherAddress == nil {
 		return ws, err
@@ -134,7 +141,7 @@ func (m *portalMemberLink) dial(ctx context.Context) (*websocket.Conn, error) {
 	return nil, err
 }
 
-func (m *portalMemberLink) dialAddress(ctx context.Context, address string) (*websocket.Conn, error) {
+func (m *portalMemberLink) dialAddress(ctx context.Context, address string) (*portalDialed, error) {
 	offer := &portalCertOffer{load: m.opts.clientCert}
 	dialer := websocket.Dialer{
 		HandshakeTimeout: portalHandshakeTimeout, Proxy: m.opts.proxy,
@@ -149,21 +156,21 @@ func (m *portalMemberLink) dialAddress(ctx context.Context, address string) (*we
 		}
 		return nil, explainPortalDialError(resp, err)
 	}
-	return ws, nil
+	return &portalDialed{ws, resp.Header.Get(portalChallengeHeader)}, nil
 }
 
 // connectOnce dials, then serves the link until it ends.
 func (m *portalMemberLink) connectOnce(ctx context.Context) error {
-	ws, err := m.dial(ctx)
+	dialed, err := m.dial(ctx)
 	if err != nil {
 		return err
 	}
-	conn := newPortalConn(ws, m.opts.deadAfter)
+	conn := newPortalConn(dialed.ws, m.opts.deadAfter)
 	defer conn.Close()
 	// Leaving closes the connection, wherever it has got to.
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
 
-	host, err := conn.handshake(m.portal.currentSelf())
+	host, err := conn.handshake(m.portal.currentSelf(), signPortalChallenge(portalIdentity(m.secret, m.key), dialed.challenge))
 	if err != nil {
 		return explainPortalRefusal(err)
 	}

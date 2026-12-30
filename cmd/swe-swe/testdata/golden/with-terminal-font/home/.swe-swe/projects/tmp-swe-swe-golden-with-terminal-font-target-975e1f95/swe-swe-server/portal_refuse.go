@@ -2,9 +2,10 @@ package main
 
 // portal_refuse.go -- the host turns away boxes that are too old. The guest
 // rules are enforced on the machine that runs a session, so one from before
-// them would give everyone on the portal full control. The whole box is
-// refused: swe-swe 2.49.0 can show its user why a connection failed, but not
-// that one session is left out.
+// them (protocol 1) would give everyone on the portal full control. One from
+// before protocol 3 cannot prove its box id. The whole box is refused: swe-swe
+// 2.49.0 can show its user why a connection failed, but not that one session is
+// left out.
 
 import (
 	"errors"
@@ -59,7 +60,7 @@ func (p *portal) noteRefused(peer portalPeer) {
 	}
 	p.refused[peer.BoxID] = portalRefusedBox{peer, time.Now()}
 	if !known || old.portalPeer != peer {
-		log.Printf("team portal: refused %q: its swe-swe %s (protocol %d) is from before the guest rules", peer.Name, peer.Version, peer.Protocol)
+		log.Printf("team portal: refused %q: its swe-swe %s (protocol %d) is too old", peer.Name, peer.Version, peer.Protocol)
 	}
 }
 
