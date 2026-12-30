@@ -2,42 +2,61 @@ package main
 
 // portal_identity.go -- a joined box's id is its own.
 //
-// Each box keeps a secret. What it shows the host is a proof made from that
-// secret for this portal only, and its box id is the hash of the proof. The
-// host can check that the two belong together without remembering anybody, so
-// there is no first join to win and nothing to reset: a box that lost its
-// secret, or was installed again, is simply a new box.
-//
-// The proof is a credential: never log it or pass it on to other boxes.
+// Each box keeps a secret, from which it makes a signing key for each portal.
+// The public half is its box id. The host sends a challenge with its answer to
+// the connection, and the box signs it in its hello. So the host can check the
+// id without remembering any box, there is nothing to reset for one that lost
+// its secret or was installed again (it is simply a new box), and the host
+// learns nothing it could use itself.
 
 import (
+	"crypto/ed25519"
 	"crypto/hmac"
 	"crypto/sha256"
-	"crypto/subtle"
 	"encoding/hex"
 	"log"
 )
 
-// portalProof is what a box with this secret shows the portal at address. It
-// differs per portal, so one host cannot use it at another.
-func portalProof(secret, address, key string) string {
+// portalChallengeHeader is on the host's answer to the WebSocket request. A
+// host from before protocol 3 has none and checks nothing.
+const portalChallengeHeader = "Swe-Swe-Portal-Challenge"
+
+// portalIdentity is this box's signing key on the portal with the team key
+// teamKey. It does not depend on the host's address: a host can have several.
+func portalIdentity(secret, teamKey string) ed25519.PrivateKey {
 	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write([]byte("swe-swe portal box\x00" + address + "\x00" + key))
-	return hex.EncodeToString(mac.Sum(nil))
+	mac.Write([]byte("swe-swe portal box\x00" + teamKey))
+	return ed25519.NewKeyFromSeed(mac.Sum(nil))
 }
 
-func portalBoxID(proof string) string {
-	sum := sha256.Sum256([]byte(proof))
-	return hex.EncodeToString(sum[:])
+func portalBoxID(key ed25519.PrivateKey) string {
+	return hex.EncodeToString(key.Public().(ed25519.PublicKey))
+}
+
+func portalChallengeText(challenge string) []byte {
+	return []byte("swe-swe portal join\x00" + challenge)
+}
+
+// signPortalChallenge is the proof in a hello; "" for a host that wants none.
+func signPortalChallenge(key ed25519.PrivateKey, challenge string) string {
+	if challenge == "" {
+		return ""
+	}
+	return hex.EncodeToString(ed25519.Sign(key, portalChallengeText(challenge)))
 }
 
 // provesBoxID reports whether the box that sent h owns the id in it.
-func (h portalHello) provesBoxID() bool {
-	return h.Proof != "" && subtle.ConstantTimeCompare([]byte(portalBoxID(h.Proof)), []byte(h.BoxID)) == 1
+func (h portalHello) provesBoxID(challenge string) bool {
+	pub, err := hex.DecodeString(h.BoxID)
+	if err != nil || len(pub) != ed25519.PublicKeySize || hex.EncodeToString(pub) != h.BoxID {
+		return false
+	}
+	sig, err := hex.DecodeString(h.Proof)
+	return err == nil && ed25519.Verify(pub, portalChallengeText(challenge), sig)
 }
 
 // identify gives the box the id for its role, and the secret behind it if it
-// has none yet. A host needs no proof: the others reach it by its address. It
+// has none yet. A host proves nothing: the others reach it by its address. It
 // reports whether anything changed.
 func (st *portalState) identify() bool {
 	was := *st
@@ -48,13 +67,10 @@ func (st *portalState) identify() bool {
 		if st.BoxSecret == "" {
 			st.BoxSecret = randomHex(32)
 		}
-		st.BoxID = portalBoxID(st.proof())
+		st.BoxID = portalBoxID(portalIdentity(st.BoxSecret, st.Key))
 	}
 	return *st != was
 }
-
-// proof is what this box shows the host it joined.
-func (st portalState) proof() string { return portalProof(st.BoxSecret, st.Address, st.Key) }
 
 // identifySaved does the same for a role saved by an earlier version.
 func identifySaved(path string, st *portalState) {

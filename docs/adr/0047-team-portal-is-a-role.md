@@ -27,11 +27,15 @@ port and stay connected.
 - One team key, inside the join link, lets a box in. Everybody on the portal
   has full control of every shared session. There are no roles or read-only
   mode: it is meant for people who trust each other.
-- A joined box proves its box id. The id is the hash of a proof, and the proof
-  is made from a secret of the box, the host's address and the team key. The
-  host remembers nobody, so a reinstalled box needs no reset, and one portal's
-  host cannot use the proof at another. Added after 2.50.0 (protocol 3); a host
+- A joined box proves its box id. The id is a public key, made from a secret of
+  the box and the team key, and the box signs a challenge from the host with it.
+  The host remembers no boxes, so a reinstalled box needs no reset, and it learns
+  nothing it could use itself. Added after 2.50.0 (protocol 3); a host
   refuses boxes from before it.
+- A session or recording belongs to the box that listed it first. The host keeps
+  that in a file, because it must hold while the owner is away and after a
+  restart. A new link starts it afresh, as boxes then get other
+  ids.
 - A sender keeps few bytes on the way (portal_pace.go). Bytes queued in front of
   a slow connection would otherwise hold up typing: with two downloads on a
   2 Mbit/s upload, a key took 6.5 s to show up, now about 0.2 s.

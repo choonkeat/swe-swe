@@ -44,7 +44,8 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ws, err := portalUpgrader.Upgrade(w, r, nil)
+	challenge := randomHex(32)
+	ws, err := portalUpgrader.Upgrade(w, r, http.Header{portalChallengeHeader: {challenge}})
 	if err != nil {
 		log.Printf("team portal: upgrade from %s failed: %v", r.RemoteAddr, err)
 		return
@@ -67,7 +68,7 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		conn.refuseTooOld()
 		return
 	}
-	if !hello.provesBoxID() {
+	if !hello.provesBoxID(challenge) {
 		log.Printf("team portal: dropped %s, calling itself %q: it did not prove its box id", r.RemoteAddr, peer.Name)
 		conn.Close()
 		return

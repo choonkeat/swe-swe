@@ -45,8 +45,8 @@ type portalState struct {
 	// HostKey is our own team key, kept while not hosting so the join link
 	// stays the same until someone regenerates it.
 	HostKey string `json:"host_key,omitempty"`
-	// BoxID identifies this box to the portal. It is the same each time this box
-	// joins the same portal with the same link: portal_identity.go.
+	// BoxID identifies this box to the portal. A joined box has the same one as
+	// long as the team key is the same: portal_identity.go.
 	BoxID string `json:"box_id,omitempty"`
 	// BoxSecret proves that BoxID is ours. Created on the first join, then kept.
 	BoxSecret string `json:"box_secret,omitempty"`

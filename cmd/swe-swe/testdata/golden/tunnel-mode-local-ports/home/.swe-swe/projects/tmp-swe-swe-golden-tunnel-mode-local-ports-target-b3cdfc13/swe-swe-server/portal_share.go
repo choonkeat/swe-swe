@@ -93,6 +93,7 @@ func (p *portal) watchOwn(ctx context.Context) {
 	for {
 		p.refreshOwn()
 		p.closeUnshared()
+		p.saveClaims()
 		select {
 		case <-ctx.Done():
 			return // the portal was left or changed, which change() logs
@@ -121,10 +122,16 @@ func (p *portal) refreshOwn() {
 		for _, s := range p.own {
 			p.wasShared[s.UUID] = true
 		}
+		for _, s := range own {
+			p.claimOwnLocked(s.UUID)
+		}
 		p.own, p.ownListed = own, true
 		p.changedLocked()
 	}
 	if !reflect.DeepEqual(recordings, p.ownRecordings) {
+		for _, r := range recordings {
+			p.claimOwnLocked(r.UUID)
+		}
 		p.ownRecordings = recordings
 		p.changedLocked()
 	}
@@ -144,6 +151,9 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 	list := cleanPortalSessions(ctl.Sessions)
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if p.staleLocked(l) {
+		return
+	}
 	if name := cleanPortalName(ctl.Name); name != "" {
 		l.peer.Name = name
 	}
@@ -151,6 +161,7 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 		if len(list) > portalMaxShared {
 			list = list[:portalMaxShared]
 		}
+		list = claimedLocked(p, l.peer, list, func(s portalSession) string { return s.UUID })
 		for i := range list {
 			list[i].ownedBy(l.peer)
 		}

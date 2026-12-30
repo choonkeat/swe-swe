@@ -83,7 +83,9 @@ team sees the new name after this machine next reconnects.
 Each machine also has an identity of its own, which it proves each time it
 connects, so no other machine can take its place on the portal. It is kept in
 swe-swe's home directory. A machine that lost it, or was installed again, joins
-as a new one with the same link; there is nothing to reset. Names are not
+as a new one with the same link; there is nothing to reset. The host remembers
+which machine shared a session or recording first and shows it for that machine
+only, until the link is regenerated. Names are not
 checked: two machines can have the same one.
 
 ## Share a session

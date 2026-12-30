@@ -76,6 +76,11 @@ type portal struct {
 	member *portalMemberLink      // member: our link to the host
 	// host: boxes turned away, by box id. See portal_refuse.go.
 	refused map[string]portalRefusedBox
+	// host: which box a session or recording belongs to. See portal_claims.go.
+	claims      map[string]portalClaim
+	claimsFor   string     // the portal they were made on
+	claimsDirty bool       // not saved yet
+	claimsMu    sync.Mutex // one save at a time; taken before mu
 
 	// See portal_share.go.
 	own       []portalSession // what this box shares
@@ -102,7 +107,7 @@ type portal struct {
 
 func newPortal(path string, st portalState, opts portalOptions) *portal {
 	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
-		refused: map[string]portalRefusedBox{},
+		refused: map[string]portalRefusedBox{}, claims: map[string]portalClaim{},
 		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1),
 		serving: map[string]map[net.Conn]bool{}, started: time.Now(),
 		joined: map[string]*joinedSession{}, gone: map[string]portalSession{}, wasShared: map[string]bool{}}
@@ -133,6 +138,9 @@ func openPortal(path string, opts portalOptions) *portal {
 func (p *portal) startLocked() {
 	if p.state.Role == portalOff {
 		return
+	}
+	if p.state.Role == portalHost {
+		p.loadClaimsLocked()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	p.stopWatch = cancel
@@ -173,6 +181,7 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	if err := savePortalState(p.path, st); err != nil {
 		return err
 	}
+	p.saveClaims() // before they may be replaced
 
 	p.mu.Lock()
 	oldLinks, oldMember, oldJoined := p.links, p.member, p.joined

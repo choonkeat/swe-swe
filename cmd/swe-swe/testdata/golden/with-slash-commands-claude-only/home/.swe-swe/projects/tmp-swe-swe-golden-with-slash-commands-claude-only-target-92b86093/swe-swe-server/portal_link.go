@@ -44,8 +44,7 @@ type portalPeer struct {
 type portalHello struct {
 	Op string `json:"op"`
 	portalPeer
-	// Proof is only sent to the host, by the box that joins. It is not part of
-	// portalPeer, which is shown to others.
+	// Proof is the joining box's signature: portal_identity.go.
 	Proof string `json:"proof,omitempty"`
 }
 

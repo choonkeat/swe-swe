@@ -3,6 +3,8 @@ package main
 // A machine's box id is its own: nobody else on the portal can use it.
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -33,6 +35,10 @@ func sendsHello(t *testing.T, host *portal, hello map[string]any) bool {
 	return err == nil
 }
 
+func signedFor(key ed25519.PrivateKey, challenge string) string {
+	return hex.EncodeToString(ed25519.Sign(key, portalChallengeText(challenge)))
+}
+
 func TestPortalBoxIDBelongsToOneMachine(t *testing.T) {
 	var shared fakeShared
 	host, _ := hostTestPortal(t, "Hub")
@@ -41,11 +47,13 @@ func TestPortalBoxIDBelongsToOneMachine(t *testing.T) {
 	joinTestPortal(t, ann, host.status().JoinLink, "Ann")
 	eventually(t, "Ann's session is listed", func() bool { return teamList(host) == "Ann:a1" })
 	before := host.status().Boxes[0]
+	annKey := portalIdentity(ann.state.BoxSecret, ann.state.Key)
 
 	for name, hello := range map[string]map[string]any{
-		"nothing to show":     {"protocol": portalProtocol},
-		"a proof of its own":  {"protocol": portalProtocol, "proof": strings.Repeat("ab", 32)},
-		"the id as the proof": {"protocol": portalProtocol, "proof": before.BoxID},
+		"no proof":            {"protocol": portalProtocol},
+		"a made-up one":       {"protocol": portalProtocol, "proof": strings.Repeat("ab", 64)},
+		"for no challenge":    {"protocol": portalProtocol, "proof": signedFor(annKey, "")},
+		"for another connect": {"protocol": portalProtocol, "proof": signPortalChallenge(annKey, randomHex(32))},
 		"an older protocol":   {"protocol": 2},
 	} {
 		hello["box_id"], hello["name"] = before.BoxID, "Mallory"
@@ -89,11 +97,17 @@ func TestPortalBoxIDIsKept(t *testing.T) {
 		t.Error("a restart changed the identity")
 	}
 
-	// Another portal gets another proof, so its host cannot use it here.
+	// Another address of the same host does not change it; another portal does.
+	if err := ann.join("http://127.0.0.1:1", st.Key, "Ann"); err != nil {
+		t.Fatal(err)
+	}
+	if ann.state.BoxID != st.BoxID {
+		t.Error("another address of the host changed the id")
+	}
 	other, _ := hostTestPortal(t, "Other")
 	joinTestPortal(t, ann, other.status().JoinLink, "Ann")
-	if ann.state.BoxID == st.BoxID || ann.state.proof() == st.proof() || ann.state.BoxSecret != st.BoxSecret {
-		t.Error("the proof is not made for one portal")
+	if ann.state.BoxID == st.BoxID || ann.state.BoxSecret != st.BoxSecret {
+		t.Error("the identity is not made for one portal")
 	}
 
 	seen := logged()
@@ -105,10 +119,8 @@ func TestPortalBoxIDIsKept(t *testing.T) {
 	sent, _ := json.Marshal([]any{host.outgoingLocked(), host.outgoingRecordingsLocked()})
 	host.mu.Unlock()
 	seen += string(sent)
-	for what, secret := range map[string]string{"secret": st.BoxSecret, "proof": st.proof()} {
-		if strings.Contains(seen, secret) {
-			t.Errorf("Ann's %s was logged or shown", what)
-		}
+	if strings.Contains(seen, st.BoxSecret) {
+		t.Error("Ann's secret was logged or shown")
 	}
 }
 

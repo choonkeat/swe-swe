@@ -3,6 +3,7 @@ package main
 // Machines from before the guest rules are refused, and both sides are told.
 
 import (
+	"crypto/ed25519"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -16,20 +17,24 @@ import (
 
 // oldBoxJoins introduces a box as swe-swe 2.49.0 does -- hello first, then wait
 // for the host's -- and returns what it is told instead of a hello.
-func oldBoxJoins(t *testing.T, host *portal, id, name string, protocol int, proof ...string) error {
+func oldBoxJoins(t *testing.T, host *portal, id, name string, protocol int, identity ...ed25519.PrivateKey) error {
 	t.Helper()
 	st := host.status()
 	_, key, err := parsePortalJoinLink(st.JoinLink)
 	if err != nil {
 		t.Fatal(err)
 	}
-	ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(st.Address, "http")+portalConnectPath,
+	ws, resp, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(st.Address, "http")+portalConnectPath,
 		http.Header{"Authorization": {"Bearer " + key}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	hello, _ := json.Marshal(portalHello{Op: "hello", portalPeer: portalPeer{BoxID: id, Name: name, Version: "2.49.0", Protocol: protocol}, Proof: strings.Join(proof, "")})
+	proof := ""
+	if len(identity) > 0 {
+		proof = signPortalChallenge(identity[0], resp.Header.Get(portalChallengeHeader))
+	}
+	hello, _ := json.Marshal(portalHello{Op: "hello", portalPeer: portalPeer{BoxID: id, Name: name, Version: "2.49.0", Protocol: protocol}, Proof: proof})
 	if err := ws.WriteMessage(websocket.TextMessage, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -49,8 +54,8 @@ func refusedNames(p *portal) string {
 func TestPortalRefusesOldMachines(t *testing.T) {
 	logged := captureLog(t)
 	host, _ := hostTestPortal(t, "Hub")
-	proof := newPortalKey()
-	id := portalBoxID(proof)
+	identity := portalIdentity("ann", "")
+	id := portalBoxID(identity)
 	for i := 0; i < 3; i++ { // it keeps trying
 		err := oldBoxJoins(t, host, id, "Ann", 1)
 		if !websocket.IsCloseError(err, portalCloseTooOld) || !strings.Contains(err.Error(), "update") {
@@ -72,7 +77,7 @@ func TestPortalRefusesOldMachines(t *testing.T) {
 	}
 
 	// Updated: it joins, and is not listed as refused any more.
-	if err := oldBoxJoins(t, host, id, "Ann", portalProtocol, proof); err != nil {
+	if err := oldBoxJoins(t, host, id, "Ann", portalProtocol, identity); err != nil {
 		t.Errorf("after the update: %v", err)
 	}
 	eventually(t, "Ann is off the list", func() bool { return refusedNames(host) == "Ben" })
