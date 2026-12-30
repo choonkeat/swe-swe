@@ -1,5 +1,16 @@
 # CHANGELOG
 
+## v2.51.0 - Name Tags
+
+### Features
+
+- **No two machines on a team portal show the same name**: a second "Ann's machine" shows as "Ann's machine (2)".
+
+### Fixes
+
+- **Security fix for team portals: please update every machine.** A host on 2.51.0 refuses 2.50.0 and older until they update.
+- **The logged exit code of an ended agent is now reliable.**
+
 ## v2.50.0 - House Rules
 
 ### Features
