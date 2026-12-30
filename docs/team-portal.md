@@ -62,7 +62,8 @@ swe-swe is older. It does need a current swe-swe **on the machine that shares**:
 one from before these rules (2.49.0 or older) gives everyone on the portal full
 control. So a host refuses to connect such a machine at all until it is updated,
 and lists it on its homepage and under **Settings > Team portal**. The host must
-itself be newer than 2.49.0 to do this. Preview is the real
+itself be newer than 2.49.0 to do this. An up-to-date host also refuses 2.50.0,
+which cannot prove which machine it is. Preview is the real
 app, so a guest can do there whatever the app lets its visitors do.
 
 ### Your name and icon
@@ -78,6 +79,12 @@ from your username, as in "Ann's machine". If you leave it empty, the section sa
 name your team sees instead. To change it later, edit it in the same section and press
 **Save name**. Nobody is disconnected. If the host runs an older swe-swe, the
 team sees the new name after this machine next reconnects.
+
+Each machine also has an identity of its own, which it proves each time it
+connects, so no other machine can take its place on the portal. It is kept in
+swe-swe's home directory. A machine that lost it, or was installed again, joins
+as a new one with the same link; there is nothing to reset. Names are not
+checked: two machines can have the same one.
 
 ## Share a session
 

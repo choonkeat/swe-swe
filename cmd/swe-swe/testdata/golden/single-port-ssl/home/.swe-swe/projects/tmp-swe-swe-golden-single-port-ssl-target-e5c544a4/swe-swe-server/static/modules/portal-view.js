@@ -76,7 +76,8 @@ function connectionText(st) {
 /** For the host: the machines the portal turned away, one line each. */
 export function refusedLines(st, now = Date.now()) {
     return ((st && st.refused) || []).map((b) => b.name + ' was refused: its swe-swe' + (b.version ? ' (' + b.version + ')' : '')
-        + ' is too old, so it would give everyone full control of its shared sessions. Ask them to update it. Last try: '
+        + ' is too old, so ' + (b.protocol >= 2 ? 'it cannot prove which machine it is' : 'it would give everyone full control of its shared sessions')
+        + '. Ask them to update it. Last try: '
         + timeAgo(b.last_try, now) + '.');
 }
 

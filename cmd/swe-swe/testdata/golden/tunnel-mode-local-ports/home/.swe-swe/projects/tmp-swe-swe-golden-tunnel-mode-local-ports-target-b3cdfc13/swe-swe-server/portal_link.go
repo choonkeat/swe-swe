@@ -21,9 +21,10 @@ import (
 //
 //	1: swe-swe 2.49.0 and older: everyone on the portal has full control
 //	2: the owner's box enforces the guest rules (portal_guest.go)
+//	3: a joining box proves that its id is its own (portal_identity.go)
 const (
-	portalProtocol       = 2
-	portalOldestProtocol = 2
+	portalProtocol       = 3
+	portalOldestProtocol = 3
 )
 
 const (
@@ -43,6 +44,9 @@ type portalPeer struct {
 type portalHello struct {
 	Op string `json:"op"`
 	portalPeer
+	// Proof is only sent to the host, by the box that joins. It is not part of
+	// portalPeer, which is shown to others.
+	Proof string `json:"proof,omitempty"`
 }
 
 // portalConn adds liveness to a WebSocket: anything received proves the peer
@@ -91,34 +95,35 @@ func (c *portalConn) ping() error {
 // handshake is the joining side's: introduce ourselves, then wait for the host,
 // which reads first so that it can refuse us instead of answering. Call it
 // before the mux owns the conn.
-func (c *portalConn) handshake(self portalPeer) (portalPeer, error) {
-	if err := c.sendHello(self); err != nil {
+func (c *portalConn) handshake(self portalPeer, proof string) (portalPeer, error) {
+	if err := c.sendHello(self, proof); err != nil {
 		return portalPeer{}, err
 	}
-	return c.readHello()
+	h, err := c.readHello()
+	return h.portalPeer, err
 }
 
-func (c *portalConn) sendHello(self portalPeer) error {
-	b, err := json.Marshal(portalHello{Op: "hello", portalPeer: self})
+func (c *portalConn) sendHello(self portalPeer, proof string) error {
+	b, err := json.Marshal(portalHello{Op: "hello", portalPeer: self, Proof: proof})
 	if err != nil {
 		return err
 	}
 	return c.WriteMessage(tunnelTextMessage, b)
 }
 
-func (c *portalConn) readHello() (portalPeer, error) {
+func (c *portalConn) readHello() (portalHello, error) {
 	c.SetReadDeadline(time.Now().Add(portalHandshakeTimeout))
 	mt, data, err := c.ReadMessage()
 	if err != nil {
-		return portalPeer{}, fmt.Errorf("no introduction from the other box: %w", err)
+		return portalHello{}, fmt.Errorf("no introduction from the other box: %w", err)
 	}
 	var h portalHello
 	if mt != tunnelTextMessage || json.Unmarshal(data, &h) != nil || h.Op != "hello" || h.BoxID == "" || len(h.BoxID) > 64 {
-		return portalPeer{}, errors.New("the other box did not introduce itself")
+		return portalHello{}, errors.New("the other box did not introduce itself")
 	}
 	h.Name = cleanPortalName(h.Name)
 	h.Version = cleanPortalName(h.Version)
-	return h.portalPeer, nil
+	return h, nil
 }
 
 // cleanPortalName makes a peer's text safe to log and list.

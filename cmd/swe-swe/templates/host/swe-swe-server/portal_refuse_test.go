@@ -16,7 +16,7 @@ import (
 
 // oldBoxJoins introduces a box as swe-swe 2.49.0 does -- hello first, then wait
 // for the host's -- and returns what it is told instead of a hello.
-func oldBoxJoins(t *testing.T, host *portal, id, name string, protocol int) error {
+func oldBoxJoins(t *testing.T, host *portal, id, name string, protocol int, proof ...string) error {
 	t.Helper()
 	st := host.status()
 	_, key, err := parsePortalJoinLink(st.JoinLink)
@@ -29,7 +29,7 @@ func oldBoxJoins(t *testing.T, host *portal, id, name string, protocol int) erro
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	hello, _ := json.Marshal(portalHello{Op: "hello", portalPeer: portalPeer{BoxID: id, Name: name, Version: "2.49.0", Protocol: protocol}})
+	hello, _ := json.Marshal(portalHello{Op: "hello", portalPeer: portalPeer{BoxID: id, Name: name, Version: "2.49.0", Protocol: protocol}, Proof: strings.Join(proof, "")})
 	if err := ws.WriteMessage(websocket.TextMessage, hello); err != nil {
 		t.Fatal(err)
 	}
@@ -49,13 +49,15 @@ func refusedNames(p *portal) string {
 func TestPortalRefusesOldMachines(t *testing.T) {
 	logged := captureLog(t)
 	host, _ := hostTestPortal(t, "Hub")
+	proof := newPortalKey()
+	id := portalBoxID(proof)
 	for i := 0; i < 3; i++ { // it keeps trying
-		err := oldBoxJoins(t, host, "ann-box", "Ann", 1)
+		err := oldBoxJoins(t, host, id, "Ann", 1)
 		if !websocket.IsCloseError(err, portalCloseTooOld) || !strings.Contains(err.Error(), "update") {
 			t.Fatalf("the old box was told %v", err)
 		}
 	}
-	oldBoxJoins(t, host, "ben-box", "Ben", 0)
+	oldBoxJoins(t, host, "ben-box", "Ben", 2) // 2.50.0: cannot prove its id
 	if got := refusedNames(host); got != "Ann,Ben" {
 		t.Errorf("refused = %q", got)
 	}
@@ -70,7 +72,7 @@ func TestPortalRefusesOldMachines(t *testing.T) {
 	}
 
 	// Updated: it joins, and is not listed as refused any more.
-	if err := oldBoxJoins(t, host, "ann-box", "Ann", portalProtocol); err != nil {
+	if err := oldBoxJoins(t, host, id, "Ann", portalProtocol, proof); err != nil {
 		t.Errorf("after the update: %v", err)
 	}
 	eventually(t, "Ann is off the list", func() bool { return refusedNames(host) == "Ben" })

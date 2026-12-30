@@ -276,9 +276,9 @@ func TestPortalListsCarryVersions(t *testing.T) {
 		own  string
 		want string
 	}{
-		"host": {host, "3.0.0", "Ann=1.0.0/2 Ben=2.0.0/2"},
-		"Ann":  {ann, "1.0.0", "Ben=2.0.0/2 Hub=3.0.0/2"},
-		"Ben":  {ben, "2.0.0", "Ann=1.0.0/2 Hub=3.0.0/2"},
+		"host": {host, "3.0.0", "Ann=1.0.0/3 Ben=2.0.0/3"},
+		"Ann":  {ann, "1.0.0", "Ben=2.0.0/3 Hub=3.0.0/3"},
+		"Ben":  {ben, "2.0.0", "Ann=1.0.0/3 Hub=3.0.0/3"},
 	} {
 		eventually(t, name+" sees "+tc.want, func() bool { return versions(tc.p) == tc.want })
 		if got := tc.p.status().Version; got != tc.own {

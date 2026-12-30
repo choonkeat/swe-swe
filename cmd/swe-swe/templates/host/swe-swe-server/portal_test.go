@@ -253,7 +253,7 @@ func TestPortalSurvivesHostRestart(t *testing.T) {
 
 func TestPortalSameBoxReplacesOldLink(t *testing.T) {
 	host, _ := hostTestPortal(t, "Hub")
-	key := host.state.Key
+	key, proof := host.state.Key, newPortalKey()
 	dial := func() *portalConn {
 		ws, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(host.state.Address, "http")+portalConnectPath,
 			http.Header{"Authorization": {"Bearer " + key}})
@@ -262,7 +262,7 @@ func TestPortalSameBoxReplacesOldLink(t *testing.T) {
 		}
 		t.Cleanup(func() { ws.Close() })
 		c := newPortalConn(ws, 5*time.Second)
-		if _, err := c.handshake(portalPeer{BoxID: "same-box", Name: "Ann", Protocol: portalProtocol}); err != nil {
+		if _, err := c.handshake(portalPeer{BoxID: portalBoxID(proof), Name: "Ann", Protocol: portalProtocol}, proof); err != nil {
 			t.Fatal(err)
 		}
 		return c
@@ -542,7 +542,8 @@ func TestPortalPingKeepsQuietLinkAlive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer ws.Close()
-	if _, err := newPortalConn(ws, time.Minute).handshake(portalPeer{BoxID: "silent", Name: "Silent", Protocol: portalProtocol}); err != nil {
+	proof := newPortalKey()
+	if _, err := newPortalConn(ws, time.Minute).handshake(portalPeer{BoxID: portalBoxID(proof), Name: "Silent", Protocol: portalProtocol}, proof); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "silent box listed", func() bool { return boxNames(host) == "Ann,Silent" })

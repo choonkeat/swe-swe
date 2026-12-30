@@ -50,12 +50,13 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn := newPortalConn(ws, p.opts.deadAfter)
-	peer, err := conn.readHello()
+	hello, err := conn.readHello()
 	if err != nil {
 		log.Printf("team portal: dropped %s: %v", r.RemoteAddr, err)
 		conn.Close()
 		return
 	}
+	peer := hello.portalPeer
 	if peer.BoxID == st.BoxID {
 		log.Printf("team portal: dropped %s: it has this box's own id", r.RemoteAddr)
 		conn.Close()
@@ -66,7 +67,12 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		conn.refuseTooOld()
 		return
 	}
-	if err := conn.sendHello(p.self(st)); err != nil {
+	if !hello.provesBoxID() {
+		log.Printf("team portal: dropped %s, calling itself %q: it did not prove its box id", r.RemoteAddr, peer.Name)
+		conn.Close()
+		return
+	}
+	if err := conn.sendHello(p.self(st), ""); err != nil {
 		log.Printf("team portal: dropped %s: %v", r.RemoteAddr, err)
 		conn.Close()
 		return
@@ -79,7 +85,7 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 
 // serveLink registers a joined box and runs its link until it ends. A second
 // connection from the same box replaces the first, which is usually a dead one
-// this side has not noticed yet.
+// this side has not noticed yet. handleConnect checked that the id is its own.
 func (p *portal) serveLink(l *portalLink, key string) {
 	p.mu.Lock()
 	if p.state.Role != portalHost || p.state.Key != key {

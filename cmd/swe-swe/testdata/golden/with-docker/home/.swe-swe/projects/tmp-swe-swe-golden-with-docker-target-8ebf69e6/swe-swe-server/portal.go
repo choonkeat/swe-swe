@@ -120,6 +120,7 @@ func openPortal(path string, opts portalOptions) *portal {
 	if err != nil {
 		log.Printf("team portal: ignoring the saved settings, portal is off: %v", err)
 	}
+	identifySaved(path, &st)
 	p := newPortal(path, st, opts)
 	p.ownerServer = p.newOwnerServer() // not in newPortal: teamPortal's initializer cannot refer to it
 	p.mu.Lock()
@@ -164,13 +165,11 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	p.mu.Lock()
 	st := p.state
 	p.mu.Unlock()
-	if st.BoxID == "" {
-		st.BoxID = randomHex(16)
-	}
 	if name = cleanPortalName(name); name != "" {
 		st.Name = name
 	}
 	edit(&st)
+	st.identify()
 	if err := savePortalState(p.path, st); err != nil {
 		return err
 	}

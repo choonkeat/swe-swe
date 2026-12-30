@@ -154,6 +154,8 @@ test('the host is told who was refused and what to ask them', () => {
         'Ann was refused: its swe-swe (2.49.0) is too old, so it would give everyone full control of its shared sessions. Ask them to update it. Last try: 5m ago.',
         'Ben was refused: its swe-swe is too old, so it would give everyone full control of its shared sessions. Ask them to update it. Last try: 5m ago.',
     ]);
+    assert.match(refusedLines({ role: 'host', refused: [{ ...ann, version: '2.50.0', protocol: 2 }] }, now)[0],
+        /\(2\.50\.0\) is too old, so it cannot prove which machine it is\. Ask/);
     assert.deepEqual(refusedLines({ role: 'member', status: 'connected' }), []);
     assert.deepEqual(refusedLines(null), []);
 });
