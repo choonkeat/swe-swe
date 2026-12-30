@@ -415,30 +415,30 @@ type AgentWithSessions struct {
 
 // RecordingMetadata stores information about a terminal recording session
 type RecordingMetadata struct {
-	UUID          string     `json:"uuid"`
-	Name          string     `json:"name,omitempty"`
-	Agent         string     `json:"agent"`
-	AgentBinary   string     `json:"agent_binary,omitempty"`   // binary name for URLs (e.g. "claude"); empty in old recordings
-	RecordingType string     `json:"recording_type,omitempty"` // "agent", "chat", "terminal"
-	SessionMode   string     `json:"session_mode,omitempty"`   // "terminal" or "chat"
-	BranchName    string     `json:"branch_name,omitempty"`    // git branch / worktree name (set only when a worktree branch was requested)
+	UUID          string `json:"uuid"`
+	Name          string `json:"name,omitempty"`
+	Agent         string `json:"agent"`
+	AgentBinary   string `json:"agent_binary,omitempty"`   // binary name for URLs (e.g. "claude"); empty in old recordings
+	RecordingType string `json:"recording_type,omitempty"` // "agent", "chat", "terminal"
+	SessionMode   string `json:"session_mode,omitempty"`   // "terminal" or "chat"
+	BranchName    string `json:"branch_name,omitempty"`    // git branch / worktree name (set only when a worktree branch was requested)
 	// CheckoutBranch is the branch the session's WorkDir was actually on at
 	// start. Unlike BranchName it is captured even when no worktree branch was
 	// passed (default-workspace / dogfood sessions), so a recording's "+ New"
 	// can prefill the branch that otherwise survives only inside the display name.
-	CheckoutBranch string    `json:"checkout_branch,omitempty"`
-	StartedAt     time.Time  `json:"started_at"`
-	EndedAt       *time.Time `json:"ended_at,omitempty"`
-	KeptAt        *time.Time `json:"kept_at,omitempty"` // When user marked this recording to keep (nil = recent, auto-deletable)
-	Command       []string   `json:"command"`
-	Visitors      []Visitor  `json:"visitors,omitempty"`
-	MaxCols       uint16     `json:"max_cols,omitempty"`      // Max terminal columns during recording
-	MaxRows       uint16     `json:"max_rows,omitempty"`      // Max terminal rows during recording
-	PlaybackCols  uint16     `json:"playback_cols,omitempty"` // Content-based cols for playback (calculated at session end)
-	PlaybackRows  uint32     `json:"playback_rows,omitempty"` // Content-based rows for playback (calculated at session end)
-	WorkDir       string     `json:"work_dir,omitempty"`      // Working directory for VS Code links in playback
-	ExtraArgs     string     `json:"extra_args,omitempty"`    // Extra CLI flags appended to the agent command (for restart)
-	SummaryLine   string     `json:"summary_line,omitempty"`  // Cached one-line summary extracted from .log tail before compression (avoids per-request gzip decompression on the homepage)
+	CheckoutBranch string     `json:"checkout_branch,omitempty"`
+	StartedAt      time.Time  `json:"started_at"`
+	EndedAt        *time.Time `json:"ended_at,omitempty"`
+	KeptAt         *time.Time `json:"kept_at,omitempty"` // When user marked this recording to keep (nil = recent, auto-deletable)
+	Command        []string   `json:"command"`
+	Visitors       []Visitor  `json:"visitors,omitempty"`
+	MaxCols        uint16     `json:"max_cols,omitempty"`      // Max terminal columns during recording
+	MaxRows        uint16     `json:"max_rows,omitempty"`      // Max terminal rows during recording
+	PlaybackCols   uint16     `json:"playback_cols,omitempty"` // Content-based cols for playback (calculated at session end)
+	PlaybackRows   uint32     `json:"playback_rows,omitempty"` // Content-based rows for playback (calculated at session end)
+	WorkDir        string     `json:"work_dir,omitempty"`      // Working directory for VS Code links in playback
+	ExtraArgs      string     `json:"extra_args,omitempty"`    // Extra CLI flags appended to the agent command (for restart)
+	SummaryLine    string     `json:"summary_line,omitempty"`  // Cached one-line summary extracted from .log tail before compression (avoids per-request gzip decompression on the homepage)
 	// AgentSessionID is the agent-side session id (e.g. Claude's .jsonl filename
 	// stem, codex's rollout id) captured at session spawn so /api/fork can
 	// locate the exact source conversation without resorting to mtime guesses.
@@ -569,26 +569,28 @@ type Session struct {
 	ringHead int    // write position (where next byte goes)
 	ringLen  int    // current bytes stored (0 to RingBufferSize)
 	// Recording
-	RecordingUUID   string             // UUID for recording files (separate from session UUID for restarts)
-	RecordingPrefix string             // Filename prefix: "session-{uuid}" or "session-{parent}-{child}"
-	Metadata        *RecordingMetadata // Recording metadata (saved on name change or visitor join)
-	metadataMu      sync.Mutex         // serializes saveMetadata writes (atomic temp+rename below isn't enough on its own)
+	RecordingUUID   string                 // UUID for recording files (separate from session UUID for restarts)
+	RecordingPrefix string                 // Filename prefix: "session-{uuid}" or "session-{parent}-{child}"
+	Metadata        *RecordingMetadata     // Recording metadata (saved on name change or visitor join)
+	metadataMu      sync.Mutex             // serializes saveMetadata writes (atomic temp+rename below isn't enough on its own)
+	exitMu          sync.Mutex             // guards exits; may be taken with mu held, never the other way round
+	exits           map[*exec.Cmd]*cmdExit // see session_exit.go
 	// Parent session relationship
-	ParentUUID     string // UUID of parent session (for shell sessions opened from agent sessions)
+	ParentUUID string // UUID of parent session (for shell sessions opened from agent sessions)
 	// OriginUUID: the chat this session was started from as a side
 	// conversation (see SessionParams.OriginUUID). Shown in
 	// list_sessions. Immutable after creation.
-	OriginUUID string
-	PreviewPort    int    // App preview target port for this session
-	AgentChatPort  int    // Agent chat MCP server port for this session
-	PublicPort     int    // Public (no-auth) port for this session
-	CDPPort        int    // Chrome DevTools Protocol port for this session
-	VNCPort        int    // VNC port for browser view for this session
-	FilesPort      int    // Files (md-serve) port for this session
+	OriginUUID     string
+	PreviewPort    int           // App preview target port for this session
+	AgentChatPort  int           // Agent chat MCP server port for this session
+	PublicPort     int           // Public (no-auth) port for this session
+	CDPPort        int           // Chrome DevTools Protocol port for this session
+	VNCPort        int           // VNC port for browser view for this session
+	FilesPort      int           // Files (md-serve) port for this session
 	BrowserPIDs    []int         // PIDs of browser processes (Xvfb, Chromium, x11vnc, noVNC)
 	BrowserDataDir string        // Per-session Chromium user data directory
 	BrowserProcs   *browserProcs // Full handle incl. the CDP forwarder server
-	BrowserStarted bool   // Whether browser processes have been started
+	BrowserStarted bool          // Whether browser processes have been started
 	// agentViewStartFailed: the last browser/start for this session failed
 	// (e.g. the remote backend was unreachable). Reported to the tab as an
 	// agentViewReason so it stops saying "Starting browser..." forever.
@@ -618,7 +620,7 @@ type Session struct {
 	// on: it dials OUT to the backend and shuttles loopback page traffic, so
 	// this box needs no inbound reachability. Nil in direct/local modes.
 	AgentViewTunnel *agentViewTunnelClient
-	FilesPID             int // PID of the per-session md-serve process (0 if not started)
+	FilesPID        int // PID of the per-session md-serve process (0 if not started)
 	// YOLO mode state
 	yoloMode           bool   // Whether YOLO mode is active
 	pendingReplacement string // If set, replace process with this command instead of ending session
@@ -634,12 +636,12 @@ type Session struct {
 	// session (nil in native-MCP mode). Stopped on session teardown; one can be
 	// restarted on its own (see mcpLessFleet.restart).
 	McpLessFleet *mcpLessFleet
-	SessionMode     string             // "terminal" or "chat"
+	SessionMode  string // "terminal" or "chat"
 	// preparedTimer is set while a homepage assistant waits for its first
 	// message, and closes it if none comes. Guarded by mu.
-	preparedTimer *time.Timer
-	ChatLogPath     string             // AGENT_CHAT_EVENT_LOG path for this session (chat mode only)
-	AgentSessionID  string             // agent-side conversation id (e.g. Claude .jsonl stem); captured at spawn for /api/fork
+	preparedTimer  *time.Timer
+	ChatLogPath    string // AGENT_CHAT_EVENT_LOG path for this session (chat mode only)
+	AgentSessionID string // agent-side conversation id (e.g. Claude .jsonl stem); captured at spawn for /api/fork
 	// Preview vhost host-demux state (see preview_vhost.go / ADR-0045).
 	// VhostPin is the degraded (pinned) mode target: when the browser cannot
 	// reach wildcard subdomains, label-less requests route here. Guarded by mu.
@@ -762,7 +764,7 @@ func (s *Session) reapable() bool {
 	if s.restarting {
 		return false
 	}
-	return s.Cmd != nil && s.Cmd.ProcessState != nil
+	return s.cmdState(s.Cmd) != nil
 }
 
 // startProxyListener binds addr synchronously and, on success, serves handler on
@@ -1241,31 +1243,31 @@ func (s *Session) buildStatusPayload(viewers int, rows, cols uint16) map[string]
 		agentChatPort = s.AgentChatPort
 	}
 	status := map[string]interface{}{
-		"type":               "status",
-		"sessionUUID":        s.UUID,
+		"type":        "status",
+		"sessionUUID": s.UUID,
 		// The chat this one was started from as a side conversation ("" for
 		// a normal session).
-		"originUUID":         s.OriginUUID,
-		"viewers":            viewers,
-		"guestChatReadOnly":  s.guestChatReadOnly.Load(),
-		"cols":               cols,
-		"rows":               rows,
-		"assistant":          s.AssistantConfig.Name,
-		"sessionName":        s.Name,
-		"uuidShort":          uuidShort,
-		"workDir":            workDir,
-		"previewPort":        s.PreviewPort,
-		"agentChatPort":      agentChatPort,
-		"publicPort":         s.PublicPort,
-		"cdpPort":            s.CDPPort,
-		"vncPort":            s.VNCPort,
+		"originUUID":        s.OriginUUID,
+		"viewers":           viewers,
+		"guestChatReadOnly": s.guestChatReadOnly.Load(),
+		"cols":              cols,
+		"rows":              rows,
+		"assistant":         s.AssistantConfig.Name,
+		"sessionName":       s.Name,
+		"uuidShort":         uuidShort,
+		"workDir":           workDir,
+		"previewPort":       s.PreviewPort,
+		"agentChatPort":     agentChatPort,
+		"publicPort":        s.PublicPort,
+		"cdpPort":           s.CDPPort,
+		"vncPort":           s.VNCPort,
 		// The real md-serve port. Advertised in every mode, unlike
 		// filesProxyPort below, so the frontend can tell "this session has a
 		// Files pane" from "this browser can reach its proxy port".
-		"filesPort": s.FilesPort,
-		"yoloMode":           s.yoloMode,
-		"yoloSupported":      s.AssistantConfig.YoloRestartCmd != "",
-		"browserStarted":     s.BrowserStarted,
+		"filesPort":      s.FilesPort,
+		"yoloMode":       s.yoloMode,
+		"yoloSupported":  s.AssistantConfig.YoloRestartCmd != "",
+		"browserStarted": s.BrowserStarted,
 		// Whether Agent View is configured to work here at all. A failed
 		// start ("unreachable" / "failed" below) leaves it true: the tab
 		// exists, the browser just is not up.
@@ -1273,10 +1275,10 @@ func (s *Session) buildStatusPayload(viewers int, rows, cols uint16) map[string]
 		// Why the tab cannot work ("off" / "missing" / "unreachable" /
 		// "failed"; "" when it can), for "missing" which programs to
 		// install, and for "unreachable" the backend address it tried.
-		"agentViewReason":    agentViewReason,
-		"agentViewMissing":   agentViewMissing,
-		"agentViewAddress":   agentViewAddress,
-		"publicHostname":     getLiveTunnelHostname(),
+		"agentViewReason":  agentViewReason,
+		"agentViewMissing": agentViewMissing,
+		"agentViewAddress": agentViewAddress,
+		"publicHostname":   getLiveTunnelHostname(),
 		// Preview host-demux (ADR-0045): the logical vhost suffix rewritten onto
 		// upstream Hosts, and the ordered reach-domain candidates the frontend
 		// probes to pick wildcard vs pinned mode.
@@ -1687,7 +1689,7 @@ func (s *Session) RestartProcess(cmdStr string) error {
 	// Wait on old process to reap zombie
 	if s.Cmd != nil && s.Cmd.Process != nil {
 		oldPID := s.Cmd.Process.Pid
-		s.Cmd.Wait()
+		s.waitCmd(s.Cmd)
 		untrackPid(oldPID)
 		unregisterSessionPid(oldPID)
 	}
@@ -1800,7 +1802,7 @@ func (s *Session) startPTYReader() {
 					if cmd.Process != nil {
 						ptyPID = cmd.Process.Pid
 					}
-					if err := cmd.Wait(); err != nil {
+					if err := s.waitCmd(cmd); err != nil {
 						// Wait returns error for non-zero exit
 						if exitErr, ok := err.(*exec.ExitError); ok {
 							exitCode = exitErr.ExitCode()
@@ -2804,7 +2806,7 @@ func main() {
 					continue
 				}
 				// Skip sessions where process has exited
-				if sess.Cmd.ProcessState != nil {
+				if sess.exitState() != nil {
 					continue
 				}
 
@@ -2837,10 +2839,7 @@ func main() {
 				}
 				idx := len(sessionsByAssistant[sess.Assistant])
 				sessionsByAssistant[sess.Assistant] = append(sessionsByAssistant[sess.Assistant], info)
-				var pid int
-				if sess.Cmd != nil && sess.Cmd.Process != nil {
-					pid = sess.Cmd.Process.Pid
-				}
+				pid := sess.agentPID()
 				summaryInputs = append(summaryInputs, sessionSummaryInput{
 					assistant:     sess.Assistant,
 					index:         idx,
@@ -4648,8 +4647,8 @@ func listBranchNames(repoPath string) ([]string, error) {
 // logs. All fields optional; an empty credToken behaves exactly like the GET
 // form (bare fetch, no helper wired).
 type branchesRequestBody struct {
-	Path         string `json:"path"`
-	Fetch        bool   `json:"fetch"`
+	Path  string `json:"path"`
+	Fetch bool   `json:"fetch"`
 	// Remote, with Fetch: fetch only this remote (an online section the
 	// user expanded). Empty fetches every remote.
 	Remote       string `json:"remote"`
@@ -5022,7 +5021,7 @@ func cleanupRecentRecordings() {
 	activeRecordings := make(map[string]bool)
 	sessionsMu.RLock()
 	for _, sess := range sessions {
-		if sess.RecordingUUID != "" && sess.Cmd != nil && sess.Cmd.ProcessState == nil {
+		if sess.RecordingUUID != "" && sess.currentCmd() != nil && sess.exitState() == nil {
 			activeRecordings[sess.RecordingUUID] = true
 		}
 	}
@@ -5760,7 +5759,7 @@ func getOrCreateSession(p SessionParams, allowCreate bool) (*Session, bool, erro
 		// it ended (see Session.reapable; the old ProcessState.Exited() test
 		// missed signal-killed agents and stranded the session here too).
 		if sess.reapable() {
-			log.Printf("Cleaning up dead session on reconnect: %s (exit code=%d)", p.UUID, sess.Cmd.ProcessState.ExitCode())
+			log.Printf("Cleaning up dead session on reconnect: %s (exit code=%d)", p.UUID, sess.exitState().ExitCode())
 			sess.Close()
 			delete(sessions, p.UUID)
 			// Fall through to create a new session (only if allowCreate)
@@ -7318,16 +7317,17 @@ func (s *Session) saveMetadata() error {
 	defer s.metadataMu.Unlock()
 
 	s.mu.RLock()
-	metadata := s.Metadata
+	saves := s.Metadata != nil
+	needsDims := saves && s.Metadata.EndedAt != nil && s.Metadata.PlaybackCols == 0
 	recPrefix := s.RecordingPrefix
 	s.mu.RUnlock()
 
-	if metadata == nil {
+	if !saves {
 		return nil // Nothing to save
 	}
 
 	// Calculate playback dimensions when session ends (only once)
-	if metadata.EndedAt != nil && metadata.PlaybackCols == 0 {
+	if needsDims {
 		logPath := resolveLogPath(recPrefix)
 		if logPath != "" {
 			dims := calculateTerminalDimensions(logPath)
@@ -7339,7 +7339,10 @@ func (s *Session) saveMetadata() error {
 	}
 
 	path := fmt.Sprintf("%s/%s.metadata.json", recordingsDir, recPrefix)
-	data, err := json.MarshalIndent(metadata, "", "  ")
+	// Under the lock: others change its fields while the session runs.
+	s.mu.RLock()
+	data, err := json.MarshalIndent(s.Metadata, "", "  ")
+	s.mu.RUnlock()
 	if err != nil {
 		return err
 	}
@@ -7769,7 +7772,7 @@ func loadEndedRecordings() []RecordingInfo {
 	sessionsMu.RLock()
 	for _, sess := range sessions {
 		// Only consider recording "active" if the process is still running
-		if sess.RecordingUUID != "" && sess.Cmd != nil && sess.Cmd.ProcessState == nil {
+		if sess.RecordingUUID != "" && sess.currentCmd() != nil && sess.exitState() == nil {
 			activeRecordings[sess.RecordingUUID] = true
 		}
 	}
@@ -8782,10 +8785,11 @@ func getMaxSessionRSS() int64 {
 	defer sessionsMu.RUnlock()
 	var maxRSS int64
 	for _, sess := range sessions {
-		if sess.Cmd == nil || sess.Cmd.Process == nil {
+		pid := sess.agentPID()
+		if pid == 0 {
 			continue
 		}
-		rss := getProcessTreeRSS(sess.Cmd.Process.Pid)
+		rss := getProcessTreeRSS(pid)
 		if rss > maxRSS {
 			maxRSS = rss
 		}
@@ -8836,15 +8840,16 @@ func formatBytes(b int64) string {
 // Also traverses the process tree to kill any descendant processes that escaped
 // the process group (e.g., MCP servers spawned in detached process groups).
 func killSessionProcessGroup(s *Session) {
-	if s.Cmd == nil || s.Cmd.Process == nil {
+	cmd := s.currentCmd()
+	if cmd == nil || cmd.Process == nil {
 		return
 	}
 	// Already reaped (e.g. called from both endSessionByUUID and Close).
-	if s.Cmd.ProcessState != nil {
+	if s.cmdState(cmd) != nil {
 		return
 	}
 
-	pid := s.Cmd.Process.Pid
+	pid := cmd.Process.Pid
 
 	// Collect all descendant PIDs BEFORE killing -- once the parent dies,
 	// orphaned children get reparented to PID 1 and we lose the lineage.
@@ -8860,7 +8865,7 @@ func killSessionProcessGroup(s *Session) {
 	done := make(chan struct{})
 	go func() {
 		defer recoverGoroutine(fmt.Sprintf("process wait for session %s", s.UUID))
-		s.Cmd.Wait()
+		s.waitCmd(cmd)
 		close(done)
 	}()
 	select {
@@ -8872,7 +8877,7 @@ func killSessionProcessGroup(s *Session) {
 		if err := syscall.Kill(-pid, syscall.SIGKILL); err != nil {
 			log.Printf("Failed to SIGKILL process group %d: %v", pid, err)
 		}
-		s.Cmd.Wait()
+		s.waitCmd(cmd)
 	}
 	untrackPid(pid)
 	unregisterSessionPid(pid)
@@ -9742,6 +9747,7 @@ func copyFile(src, dst string) error {
 //  1. First call: if something is listening on the session's public port,
 //     returns 409 Conflict with JSON {"publicPort": 5007, "message": "..."}
 //  2. Second call with header X-Confirm-Public-Port: 5007 proceeds with ending.
+//
 // handleServerShutdownAPI handles POST /api/server/shutdown (the homepage
 // Settings button): acknowledge, then hand the graceful-shutdown goroutine
 // the same flow a SIGTERM takes (close every session, drain HTTP, exit 0).
@@ -10262,7 +10268,7 @@ func handleLiveSessionsAPI(w http.ResponseWriter, r *http.Request) {
 		if sess.ParentUUID != "" {
 			continue
 		}
-		if sess.Cmd != nil && sess.Cmd.ProcessState != nil {
+		if sess.exitState() != nil {
 			continue
 		}
 		entry := liveSession{UUID: uuid, Ending: sess.isEnding(), EndRequested: sess.isEndRequested()}
@@ -10745,7 +10751,7 @@ func listSessionsSnapshot() []mcpSessionInfo {
 	holder := findAssistantSession() // takes the locks below itself
 	sessionsMu.RLock()
 	for _, sess := range sessions {
-		if sess.Cmd.ProcessState != nil {
+		if sess.exitState() != nil {
 			continue
 		}
 		sess.mu.RLock()
@@ -11509,7 +11515,7 @@ func handleListRecordings(w http.ResponseWriter, r *http.Request) {
 	sessionsMu.RLock()
 	for _, sess := range sessions {
 		// Only consider recording "active" if the process is still running
-		if sess.RecordingUUID != "" && sess.Cmd != nil && sess.Cmd.ProcessState == nil {
+		if sess.RecordingUUID != "" && sess.currentCmd() != nil && sess.exitState() == nil {
 			activeRecordings[sess.RecordingUUID] = true
 		}
 	}
@@ -11660,7 +11666,7 @@ func handleDeleteRecording(w http.ResponseWriter, r *http.Request, uuid string) 
 	sessionsMu.RLock()
 	for _, sess := range sessions {
 		// Only consider recording "active" if the process is still running
-		if sess.RecordingUUID == uuid && sess.Cmd != nil && sess.Cmd.ProcessState == nil {
+		if sess.RecordingUUID == uuid && sess.currentCmd() != nil && sess.exitState() == nil {
 			sessionsMu.RUnlock()
 			http.Error(w, "Cannot delete active recording", http.StatusConflict)
 			return
