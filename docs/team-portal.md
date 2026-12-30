@@ -85,8 +85,15 @@ connects, so no other machine can take its place on the portal. It is kept in
 swe-swe's home directory. A machine that lost it, or was installed again, joins
 as a new one with the same link; there is nothing to reset. The host remembers
 which machine shared a session or recording first and shows it for that machine
-only, until the link is regenerated. Names are not
-checked: two machines can have the same one.
+only, until the link is regenerated.
+
+Two machines are never shown under the same name. The first one to use a name
+keeps it, and another one that picks it is shown with a number, as in "Ann's
+machine (2)"; its own settings say so. The host's name always stays its own.
+Capitals and spaces make no difference, but letters of another alphabet that
+look alike do. A name is free again when its machine picks another one or has
+not connected for 30 days, or when the link is regenerated. Until then a machine
+that was installed again gets a number too; it can pick another name.
 
 ## Share a session
 

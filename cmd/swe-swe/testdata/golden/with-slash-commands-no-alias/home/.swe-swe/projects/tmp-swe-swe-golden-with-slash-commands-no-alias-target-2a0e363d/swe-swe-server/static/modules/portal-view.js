@@ -41,8 +41,10 @@ export function nameHint(typed, st) {
     if (!st || !st.default_name) return '';
     const name = String(typed || '').trim();
     if (st.role === 'off') return name ? '' : 'If you leave this empty, your team sees "' + st.default_name + '".';
-    if (name === st.default_name) return '';
-    return 'Your team sees "' + st.default_name + '" now. ' + (name ? 'Press Save name to change it.' : 'Type a new name to change it.');
+    if (name === st.default_name) {
+        return st.team_name ? 'Another machine is already called "' + name + '", so your team sees "' + st.team_name + '". Type another name to change it.' : '';
+    }
+    return 'Your team sees "' + (st.team_name || st.default_name) + '" now. ' + (name ? 'Press Save name to change it.' : 'Type a new name to change it.');
 }
 
 /** One line on how the portal is doing, for Settings. */

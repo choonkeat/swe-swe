@@ -78,7 +78,7 @@ func (p *portal) handleConnect(w http.ResponseWriter, r *http.Request) {
 		conn.Close()
 		return
 	}
-	l := &portalLink{peer: peer, since: time.Now()}
+	l := &portalLink{peer: peer, wants: peer.Name, since: time.Now()}
 	l.mux = newPortalMux(conn, false, func(s *tunnelStream, target string) { p.handleStream(l, s, target) }, func(ctl tunnelControl) { p.receive(l, ctl) })
 	l.mux.self = st.BoxID
 	p.serveLink(l, st.Key)
@@ -95,15 +95,17 @@ func (p *portal) serveLink(l *portalLink, key string) {
 		l.mux.close()
 		return
 	}
+	p.nameLinkLocked(l)
+	name := l.peer.Name
 	old := p.links[l.peer.BoxID]
 	p.links[l.peer.BoxID] = l
 	delete(p.refused, l.peer.BoxID) // it was updated
 	p.mu.Unlock()
 	if old != nil {
-		log.Printf("team portal: %q reconnected; closing its previous link", l.peer.Name)
+		log.Printf("team portal: %q reconnected; closing its previous link", name)
 		old.mux.close()
 	}
-	log.Printf("team portal: %q joined (swe-swe %s, protocol %d)", l.peer.Name, l.peer.Version, l.peer.Protocol)
+	log.Printf("team portal: %q joined (swe-swe %s, protocol %d)", name, l.peer.Version, l.peer.Protocol)
 
 	done := make(chan struct{})
 	go func() {
@@ -115,10 +117,11 @@ func (p *portal) serveLink(l *portalLink, key string) {
 	l.mux.close()
 
 	p.mu.Lock()
+	name = l.peer.Name
 	if p.links[l.peer.BoxID] == l {
 		delete(p.links, l.peer.BoxID)
 		p.changedLocked()
 	}
 	p.mu.Unlock()
-	log.Printf("team portal: link to %q ended: %v", l.peer.Name, err)
+	log.Printf("team portal: link to %q ended: %v", name, err)
 }

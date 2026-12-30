@@ -78,9 +78,10 @@ type portal struct {
 	refused map[string]portalRefusedBox
 	// host: which box a session or recording belongs to. See portal_claims.go.
 	claims      map[string]portalClaim
-	claimsFor   string     // the portal they were made on
-	claimsDirty bool       // not saved yet
-	claimsMu    sync.Mutex // one save at a time; taken before mu
+	names       map[string]portalClaim // the same for names: portal_names.go
+	claimsFor   string                 // the portal they were made on
+	claimsDirty bool                   // not saved yet
+	claimsMu    sync.Mutex             // one save at a time; taken before mu
 
 	// See portal_share.go.
 	own       []portalSession // what this box shares
@@ -107,7 +108,7 @@ type portal struct {
 
 func newPortal(path string, st portalState, opts portalOptions) *portal {
 	p := &portal{path: path, opts: opts, state: st, links: map[string]*portalLink{},
-		refused: map[string]portalRefusedBox{}, claims: map[string]portalClaim{},
+		refused: map[string]portalRefusedBox{}, claims: map[string]portalClaim{}, names: map[string]portalClaim{},
 		changed: make(chan struct{}), refreshCh: make(chan struct{}, 1),
 		serving: map[string]map[net.Conn]bool{}, started: time.Now(),
 		joined: map[string]*joinedSession{}, gone: map[string]portalSession{}, wasShared: map[string]bool{}}
@@ -198,6 +199,7 @@ func (p *portal) change(name string, edit func(*portalState)) error {
 	p.state, p.member, p.own, p.ownRecordings, p.ownListed, p.stopWatch = st, nil, nil, nil, false, nil
 	p.changedLocked()
 	p.startLocked()
+	p.nameLinksLocked()
 	p.mu.Unlock()
 
 	if oldMember != nil {
@@ -240,6 +242,7 @@ func (p *portal) rename(name string) error {
 	for i := range p.own {
 		p.own[i].Box = name
 	}
+	p.nameLinksLocked()
 	p.changedLocked()
 	p.mu.Unlock()
 	return nil
@@ -302,10 +305,12 @@ type portalStatus struct {
 	Name string     `json:"name,omitempty"`
 	// DefaultName is what the team sees if no name is typed.
 	DefaultName string `json:"default_name,omitempty"`
-	Hostname    string `json:"hostname,omitempty"`
-	Address     string `json:"address,omitempty"`
-	Version     string `json:"version"`
-	Protocol    int    `json:"protocol"`
+	// TeamName is what the team sees if another machine has our name already.
+	TeamName string `json:"team_name,omitempty"`
+	Hostname string `json:"hostname,omitempty"`
+	Address  string `json:"address,omitempty"`
+	Version  string `json:"version"`
+	Protocol int    `json:"protocol"`
 	// JoinLink contains the team key. Host only.
 	JoinLink string `json:"join_link,omitempty"`
 	// Status and Error describe a joined box's link to the host.
@@ -348,6 +353,7 @@ func (p *portal) status() portalStatus {
 	case portalMember:
 		var l *portalLink
 		if out.Status, out.Error, l = p.member.snapshot(); l != nil {
+			out.TeamName = p.teamNameLocked(l)
 			out.Boxes = append(out.Boxes, portalBoxStatus{l.peer, l.since})
 		}
 	}

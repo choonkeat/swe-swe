@@ -41,6 +41,7 @@ type portalClaim struct {
 type portalClaimsFile struct {
 	Portal string                 `json:"portal"`
 	Claims map[string]portalClaim `json:"claims"`
+	Names  map[string]portalClaim `json:"names,omitempty"` // portal_names.go
 }
 
 func (p *portal) claimsPath() string { return filepath.Join(filepath.Dir(p.path), "claims.json") }
@@ -57,7 +58,7 @@ func (p *portal) loadClaimsLocked() {
 	if p.claimsFor == scope {
 		return // the ones in memory are newer
 	}
-	p.claims, p.claimsFor, p.claimsDirty = map[string]portalClaim{}, scope, false
+	p.claims, p.names, p.claimsFor, p.claimsDirty = map[string]portalClaim{}, map[string]portalClaim{}, scope, false
 	data, err := os.ReadFile(p.claimsPath())
 	if errors.Is(err, fs.ErrNotExist) {
 		return
@@ -78,6 +79,11 @@ func (p *portal) loadClaimsLocked() {
 			p.claims[id] = c
 		}
 	}
+	for name, c := range f.Names {
+		if time.Since(c.Seen) < portalNameFor {
+			p.names[name] = c
+		}
+	}
 }
 
 // saveClaims writes the file if there is something new. watchOwn calls it every
@@ -86,11 +92,12 @@ func (p *portal) saveClaims() {
 	p.claimsMu.Lock()
 	defer p.claimsMu.Unlock()
 	p.mu.Lock()
+	p.nameLinksLocked()
 	if !p.claimsDirty {
 		p.mu.Unlock()
 		return
 	}
-	data, err := json.Marshal(portalClaimsFile{p.claimsFor, p.claims})
+	data, err := json.Marshal(portalClaimsFile{p.claimsFor, p.claims, p.names})
 	p.claimsDirty = false
 	p.mu.Unlock()
 	if err == nil {
