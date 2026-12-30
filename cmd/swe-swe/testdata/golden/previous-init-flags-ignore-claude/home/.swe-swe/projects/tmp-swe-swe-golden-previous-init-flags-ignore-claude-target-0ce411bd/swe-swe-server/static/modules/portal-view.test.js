@@ -33,6 +33,9 @@ test('the name field says what the team sees when that differs', () => {
     assert.equal(nameHint('Ann', { role: 'member', default_name: 'Ann' }), '');
     assert.match(nameHint('Ben', { role: 'member', default_name: 'Ann' }), /sees "Ann" now\. Press Save name/);
     assert.match(nameHint(' ', { role: 'host', default_name: 'Ann' }), /sees "Ann" now\. Type a new name/);
+    const taken = { role: 'member', default_name: 'Ann', team_name: 'Ann (2)' };
+    assert.match(nameHint('Ann', taken), /already called "Ann", so your team sees "Ann \(2\)"/);
+    assert.match(nameHint('Ben', taken), /sees "Ann \(2\)" now\. Press Save name/);
     assert.equal(nameHint('', { role: 'off' }), '');
     assert.equal(nameHint('', null), '');
 });

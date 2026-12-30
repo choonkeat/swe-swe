@@ -155,9 +155,13 @@ func (p *portal) receive(l *portalLink, ctl tunnelControl) {
 		return
 	}
 	if name := cleanPortalName(ctl.Name); name != "" {
-		l.peer.Name = name
+		l.wants = name
+		if p.state.Role != portalHost {
+			l.peer.Name = name
+		}
 	}
 	if p.state.Role == portalHost {
+		p.nameLinkLocked(l)
 		if len(list) > portalMaxShared {
 			list = list[:portalMaxShared]
 		}

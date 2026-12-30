@@ -143,9 +143,10 @@ func cleanPortalText(s string, max int) string {
 
 // portalLink is one live connection.
 type portalLink struct {
-	// peer.Name can change while the link is up: guarded by portal.mu once the
-	// mux runs, and only written from its read loop.
+	// peer.Name can change while the link is up, so it is guarded by portal.mu.
+	// On the host it is the name the box is shown under: portal_names.go.
 	peer  portalPeer
+	wants string // host: what the box calls itself. Guarded likewise.
 	since time.Time
 	mux   *tunnelMux
 	// sessions is the last list the other end sent. Guarded by portal.mu.

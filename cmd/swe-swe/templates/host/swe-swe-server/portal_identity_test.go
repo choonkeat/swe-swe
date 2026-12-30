@@ -149,7 +149,8 @@ func TestPortalLostSecretIsANewMachine(t *testing.T) {
 	before.leave()
 	eventually(t, "Ann is gone", func() bool { return boxNames(host) == "" })
 	joinTestPortal(t, after, link, "Ann")
-	eventually(t, "Ann is back", func() bool { return boxNames(host) == "Ann" })
+	// Not proven to be the same one, so not shown under the same name.
+	eventually(t, "Ann is back", func() bool { return boxNames(host) == "Ann (2)" })
 	if host.status().Boxes[0].BoxID == before.state.BoxID {
 		t.Error("two machines have one id")
 	}
