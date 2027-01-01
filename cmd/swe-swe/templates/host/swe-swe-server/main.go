@@ -858,7 +858,7 @@ func buildSessionEnv(p SessionEnvParams) []string {
 	// SWE_TUNNEL_IDENTITY_KEY (tunnel_runtime.go) and the login password
 	// (server_secrets.go) are the server's own secrets and must never reach an
 	// agent, whichever way they arrived.
-	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", passwordEnvKey, "SWE_TUNNEL_IDENTITY_KEY")
+	env := filterEnv(os.Environ(), "TERM", "PORT", "BROWSER", "SWE_SCHEDULES_DIR", "PATH", "COLORFGBG", "AGENT_CHAT_PORT", "AGENT_CHAT_DISABLE", "AGENT_CHAT_AGENT", "PUBLIC_PORT", "BROWSER_CDP_PORT", "BROWSER_VNC_PORT", "GH_TOKEN", "GITLAB_TOKEN", "SWE_SWE_GITHUB_HTTPS_TOKEN", "SWE_SWE_GITLAB_HTTPS_TOKEN", passwordEnvKey, "SWE_TUNNEL_IDENTITY_KEY")
 	env = append(env,
 		"TERM=xterm-256color",
 		fmt.Sprintf("PORT=%d", p.PreviewPort),
@@ -867,6 +867,7 @@ func buildSessionEnv(p SessionEnvParams) []string {
 		fmt.Sprintf("BROWSER_CDP_PORT=%d", p.CDPPort),
 		fmt.Sprintf("BROWSER_VNC_PORT=%d", p.VNCPort),
 		"BROWSER="+filepath.Join(sweHomeDir, "bin", "swe-swe-open"),
+		"SWE_SCHEDULES_DIR="+schedulesDir(), // for /swe-swe:schedule
 		"PATH="+filepath.Join(workspaceDir, ".swe-swe", "proxy")+":"+filepath.Join(sweHomeDir, "proxy")+":"+filepath.Join(sweHomeDir, "bin")+":"+os.Getenv("PATH"),
 		// Wire the per-session credential helper into git for HTTPS remotes.
 		// The helper (git-credential-swe-swe) dials @swe-swe-broker, which
@@ -3140,6 +3141,13 @@ func main() {
 		// A settings change the Assistant prepared, for the user to apply.
 		if strings.HasPrefix(r.URL.Path, settingsProposalAPI) {
 			handleSettingsProposalAPI(w, r)
+			return
+		}
+
+		// Scheduled jobs on the homepage. For the person logged in here;
+		// teammates on a portal never reach this mux.
+		if r.URL.Path == schedulesAPI || strings.HasPrefix(r.URL.Path, schedulesAPI+"/") {
+			handleSchedulesAPI(w, r)
 			return
 		}
 
