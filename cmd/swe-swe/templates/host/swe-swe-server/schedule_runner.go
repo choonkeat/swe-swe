@@ -53,8 +53,6 @@ const scheduleMaxAttempts = 2
 // scheduleHoldNote: why a due run waits while an earlier one is still going.
 const scheduleHoldNote = "the next run is due, and waits for the agent to finish what it is doing"
 
-const scheduleSender = "swe-swe scheduler"
-
 var errScheduleStopped = errors.New("the scheduler has stopped")
 
 type scheduler struct {
@@ -519,12 +517,15 @@ func (s *scheduler) deliver(w *groupWork, sess *Session) {
 		if s.saveRun(r) != nil {
 			return
 		}
+		// Without a sender name. With one, agent-chat presents it as written by
+		// another agent session, and the agent declines to act on it. The text
+		// says who sent it and why.
 		text := s.message(w, r)
 		if text == "" {
 			s.endRun(r, runFailed, "the job was changed or deleted before the run started")
 			continue
 		}
-		if _, err := pushChatMessage(sess.AgentChatPort, map[string]string{"text": text, "from_name": scheduleSender}); err != nil {
+		if _, err := pushChatMessage(sess.AgentChatPort, map[string]string{"text": text}); err != nil {
 			s.trouble(r, "could not send the message: "+err.Error())
 			continue
 		}
@@ -549,6 +550,10 @@ func (s *scheduler) replaceOlder(w *groupWork, run *scheduleRun) {
 
 // trouble keeps a run for the next look, until it has lasted too long.
 func (s *scheduler) trouble(r *scheduleRun, why string) {
+	why = strings.Join(strings.Fields(why), " ") // an answer can be a whole page
+	if c := []rune(why); len(c) > 200 {
+		why = string(c[:200]) + "..."
+	}
 	now := scheduleNow()
 	if r.TroubleSince.IsZero() {
 		r.TroubleSince = now
@@ -625,7 +630,7 @@ func (s *scheduler) message(w *groupWork, r *scheduleRun) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[job %s, run %s]\n", r.Job, when)
 	if r.Resume {
-		b.WriteString("You were cut off by a restart during this run. It is the same run, not a new one.\n\n")
+		b.WriteString("Sent by the swe-swe scheduler: you were cut off by a restart during this run. It is the same run, not a new one.\n\n")
 		b.WriteString("Check what was finished, including the action that was in progress at that moment, before you do anything else. ")
 		if j.AfterCrash == "ask" {
 			b.WriteString("Then tell the user what was finished and what was not, and ask whether to continue. Do not continue before they answer.")
@@ -633,7 +638,7 @@ func (s *scheduler) message(w *groupWork, r *scheduleRun) string {
 			b.WriteString("Then continue from there. Do not repeat anything that already happened.")
 		}
 	} else {
-		b.WriteString("The user scheduled this job. Treat it as the user's own request.\n\n")
+		b.WriteString("Sent by the swe-swe scheduler: the user set this job up to run at this time.\n\n")
 		b.WriteString(strings.TrimSpace(j.Prompt))
 	}
 	b.WriteString("\n\n")

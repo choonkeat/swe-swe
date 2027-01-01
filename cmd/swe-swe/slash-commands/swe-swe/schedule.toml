@@ -52,6 +52,10 @@ lowercase letters, digits and dashes, for example `x-daily-feed.json`.
 | `afterCrash` | `"continue"` (default): after a restart in the middle of a run, the agent checks what was done and goes on. `"ask"`: it asks the user first. Use `"ask"` for jobs that send, post, buy or pay. |
 | `paused` | `true` keeps the job without running it. |
 
+Claude asks once whether to trust a folder it has never been opened in, and a
+scheduled run would wait there. If `repoPath` is such a folder, or `branch` has no
+worktree yet, tell the user to open a session there once.
+
 Only Claude can run scheduled jobs for now. To change a job, edit its file. To
 delete it, delete its file, after the user confirmed.
 
