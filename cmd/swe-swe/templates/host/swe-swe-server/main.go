@@ -3371,6 +3371,8 @@ func main() {
 	// tunneld forwards to those ports. No-op when -public-hostname is unset.
 	handler = publicHostnameDemux(configuredPublicHostname, tunnelServerPort, handler)
 
+	theScheduler.start()
+
 	srv := &http.Server{Addr: listenAddr, Handler: handler}
 	go func() {
 		defer recoverGoroutine("shutdown handler")
@@ -3390,6 +3392,7 @@ func main() {
 		signal.Stop(shutdownSig)
 		// Propagate cancellation to the landing server and all
 		// session child contexts derived from serverCtx.
+		theScheduler.stop() // before the sessions close: see there
 		serverCancel()
 		log.Printf("Shutting down server (%s)", reason)
 		homepageStarter.stop()
