@@ -105,7 +105,7 @@ func TestWriteHostAgentConfig_RebuildDropsStale(t *testing.T) {
 	}
 	// Hook guards wired to the scripts in sweDir/hooks.
 	b, _ := os.ReadFile(filepath.Join(hostAgentConfigDir(sweDir), hostClaudeSettingsFile))
-	for _, want := range []string{"swe-swe-stop-guard.sh", "swe-swe-ask-guard.sh", "swe-swe-artifact-guard.sh", "swe-swe-chat-wake.sh"} {
+	for _, want := range []string{"swe-swe-stop-guard.sh", "swe-swe-ask-guard.sh", "swe-swe-artifact-guard.sh", "swe-swe-schedule-guard.sh", "swe-swe-chat-wake.sh"} {
 		if !strings.Contains(string(b), filepath.Join(sweDir, "hooks", want)) {
 			t.Errorf("claude settings missing %s:\n%s", want, b)
 		}

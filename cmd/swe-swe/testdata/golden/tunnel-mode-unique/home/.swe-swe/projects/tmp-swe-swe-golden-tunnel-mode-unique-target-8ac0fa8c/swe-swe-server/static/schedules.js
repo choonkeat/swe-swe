@@ -67,9 +67,11 @@ function card(job) {
     }
     if (!job.problem) {
         row.appendChild(button('Run now', 'Start a run at once, besides the scheduled ones', (b) => act(b, job, 'run')));
-        row.appendChild(job.paused
-            ? button('Resume', 'Run on schedule again, from the next time on', (b) => act(b, job, 'resume'))
-            : button('Pause', 'Keep the job but do not run it', (b) => act(b, job, 'pause')));
+        if (!job.finished) {
+            row.appendChild(job.paused
+                ? button('Resume', 'Run on schedule again, from the next time on', (b) => act(b, job, 'resume'))
+                : button('Pause', 'Keep the job but do not run it', (b) => act(b, job, 'pause')));
+        }
     }
     row.appendChild(button('Delete', 'Remove the job', (b) => { if (confirm(deleteQuestion(job))) act(b, job, 'delete'); }));
     c.appendChild(row);

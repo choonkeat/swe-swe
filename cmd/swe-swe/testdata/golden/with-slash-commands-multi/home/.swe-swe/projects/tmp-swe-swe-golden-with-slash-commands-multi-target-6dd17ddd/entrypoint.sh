@@ -329,6 +329,10 @@ echo -e "${GREEN}[ok] Created Claude MCP configuration${NC}"
 # surface the user is actually looking at. Same agent-chat gating;
 # SWE_ALLOW_ARTIFACTS=1 opts out.
 #
+# Schedule guard: CronCreate, Claude's own scheduler, loses its jobs when the
+# session ends. Repeated jobs at a set hour are sent to /swe-swe:schedule.
+# SWE_ALLOW_CRONCREATE=1 opts out.
+#
 # Stop guard (same philosophy at turn-end): in an agent-chat session plain
 # response text is invisible, so a turn that ends without any user-visible
 # send looks like a crash. The Stop hook blocks the FIRST silent stop of a
@@ -469,6 +473,46 @@ GUARDEOF
 exit 2
 ARTIFACTGUARDEOF
 chmod +x /home/app/.claude/hooks/swe-swe-artifact-guard.sh
+cat > /home/app/.claude/hooks/swe-swe-schedule-guard.sh << 'SCHEDULEGUARDEOF'
+#!/bin/sh
+# swe-swe schedule guard: CronCreate, Claude's built-in scheduler, keeps its
+# jobs in the memory of one Claude process. They are gone after a restart or
+# when the session ends, and nobody is told. So a repeated job at a set hour is
+# sent to swe-swe's own scheduler (exit 2 feeds stderr back to the agent),
+# and so is a one-time reminder for another day.
+#
+# Left alone: one-time reminders for today, which may need this conversation,
+# and jobs that run all day long every few minutes or hours (the hour starts
+# with "*"). Those are for watching something during this session, as /loop does. Sessions without swe-swe's scheduler are
+# exempt, as is SWE_ALLOW_CRONCREATE=1.
+[ -n "$SWE_SCHEDULES_DIR" ] || exit 0
+[ "$SWE_ALLOW_CRONCREATE" = "1" ] && exit 0
+# No jq needed. Inside the prompt every quote has a backslash before it, so
+# "cron": and "recurring": can only be the tool's own fields.
+in=$(cat | tr '\n' ' ')
+cron=$(printf '%s' "$in" | sed -n 's/.*"cron" *: *"[[:space:]]*\([^"]*\)".*/\1/p')
+set -f # the stars are not file names
+set -- $cron
+if printf '%s' "$in" | grep -q '"recurring" *: *"*false'; then
+  # "minute hour day month weekday", in this machine's time zone as for CronCreate.
+  case "$3 $4" in
+  '* *' | "$(date +%-d) $(date +%-m)" | "$(date +%-d) *") exit 0 ;;
+  esac
+fi
+case "$2" in
+'' | '*'*) exit 0 ;; # not understood, or all day long
+esac
+cat >&2 <<'GUARDEOF'
+BLOCKED: do not use CronCreate for a repeated job, or for a reminder on another day. Its jobs are gone when this session ends or swe-swe restarts, and nobody is told. Use swe-swe's own scheduler, which survives both:
+
+1. Call the Skill tool with skill "swe-swe:schedule" and the user's request as args, and follow it. It is not an MCP tool: a job is a JSON file in $SWE_SCHEDULES_DIR/jobs/. For something that happens once, "maxRuns": 1.
+2. Do not use the cloud scheduler (the "schedule" skill, RemoteTrigger) instead: it does not run on this machine.
+
+Only if the user asked for a job that ends with this session: set SWE_ALLOW_CRONCREATE=1 to allow CronCreate.
+GUARDEOF
+exit 2
+SCHEDULEGUARDEOF
+chmod +x /home/app/.claude/hooks/swe-swe-schedule-guard.sh
 cat > /home/app/.claude/hooks/swe-swe-chat-wake.sh << 'CHATWAKEEOF'
 #!/bin/sh
 # swe-swe chat wake: wakes an idle Claude when a chat message is waiting,
@@ -553,6 +597,15 @@ cat > /tmp/swe-claude-settings.json << 'SETTINGSEOF'
             "command": "/home/app/.claude/hooks/swe-swe-artifact-guard.sh"
           }
         ]
+      },
+      {
+        "matcher": "CronCreate",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/app/.claude/hooks/swe-swe-schedule-guard.sh"
+          }
+        ]
       }
     ],
     "Stop": [
@@ -605,12 +658,12 @@ cat > /tmp/swe-claude-settings.json << 'SETTINGSEOF'
 SETTINGSEOF
 if [ -s "$CLAUDE_SETTINGS" ] && command -v jq >/dev/null 2>&1; then
   # Merge idempotently into existing settings: drop any prior AskUserQuestion
-  # matcher, any prior artifact-guard entry (matched by command, so an old or
+  # matcher, any prior artifact-guard or schedule-guard entry (matched by command, so an old or
   # hand-widened matcher is replaced too) and any prior swe-swe-stop-guard
   # or swe-swe-chat-wake entry, append ours, preserve every other key and hook entry.
   TMP_SETTINGS=$(mktemp)
   if jq --slurpfile add /tmp/swe-claude-settings.json \
-       '.hooks.PreToolUse = (((.hooks.PreToolUse // []) | map(select(.matcher != "AskUserQuestion" and (((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-artifact-guard") | not)))) + ($add[0].hooks.PreToolUse)) | .hooks.Stop = (((.hooks.Stop // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-stop-guard") or contains("swe-swe-chat-wake")) | not))) + ($add[0].hooks.Stop)) | reduce ("SessionStart", "PostToolUse") as $ev (.; .hooks[$ev] = (((.hooks[$ev] // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-chat-wake") | not))) + ($add[0].hooks[$ev])))' \
+       '.hooks.PreToolUse = (((.hooks.PreToolUse // []) | map(select(.matcher != "AskUserQuestion" and (((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-artifact-guard") or contains("swe-swe-schedule-guard")) | not)))) + ($add[0].hooks.PreToolUse)) | .hooks.Stop = (((.hooks.Stop // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-stop-guard") or contains("swe-swe-chat-wake")) | not))) + ($add[0].hooks.Stop)) | reduce ("SessionStart", "PostToolUse") as $ev (.; .hooks[$ev] = (((.hooks[$ev] // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-chat-wake") | not))) + ($add[0].hooks[$ev])))' \
        "$CLAUDE_SETTINGS" > "$TMP_SETTINGS" 2>/dev/null; then
     mv "$TMP_SETTINGS" "$CLAUDE_SETTINGS"
   else
@@ -620,13 +673,13 @@ if [ -s "$CLAUDE_SETTINGS" ] && command -v jq >/dev/null 2>&1; then
   fi
 elif [ -s "$CLAUDE_SETTINGS" ]; then
   # File exists but jq is unavailable: do not risk clobbering it.
-  echo -e "${YELLOW}[warn] jq unavailable; left existing ~/.claude/settings.json untouched (AskUserQuestion/Artifact guards not installed)${NC}"
+  echo -e "${YELLOW}[warn] jq unavailable; left existing ~/.claude/settings.json untouched (AskUserQuestion/Artifact/CronCreate guards not installed)${NC}"
 else
   cp /tmp/swe-claude-settings.json "$CLAUDE_SETTINGS"
 fi
 rm -f /tmp/swe-claude-settings.json
 
-echo -e "${GREEN}[ok] Installed AskUserQuestion + Artifact + silent-stop guard hooks${NC}"
+echo -e "${GREEN}[ok] Installed AskUserQuestion + Artifact + CronCreate + silent-stop guard hooks${NC}"
 
 # Install Pi mcp-bridge extension into the global Pi config dir so every
 # session in every workspace gets the swe-swe / agent-chat / playwright /

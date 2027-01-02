@@ -508,6 +508,7 @@ func writeDockerlessHooksTo(settingsPath, sweDir string) error {
 	stopPath := filepath.Join(hooksDir, "swe-swe-stop-guard.sh")
 	askPath := filepath.Join(hooksDir, "swe-swe-ask-guard.sh")
 	artifactPath := filepath.Join(hooksDir, "swe-swe-artifact-guard.sh")
+	schedulePath := filepath.Join(hooksDir, "swe-swe-schedule-guard.sh")
 	wakePath := filepath.Join(hooksDir, "swe-swe-chat-wake.sh")
 	if err := os.WriteFile(stopPath, []byte(stopGuardScript), 0o755); err != nil {
 		return fmt.Errorf("write stop guard: %w", err)
@@ -517,6 +518,9 @@ func writeDockerlessHooksTo(settingsPath, sweDir string) error {
 	}
 	if err := os.WriteFile(artifactPath, []byte(artifactGuardScript), 0o755); err != nil {
 		return fmt.Errorf("write artifact guard: %w", err)
+	}
+	if err := os.WriteFile(schedulePath, []byte(scheduleGuardScript), 0o755); err != nil {
+		return fmt.Errorf("write schedule guard: %w", err)
 	}
 	if err := os.WriteFile(wakePath, []byte(chatWakeScript), 0o755); err != nil {
 		return fmt.Errorf("write chat wake: %w", err)
@@ -557,9 +561,11 @@ func writeDockerlessHooksTo(settingsPath, sweDir string) error {
 	pre = keep(pre, func(m map[string]any) bool {
 		return m["matcher"] == "AskUserQuestion" || m["matcher"] == "Artifact" ||
 			m["matcher"] == artifactGuardMatcher ||
-			strings.Contains(fmt.Sprint(m["hooks"]), "swe-swe-artifact-guard")
+			strings.Contains(fmt.Sprint(m["hooks"]), "swe-swe-artifact-guard") ||
+			strings.Contains(fmt.Sprint(m["hooks"]), "swe-swe-schedule-guard")
 	})
-	hooks["PreToolUse"] = append(pre, cmdEntry("AskUserQuestion", askPath), cmdEntry(artifactGuardMatcher, artifactPath))
+	hooks["PreToolUse"] = append(pre, cmdEntry("AskUserQuestion", askPath), cmdEntry(artifactGuardMatcher, artifactPath),
+		cmdEntry("CronCreate", schedulePath))
 	stop, _ := hooks["Stop"].([]any)
 	stop = keep(stop, func(m map[string]any) bool {
 		return strings.Contains(fmt.Sprint(m["hooks"]), "swe-swe-stop-guard")

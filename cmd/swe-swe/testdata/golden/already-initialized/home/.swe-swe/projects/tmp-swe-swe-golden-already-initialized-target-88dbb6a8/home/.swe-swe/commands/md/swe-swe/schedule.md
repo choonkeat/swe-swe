@@ -1,5 +1,5 @@
 ---
-description: Create, change, pause or delete a scheduled job that survives reboots and crashes
+description: Scheduled jobs that survive reboots and crashes. Use whenever the user wants something done at a set time or again and again (every day, each week, remind me every Friday), and to change, pause or delete such a job. Use this, not CronCreate, /loop or /schedule.
 ---
 
 Manage swe-swe's scheduled jobs: $ARGUMENTS
@@ -45,12 +45,18 @@ lowercase letters, digits and dashes, for example `x-daily-feed.json`.
 | `repoPath` | Required. Full path of the folder to work in. |
 | `cron` | Required. Minute, hour, day of month, month, weekday, in `timeZone`. |
 | `timeZone` | Required, for example `Asia/Singapore`. Ask the user if you do not know theirs. |
+| `maxRuns` | Stop after this many scheduled runs, 1 to 50. Without it the job has no end. Runs started by hand do not count. |
 | `branch` | Work in this branch's worktree instead of the folder itself. |
 | `model` | A model other than the default. |
 | `extraArgs` | More command line flags for the agent. |
 | `skipIfLateHours` | Skip a run that could only start this many hours late. Without it, a missed run is made up for once. |
 | `afterCrash` | `"continue"` (default): after a restart in the middle of a run, the agent checks what was done and goes on. `"ask"`: it asks the user first. Use `"ask"` for jobs that send, post, buy or pay. |
 | `paused` | `true` keeps the job without running it. |
+
+For something that happens once, such as "remind me on 3 January at 3pm", name the
+date in `cron` and add `"maxRuns": 1`: `"cron": "0 15 3 1 *"`. Without `maxRuns` it
+would come back every year. To let a finished job run again, change its `cron` or
+`maxRuns`; counting then starts over.
 
 Claude asks once whether to trust a folder it has never been opened in, and a
 scheduled run would wait there. If `repoPath` is such a folder, or `branch` has no

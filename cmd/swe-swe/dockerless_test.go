@@ -327,7 +327,7 @@ func TestWriteDockerlessHooks(t *testing.T) {
 		}
 	}
 
-	for _, name := range []string{"swe-swe-stop-guard.sh", "swe-swe-ask-guard.sh", "swe-swe-artifact-guard.sh", "swe-swe-chat-wake.sh"} {
+	for _, name := range []string{"swe-swe-stop-guard.sh", "swe-swe-ask-guard.sh", "swe-swe-artifact-guard.sh", "swe-swe-schedule-guard.sh", "swe-swe-chat-wake.sh"} {
 		fi, err := os.Stat(filepath.Join(sweDir, "hooks", name))
 		if err != nil {
 			t.Fatalf("hook script %s: %v", name, err)
@@ -350,12 +350,12 @@ func TestWriteDockerlessHooks(t *testing.T) {
 	}
 	hooks := root["hooks"].(map[string]any)
 	pre2 := hooks["PreToolUse"].([]any)
-	if len(pre2) != 3 {
-		t.Fatalf("PreToolUse len = %d, want 3 (foreign + ours x2): %v", len(pre2), pre2)
+	if len(pre2) != 4 {
+		t.Fatalf("PreToolUse len = %d, want 4 (foreign + ours x3): %v", len(pre2), pre2)
 	}
 	joined := fmt.Sprint(pre2)
 	if !strings.Contains(joined, "my-linter") || !strings.Contains(joined, "swe-swe-ask-guard.sh") ||
-		!strings.Contains(joined, "swe-swe-artifact-guard.sh") ||
+		!strings.Contains(joined, "swe-swe-artifact-guard.sh") || !strings.Contains(joined, "swe-swe-schedule-guard.sh") ||
 		strings.Contains(joined, "old-guard") || strings.Contains(joined, "old-artifact-guard") ||
 		strings.Contains(joined, "/x/swe-swe-artifact-guard.sh") {
 		t.Errorf("PreToolUse merge wrong: %s", joined)

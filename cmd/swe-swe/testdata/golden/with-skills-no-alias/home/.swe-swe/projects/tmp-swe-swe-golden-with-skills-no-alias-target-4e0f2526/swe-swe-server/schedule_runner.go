@@ -372,12 +372,28 @@ func (s *scheduler) takeUp(w *groupWork, j *scheduleJob, sess *Session) {
 			if j.mtime.After(st.Since) {
 				st.Since = j.mtime
 			}
+			st.CountFrom = st.Since
+		} else if st.MaxRuns != j.MaxRuns {
+			st.CountFrom = now
+			if j.mtime.Before(now) {
+				st.CountFrom = j.mtime
+			}
+			// What came and went while it was finished is not made up for.
+			if st.CountFrom.After(st.Since) {
+				st.Since = st.CountFrom
+			}
 		}
 		if j.Paused {
 			st.Since = now.Truncate(time.Minute) // what is due while paused does not count
 		}
-		st.Cron, st.TimeZone, st.Problem, st.Next = j.Cron, j.TimeZone, "", nil
-		for t := now; !j.Paused && len(st.Next) < 3; {
+		st.Cron, st.TimeZone, st.MaxRuns, st.Problem, st.Next = j.Cron, j.TimeZone, j.MaxRuns, "", nil
+		left := st.runsLeft(j, runs)
+		st.Finished = left == 0
+		if st.Finished {
+			st.Note, st.NoteSince = "", time.Time{}
+			return
+		}
+		for t := now; !j.Paused && len(st.Next) < 3 && len(st.Next) != left; {
 			next, ok := j.next(t)
 			if !ok {
 				break
@@ -419,6 +435,10 @@ func (s *scheduler) takeUp(w *groupWork, j *scheduleJob, sess *Session) {
 		}
 		log.Printf("Scheduled job %s, run %s: %s", j.Name, run.ID, run.State)
 		created = run
+		if left > 0 { // that was one of them
+			st.Finished = left == 1
+			st.Next = st.Next[:min(len(st.Next), left-1)]
+		}
 	})
 	if created != nil {
 		for _, r := range runs {
