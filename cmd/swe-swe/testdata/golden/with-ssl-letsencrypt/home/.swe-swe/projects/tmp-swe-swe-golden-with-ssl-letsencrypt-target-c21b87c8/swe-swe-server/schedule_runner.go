@@ -592,10 +592,7 @@ func (s *scheduler) openSession(w *groupWork, old *scheduleGroup, first *schedul
 	if info, err := os.Stat(p.RepoPath); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("there is no folder %s", p.RepoPath)
 	}
-	p.Name = "Scheduled jobs " + deriveDefaultSessionName(p.RepoPath)
-	if p.Branch != "" {
-		p.Name = "Scheduled jobs " + filepath.Base(p.RepoPath) + "@" + p.Branch
-	}
+	p.Name = "Scheduled jobs " + scheduleRepoLabel(p.RepoPath, p.Branch)
 	if resume && old != nil {
 		p.WorkDir, p.ExtraArgs = old.WorkDir, buildForkResumeArgs(p.Assistant, p.ExtraArgs, old.AgentSessionID)
 		if _, err := os.Stat(old.ChatLogPath); err == nil {

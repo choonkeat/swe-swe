@@ -54,6 +54,7 @@ function card(job) {
     for (const text of [nextText(job), lastText(job), job.red ? '' : job.note, whereText(job)]) {
         if (text) c.appendChild(el('p', 'schedule__line', text));
     }
+    if (job.where) c.querySelector('.schedule__line:last-child').title = job.repo;
     for (const text of alerts(job)) c.appendChild(el('p', 'schedule__alert', text));
 
     const row = el('div', 'session-card__actions');

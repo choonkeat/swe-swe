@@ -41,8 +41,8 @@ test('alerts say what is wrong, and only then', () => {
 });
 
 test('where it runs, and the question before deleting', () => {
-    assert.equal(whereText({ repo: '/workspace' }), '/workspace');
-    assert.equal(whereText({ repo: '/workspace', branch: 'side', model: 'opus' }), '/workspace@side, opus');
+    assert.equal(whereText({ where: 'ann/app@main' }), 'ann/app@main');
+    assert.equal(whereText({ where: 'ann/app@side', model: 'opus' }), 'ann/app@side, opus');
     assert.equal(whereText({}), '');
     assert.equal(deleteQuestion({ name: 'x' }), 'Delete the scheduled job "x"? It will not run again.');
     assert.match(deleteQuestion({ name: 'x', last: { state: 'running' } }), /stays in its session/);

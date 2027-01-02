@@ -58,10 +58,10 @@ export function alerts(job) {
         .map((s) => s[0].toUpperCase() + s.slice(1) + '.');
 }
 
-/** Where it runs: folder, worktree, model. */
+/** Where it runs: repo@branch and model. */
 export function whereText(job) {
-    if (!job.repo) return '';
-    return [job.repo + (job.branch ? '@' + job.branch : ''), job.model].filter(Boolean).join(', ');
+    if (!job.where) return '';
+    return [job.where, job.model].filter(Boolean).join(', ');
 }
 
 /** The question before a job is deleted. */
