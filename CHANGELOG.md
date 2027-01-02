@@ -1,10 +1,16 @@
 # CHANGELOG
 
-## Unreleased
+## v2.52.0 - Standing Orders
 
 ### Features
 
-- **Scheduled jobs**: ask an agent to do something at set times, and it keeps running across restarts and crashes, with a list on the homepage.
+- **Scheduled jobs**: ask Claude to do something at set times, and it keeps running across restarts and crashes, with a list on the homepage.
+- **The setup page can keep swe-swe running**: a tickbox gives you commands that start the newest version again whenever it stops.
+
+### Fixes
+
+- **Install commands now say `npx -y swe-swe@latest`**: without `@latest`, npx can keep reusing an old copy, so update your alias.
+- **Calls to swe-swe's agent tools (`/mcp`) through Traefik no longer fail now and then** with a cut-off reply.
 
 ## v2.51.0 - Name Tags
 
