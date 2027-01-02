@@ -12,7 +12,7 @@ stack, no Go toolchain. If you already run the `claude` CLI on your
 machine, you already have almost everything swe-swe needs.
 
 ```sh
-npm i -g swe-swe             # or run ad hoc: npx -y swe-swe <cmd>
+npm i -g swe-swe             # or run ad hoc: npx -y swe-swe@latest <cmd>
 swe-swe init --runtime=host  # writes ./.swe-swe
 swe-swe up                   # starts swe-swe on http://localhost:1977
 swe-swe up --open            # ...and opens your browser
@@ -148,8 +148,8 @@ A sandbox that is rebuilt from an init script and cannot hold secrets can
 still run swe-swe behind a tunnel. Boot with no tunnel config at all:
 
 ```sh
-npx -y swe-swe init --runtime=host --without-mcp
-SWE_SWE_PASSWORD=... SWE_AGENT_VIEW=off npx -y swe-swe up
+npx -y swe-swe@latest init --runtime=host --without-mcp
+SWE_SWE_PASSWORD=... SWE_AGENT_VIEW=off npx -y swe-swe@latest up
 ```
 
 Open the homepage through whatever single-port door the sandbox gives you,

@@ -53,7 +53,7 @@ Works with Claude, Codex, OpenCode, Gemini, Aider, Goose, and Pi. Not listed? [L
 
    Option A: run via npx (requires Node.js)
    ```bash
-   alias swe-swe='npx -y swe-swe'
+   alias swe-swe='npx -y swe-swe@latest'
    ```
 
    Option B: install via curl

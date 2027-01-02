@@ -214,7 +214,7 @@ test('the script is the published release, run by hand', async (t) => {
     const page = await openPage();
     await pick(page, 'oneport');
     const s = await snapshot(page);
-    assert.match(s.script, /npx -y swe-swe'/);
+    assert.match(s.script, /npx -y swe-swe@latest'/);
     assert.ok(!s.script.includes('@next'), 'no pre-release');
     assert.ok(!s.script.includes('nohup'), 'no start-up script');
     const gone = await page.evaluate(() => !document.getElementById('run-mode') && !document.getElementById('source-mode'));
@@ -228,7 +228,7 @@ test('an old address asking for a pre-release start-up script still gets the rel
     await page.goto(base + '#source=next&mode=startup', { waitUntil: 'domcontentloaded' });
     await page.waitForFunction(() => !!document.getElementById('script-out').textContent);
     const s = await snapshot(page);
-    assert.match(s.script, /npx -y swe-swe'/);
+    assert.match(s.script, /npx -y swe-swe@latest'/);
     assert.ok(!s.script.includes('nohup'));
     await page.close();
 });

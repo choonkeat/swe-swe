@@ -78,7 +78,7 @@ if (existsSync(localPath)) {
         `Make sure it is installed -- this usually means your platform is supported\n` +
         `but the optional dependency was not installed.\n\n` +
         `Try: npm install ${pkgName}\n` +
-        `Or run: npx swe-swe`
+        `Or run: npx swe-swe@latest`
     );
     process.exit(1);
   }
