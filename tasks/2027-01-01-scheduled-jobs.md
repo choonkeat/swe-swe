@@ -1,6 +1,9 @@
 # Scheduled jobs that survive reboots and crashes
 
-Status: PLAN, waiting for the user's review. No code written.
+Status: BUILT on branch `feat/scheduled-jobs`, approved by the user 2027-01-01
+("do all phases, stop before restart"). Left: merge, restart, move the X feed
+over (phase 5, steps 3 and 4). See "Built differently" for where the code and
+the design below differ; `docs/scheduled-jobs.md` describes the result.
 
 Goal: "run this daily at 6am" keeps working after a rebuild, reboot, server
 crash or closed session, and the user can see when it stops working.
@@ -50,6 +53,23 @@ New in this plan, please check:
 12. Small files instead of new agent tools (user's suggestion, 2027-01-01).
     Agents create, change and delete jobs, and mark runs done, by writing
     files. Every file has one writer.
+
+## Built differently
+
+- The message goes out WITHOUT a sender name. With "swe-swe scheduler" as the
+  sender, agent-chat introduced it as another agent session's message, and a
+  real Claude declined to run the job. Its text says the scheduler sent it.
+- No `groups.json`: each run file holds its group and session ids.
+- No `needs-answer` or `interrupted` state. With `ask`, the reopened agent asks
+  in chat and the run stays `running`.
+- The agent is busy with the same job's last run: the new run waits, at most an
+  hour, and is then sent. It is not skipped.
+- After a crash, the run's `.done` path in Claude's conversation file tells
+  whether the agent had the message.
+- With `--runtime=host`, the folder is in the project's own metadata folder.
+  Agents use `$SWE_SCHEDULES_DIR`, which is right in both cases.
+- Claude asks once whether to trust a folder it was never opened in. A job for
+  such a folder waits there; the command tells the agent to warn about it.
 
 ## Facts checked
 
