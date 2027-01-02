@@ -59,7 +59,6 @@ New in this plan, please check:
 - The message goes out WITHOUT a sender name. With "swe-swe scheduler" as the
   sender, agent-chat introduced it as another agent session's message, and a
   real Claude declined to run the job. Its text says the scheduler sent it.
-- No `groups.json`: each run file holds its group and session ids.
 - No `needs-answer` or `interrupted` state. With `ask`, the reopened agent asks
   in chat and the run stays `running`.
 - The agent is busy with the same job's last run: the new run waits, at most an
