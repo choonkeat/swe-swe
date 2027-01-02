@@ -396,7 +396,7 @@ func TestPortalOwnerServesOnlySharedSessions(t *testing.T) {
 		t.Fatalf("shared session: %d", code)
 	}
 	for _, path := range []string{
-		"/", "/session/" + id, "/api/repos", "/api/repo/branches", "/api/server/env", "/api/server/shutdown", "/api/sessions/live",
+		"/", "/session/" + id, "/api/repos", schedulesAPI, schedulesAPI + "/feed/run", "/api/repo/branches", "/api/server/env", "/api/server/shutdown", "/api/sessions/live",
 		"/api/session/new", "/api/session/" + id + "/share", "/api/session/" + id + "/aside", "/api/session/" + id + "/mcp-less/restart",
 		"/api/session/" + id, "/api/portal", "/mcp", "/recording/" + id, "/api/recording/" + id, "/api/fork/" + id,
 		"/proxy/" + id + "/preview/mcp", "/proxy/" + id, "/ws/" + id + "/x",

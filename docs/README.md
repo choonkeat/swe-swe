@@ -9,6 +9,7 @@
 
 - [Browser Automation](browser-automation.md) — Chrome CDP and MCP Playwright
 - [Team Portal](team-portal.md) -- see and open sessions from your teammates' machines
+- [Scheduled jobs](scheduled-jobs.md) -- have an agent do something at set times, also across restarts and crashes
 - [Multi-service Apps](multi-service.md) -- Procfile + `swe-run` + App Preview, docker-free
 - [Mobile & Touch Support](mobile-keyboard-ui.md) — mobile-optimized UI for touch devices
 - [Connection Lifecycle](connection-lifecycle.md) — WebSocket states and reconnection behavior
