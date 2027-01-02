@@ -42,6 +42,7 @@ type scheduleJob struct {
 	ExtraArgs       string `json:"extraArgs,omitempty"`
 	Cron            string `json:"cron"`
 	TimeZone        string `json:"timeZone"`
+	MaxRuns         int    `json:"maxRuns,omitempty"` // 0 = no end
 	Paused          bool   `json:"paused,omitempty"`
 	SkipIfLateHours int    `json:"skipIfLateHours,omitempty"` // 0 = run however late
 	AfterCrash      string `json:"afterCrash,omitempty"`      // "continue" (default) or "ask"
@@ -111,6 +112,9 @@ func parseScheduleJob(name string, data []byte) (*scheduleJob, error) {
 	}
 	if j.SkipIfLateHours < 0 {
 		return nil, errors.New("skipIfLateHours must be 0 or more")
+	}
+	if j.MaxRuns < 0 || j.MaxRuns > scheduleRunsKept {
+		return nil, fmt.Errorf("maxRuns must be from 1 to %d, or left out for a job without an end", scheduleRunsKept)
 	}
 	switch j.AfterCrash {
 	case "":
@@ -288,6 +292,30 @@ type scheduleStatus struct {
 	NoteSince time.Time `json:"noteSince,omitempty"`
 	// Since: due times up to here are settled.
 	Since time.Time `json:"since"`
+	// MaxRuns is the job's, and CountFrom when counting for it began: when the
+	// job was written, or its times or maxRuns last changed.
+	MaxRuns   int       `json:"maxRuns,omitempty"`
+	CountFrom time.Time `json:"countFrom"`
+	// Finished: a job with maxRuns has had them all.
+	Finished bool `json:"finished,omitempty"`
+}
+
+// runsLeft is how many scheduled runs a job with maxRuns still has, -1 if it
+// has no end. Skipped and failed ones count, and runs started by hand do not.
+func (st *scheduleStatus) runsLeft(j *scheduleJob, runs []*scheduleRun) int {
+	if j.MaxRuns == 0 {
+		return -1
+	}
+	left := j.MaxRuns
+	if st.Cron != j.Cron || st.TimeZone != j.TimeZone || st.MaxRuns != j.MaxRuns {
+		return left // changed, and not looked at since
+	}
+	for _, r := range runs {
+		if !r.Manual && r.DueAt.After(st.CountFrom) {
+			left--
+		}
+	}
+	return max(left, 0)
 }
 
 // scheduleGroup is the session that jobs with the same repo, worktree, agent
@@ -433,12 +461,16 @@ func scheduleDoneSummary(job, id string) (summary string, done bool) {
 	return s, true
 }
 
-// scheduleRunsKept is how many runs of a job stay on disk.
+// scheduleRunsKept is how many runs of a job stay on disk. Those started by
+// hand are counted apart: they must not push out runs that maxRuns counts.
 const scheduleRunsKept = 50
 
 func pruneScheduleRuns(runs []*scheduleRun) {
-	for i := 0; i < len(runs)-scheduleRunsKept; i++ {
-		if r := runs[i]; !r.open() {
+	kept := map[bool]int{}
+	for i := len(runs) - 1; i >= 0; i-- {
+		r := runs[i]
+		kept[r.Manual]++
+		if kept[r.Manual] > scheduleRunsKept && !r.open() {
 			os.Remove(runPath(r.Job, r.ID))
 			os.Remove(runDonePath(r.Job, r.ID))
 		}

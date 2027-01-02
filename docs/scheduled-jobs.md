@@ -5,8 +5,11 @@ Ask an agent to do something at set times ("every day at 6am, ..."), or run
 restart or crash of swe-swe. The **Scheduled** list on the homepage shows every job
 and can run, pause or delete it.
 
-If Claude reaches for its own scheduler for a repeated job at a set hour, swe-swe
-stops it and points it here. That one forgets its jobs when the session ends.
+A job can stop after a number of runs (`maxRuns`): "remind me on 3 January at 3pm" is
+a job with one run. Its card then says "finished", and stays until you delete it.
+
+If Claude reaches for its own scheduler for a repeated job at a set hour, or for a
+reminder on another day, swe-swe stops it and points it here. That one forgets its jobs when the session ends.
 
 ## What happens when a job is due
 

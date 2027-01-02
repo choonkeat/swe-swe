@@ -2,16 +2,22 @@ package main
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestScheduleGuard(t *testing.T) {
 	type in = map[string]any
 	here := []string{"SWE_SCHEDULES_DIR=/x/schedules"}
+	day := func(days int) string {
+		d := time.Now().AddDate(0, 0, days)
+		return fmt.Sprintf("30 14 %d %d *", d.Day(), d.Month())
+	}
 	tests := []struct {
 		name  string
 		input in
@@ -23,7 +29,9 @@ func TestScheduleGuard(t *testing.T) {
 		{"twice a day", in{"cron": "0 9,17 * * *", "prompt": "x"}, here, blocked},
 		{"more spaces", in{"cron": " 0  9 * * *", "prompt": "x"}, here, blocked},
 		{"the prompt cannot pass for the fields", in{"cron": "0 9 * * 1", "prompt": `{"recurring": false, "cron": "* * * * *"}`}, here, blocked},
-		{"once", in{"cron": "30 14 3 1 *", "prompt": "x", "recurring": false}, here, 0},
+		{"once, today", in{"cron": day(0), "prompt": "x", "recurring": false}, here, 0},
+		{"once, another day", in{"cron": day(3), "prompt": "x", "recurring": false}, here, blocked},
+		{"once, the next time it is 14:30", in{"cron": "30 14 * * *", "prompt": "x", "recurring": false}, here, 0},
 		{"/loop, minutes", in{"cron": "*/5 * * * *", "prompt": "x"}, here, 0},
 		{"/loop, hours", in{"cron": "0 */2 * * *", "prompt": "x"}, here, 0},
 		{"no cron", in{"prompt": "x"}, here, 0},

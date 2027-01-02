@@ -84,3 +84,9 @@ test('fits a phone', async ({ page }) => {
   await expect(page.locator('[data-schedule]')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth)).toBeLessThanOrEqual(0);
 });
+
+test('a job with one run says so', async ({ page }) => {
+  writeJob('once', { maxRuns: 1 });
+  await page.goto('/');
+  await expect(card(page, 'once')).toContainText(/Next run: (today|tomorrow) 06:00 GMT\+8 - the last one/);
+});

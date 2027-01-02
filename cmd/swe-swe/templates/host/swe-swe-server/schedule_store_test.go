@@ -56,6 +56,8 @@ func TestParseScheduleJob(t *testing.T) {
 		{"x", "{" + ok + `,"extraArgs":"--resume=y"}`, "must not contain --resume"},
 		{"x", "{" + ok + `,"afterCrash":"maybe"}`, "afterCrash must be"},
 		{"x", "{" + ok + `,"skipIfLateHours":-1}`, "skipIfLateHours"},
+		{"x", "{" + ok + `,"maxRuns":-1}`, "maxRuns must be"},
+		{"x", "{" + ok + `,"maxRuns":51}`, "maxRuns must be"},
 	} {
 		if _, err := parseScheduleJob(c.name, []byte(c.json)); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s %s\n got %v, want %q", c.name, c.json, err, c.want)
@@ -137,11 +139,16 @@ func TestPruneScheduleRunsKeepsOpenOnes(t *testing.T) {
 		}
 		os.WriteFile(runDonePath("x", r.ID), []byte("ok"), 0600)
 	}
+	d := start.AddDate(1, 0, 0)
+	if err := createScheduleRun(&scheduleRun{Job: "x", ID: runID(d), DueAt: d, SentAt: d, State: runDone, Manual: true}); err != nil {
+		t.Fatal(err)
+	}
+	os.WriteFile(runDonePath("x", runID(d)), []byte("ok"), 0600)
 	runs, _ := loadScheduleRuns("x")
 	pruneScheduleRuns(runs)
 	runs, _ = loadScheduleRuns("x")
 	done, _ := filepath.Glob(filepath.Join(schedulesDir(), "runs", "x", "*.done"))
-	if len(runs) != scheduleRunsKept+1 || len(done) != len(runs) || runs[0].State != runRunning {
+	if len(runs) != scheduleRunsKept+2 || len(done) != len(runs) || runs[0].State != runRunning {
 		t.Errorf("%d runs and %d done files left, first is %s", len(runs), len(done), runs[0].State)
 	}
 }

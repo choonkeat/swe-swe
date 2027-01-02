@@ -25,7 +25,8 @@ export function jobTime(iso, timeZone, now = new Date(), mine = browserZone()) {
     // Whole days apart on the calendar, whatever the clocks do.
     const apart = Math.round((Date.parse(day(at)) - Date.parse(day(now))) / 86400000);
     const names = { '-1': 'yesterday', 0: 'today', 1: 'tomorrow' };
-    const date = names[apart] || new Intl.DateTimeFormat('en-GB', { timeZone: mine, weekday: 'short', day: 'numeric', month: 'short' }).format(at);
+    const year = Math.abs(apart) > 300 ? { year: 'numeric' } : {};
+    const date = names[apart] || new Intl.DateTimeFormat('en-GB', { timeZone: mine, weekday: 'short', day: 'numeric', month: 'short', ...year }).format(at);
     const there = timeZone && offset(at, timeZone) !== offset(at, mine) ? ' (' + clock(at, timeZone) + ' ' + timeZone + ')' : '';
     return date + ' ' + clock(at, mine) + ' ' + offset(at, mine) + there;
 }
@@ -33,9 +34,11 @@ export function jobTime(iso, timeZone, now = new Date(), mine = browserZone()) {
 /** When it runs next. */
 export function nextText(job, now, mine) {
     if (job.problem) return 'Next run: none, its file has a mistake';
+    if (job.finished) return 'Next run: none, finished';
     if (job.paused) return 'Next run: paused';
     if (!job.next) return 'Next run: none';
-    return 'Next run: ' + jobTime(job.next, job.timeZone, now, mine);
+    const left = !job.left ? '' : job.left === 1 ? ' - the last one' : ' - ' + job.left + ' runs left';
+    return 'Next run: ' + jobTime(job.next, job.timeZone, now, mine) + left;
 }
 
 const STATES = {

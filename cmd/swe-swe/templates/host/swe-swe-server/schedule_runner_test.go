@@ -548,3 +548,78 @@ func TestScheduleWarnsWhenTheAgentDoesNotRead(t *testing.T) {
 		t.Errorf("warning stays: %q", r.Warning)
 	}
 }
+
+// maxRuns: the job stops after that many scheduled runs, whatever became of
+// them, and starts over when its times or maxRuns change.
+func TestScheduleMaxRuns(t *testing.T) {
+	b := newScheduleBox(t, "2027-01-01T05:00:00Z")
+	next := func(want ...string) {
+		t.Helper()
+		var st scheduleStatus
+		if err := readJSONFile(statusPath("feed"), &st); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Join(st.Next, " ") != strings.Join(want, " ") || st.Finished != (len(want) == 0) {
+			t.Fatalf("next = %v, finished = %v, want %v", st.Next, st.Finished, want)
+		}
+	}
+	finish := func(day string) {
+		t.Helper()
+		b.done("feed", "2027-01-"+day+"T0600+0000", "ok")
+		b.tick()
+	}
+	b.job("feed", "0 6 * * *", `,"maxRuns":2`)
+	b.tick()
+	next("2027-01-01T06:00:00Z", "2027-01-02T06:00:00Z")
+	b.s.locked = true
+	if err := b.s.runNow("feed"); err != nil {
+		t.Fatal(err)
+	}
+	b.tick()
+	b.expect("by hand, which does not count", 1, 1)
+	b.tickAt("2027-01-01T06:00:10Z")
+	b.expect("first", 1, 2)
+	next("2027-01-02T06:00:00Z")
+	finish("01")
+	b.crash()
+	b.tickAt("2027-01-02T06:00:10Z")
+	b.expect("second, after a restart", 2, 3)
+	next()
+	finish("02")
+	b.tickAt("2027-01-03T06:00:10Z")
+	b.expect("no third", 2, 3)
+	next()
+	if j := listSchedules(t)["feed"]; !j.Finished || j.Next != nil || j.Red {
+		t.Errorf("finished = %+v", j)
+	}
+	// One more: counted from now, not from the runs it has had.
+	b.job("feed", "0 6 * * *", `,"maxRuns":1`)
+	b.tick()
+	next("2027-01-04T06:00:00Z")
+	if j := listSchedules(t)["feed"]; j.Finished || j.Left != 1 {
+		t.Errorf("one more = %+v", j)
+	}
+	b.tickAt("2027-01-04T06:00:10Z")
+	finish("04")
+	next()
+	// Deleted, and another one of that name.
+	os.Remove(filepath.Join(schedulesDir(), "jobs", "feed.json"))
+	b.tick()
+	b.job("feed", "0 6 * * *", `,"maxRuns":1`)
+	b.tick()
+	next("2027-01-05T06:00:00Z")
+}
+
+// Once, on a date: missed while the box was down it is made up for, and it does
+// not come back next year.
+func TestScheduleOnceOnADate(t *testing.T) {
+	b := newScheduleBox(t, "2027-01-01T05:00:00Z")
+	b.job("remind", "0 15 3 1 *", `,"maxRuns":1`)
+	b.tick()
+	b.crash()
+	b.tickAt("2027-01-04T09:00:00Z")
+	b.expect("late", 1, 1)
+	b.done("remind", "2027-01-03T1500+0000", "ok")
+	b.tickAt("2028-01-03T15:00:10Z")
+	b.expect("a year later", 1, 1)
+}

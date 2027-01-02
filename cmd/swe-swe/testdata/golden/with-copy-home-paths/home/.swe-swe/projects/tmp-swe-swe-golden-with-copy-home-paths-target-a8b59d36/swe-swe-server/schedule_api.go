@@ -39,6 +39,8 @@ type scheduleView struct {
 	TimeZone string           `json:"timeZone,omitempty"`
 	Paused   bool             `json:"paused,omitempty"`
 	Next     *time.Time       `json:"next,omitempty"`
+	Left     int              `json:"left,omitempty"` // runs left, for a job with maxRuns
+	Finished bool             `json:"finished,omitempty"`
 	Problem  string           `json:"problem,omitempty"`
 	Note     string           `json:"note,omitempty"`
 	Last     *scheduleRunView `json:"last,omitempty"`
@@ -60,12 +62,14 @@ func scheduleList() ([]scheduleView, error) {
 		if err := readJSONFile(statusPath(name), &st); err == nil {
 			v.Note = st.Note
 		}
-		if next, ok := j.next(now); ok && !j.Paused {
-			v.Next = &next
-		}
 		runs, err := loadScheduleRuns(name)
 		if err != nil {
 			v.Problem, v.Red = err.Error(), true
+		}
+		left := st.runsLeft(j, runs)
+		v.Left, v.Finished = max(left, 0), left == 0
+		if next, ok := j.next(now); ok && !j.Paused && !v.Finished {
+			v.Next = &next
 		}
 		since := st.Since
 		for _, r := range runs {
@@ -75,7 +79,7 @@ func scheduleList() ([]scheduleView, error) {
 		}
 		// Due and nobody took it up, for whatever reason. Since is zero until
 		// the scheduler has seen the job.
-		if due, ok := j.latest(since, now); ok && !j.Paused && !since.IsZero() && now.Sub(due) > scheduleOverdue && v.Note == "" {
+		if due, ok := j.latest(since, now); ok && !j.Paused && !v.Finished && !since.IsZero() && now.Sub(due) > scheduleOverdue && v.Note == "" {
 			v.Note, v.Red = "a run is overdue", true
 		}
 		if v.Note != "" && !st.NoteSince.IsZero() && now.Sub(st.NoteSince) > scheduleHoldMax {

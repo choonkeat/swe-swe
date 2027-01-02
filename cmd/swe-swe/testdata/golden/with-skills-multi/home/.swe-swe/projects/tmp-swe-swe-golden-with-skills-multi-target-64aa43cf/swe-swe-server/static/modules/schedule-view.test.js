@@ -23,6 +23,12 @@ test('a job in another time zone says its time there too', () => {
 
 test('the next run', () => {
     assert.equal(nextText({ next: '2027-01-01T22:00:00Z', timeZone: SG }, now, SG), 'Next run: tomorrow 06:00 GMT+8');
+    const limited = (left) => nextText({ next: '2027-01-01T22:00:00Z', timeZone: SG, left }, now, SG);
+    assert.equal(limited(1), 'Next run: tomorrow 06:00 GMT+8 - the last one');
+    assert.equal(limited(2), 'Next run: tomorrow 06:00 GMT+8 - 2 runs left');
+    assert.equal(nextText({ finished: true, timeZone: SG }, now, SG), 'Next run: none, finished');
+    // A date that has passed this year must not look like a near one.
+    assert.match(nextText({ next: '2027-12-31T22:00:00Z', timeZone: SG }, now, SG), /1 Jan 2028 06:00/);
     assert.equal(nextText({ paused: true, timeZone: SG }, now, SG), 'Next run: paused');
     assert.equal(nextText({ problem: 'prompt is missing' }, now, SG), 'Next run: none, its file has a mistake');
 });
