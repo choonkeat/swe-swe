@@ -957,7 +957,7 @@ code { font-family: var(--mono); color: var(--text-primary); }
   function installSh() {
     return 'curl -fsSL https://raw.githubusercontent.com/choonkeat/swe-swe/main/install.sh | sh';
   }
-  function npxAlias() { return "alias swe-swe='npx -y swe-swe'"; }
+  function npxAlias() { return "alias swe-swe='npx -y swe-swe@latest'"; }
   var APT_LINE = 'sudo apt-get install -y chromium xvfb x11vnc novnc websockify';
 
   function initFlags() {

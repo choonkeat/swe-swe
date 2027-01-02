@@ -7,7 +7,7 @@ troubleshooting, see [tunnel-explained.md](tunnel-explained.md).
 ## Prerequisites
 
 - Docker + Compose plugin
-- `swe-swe` CLI installed (`npx swe-swe ...` works too)
+- `swe-swe` CLI installed (`npx swe-swe@latest ...` works too)
 - A `swe-swe-tunnel` admin who can authorize your pubkey
 
 ## 1. Generate identity, send pubkey to admin (one-time)
