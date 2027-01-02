@@ -51,7 +51,7 @@ function card(job) {
     info.appendChild(name);
     top.appendChild(info);
     c.appendChild(top);
-    for (const text of [nextText(job), lastText(job), job.red ? '' : job.note, whereText(job)]) {
+    for (const text of [lastText(job), nextText(job), job.red ? '' : job.note, whereText(job)]) {
         if (text) c.appendChild(el('p', 'schedule__line', text));
     }
     if (job.where) c.querySelector('.schedule__line:last-child').title = job.repo;
