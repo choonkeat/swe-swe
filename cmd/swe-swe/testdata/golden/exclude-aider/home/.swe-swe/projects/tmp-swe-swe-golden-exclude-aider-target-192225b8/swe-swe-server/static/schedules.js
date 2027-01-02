@@ -46,15 +46,17 @@ function card(job) {
     c.dataset.schedule = job.name;
     const top = el('div', 'session-card__top');
     const info = el('div', 'session-card__info');
-    const name = el('span', 'session-card__repo-text', job.name);
-    if (job.prompt) name.title = job.prompt;
-    info.appendChild(name);
+    // As on the session cards: the title, then the repo.
+    const title = el('div', 'session-card__repo');
+    const name = el('span', 'session-card__repo-text', [job.name, whereText(job)].filter(Boolean).join(' '));
+    name.title = [job.repo, job.prompt].filter(Boolean).join('\n');
+    title.appendChild(name);
+    info.appendChild(title);
     top.appendChild(info);
     c.appendChild(top);
-    for (const text of [lastText(job), nextText(job), job.red ? '' : job.note, whereText(job)]) {
+    for (const text of [lastText(job), nextText(job), job.red ? '' : job.note]) {
         if (text) c.appendChild(el('p', 'schedule__line', text));
     }
-    if (job.where) c.querySelector('.schedule__line:last-child').title = job.repo;
     for (const text of alerts(job)) c.appendChild(el('p', 'schedule__alert', text));
 
     const row = el('div', 'session-card__actions');

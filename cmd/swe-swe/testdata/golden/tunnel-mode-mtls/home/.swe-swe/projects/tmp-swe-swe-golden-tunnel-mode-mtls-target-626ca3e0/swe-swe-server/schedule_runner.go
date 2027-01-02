@@ -651,7 +651,7 @@ func (s *scheduler) message(w *groupWork, r *scheduleRun) string {
 	}
 	fmt.Fprintf(&b, "- Start each message about this run with [%s %s].\n", r.Job, when)
 	b.WriteString("- Finish or park any other job first. If a reply could be about another job, ask which.\n")
-	fmt.Fprintf(&b, "- When done, write one line on what happened to `%s`", runDonePath(r.Job, r.ID))
+	fmt.Fprintf(&b, "- When done, write the result to `%s`, as one short line for the homepage, such as \"10 added, 3 muted\"", runDonePath(r.Job, r.ID))
 	return b.String()
 }
 

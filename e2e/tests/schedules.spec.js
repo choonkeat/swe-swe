@@ -38,6 +38,7 @@ test('a job can be paused, resumed and deleted', async ({ page }) => {
   const feed = card(page, 'feed');
   await expect(feed).toContainText(/Next run: (today|tomorrow) 06:00 GMT\+8/);
   await expect(feed).toContainText('Last run: none yet');
+  await expect(feed.locator('.session-card__repo-text')).toHaveText(/^feed \S*(workspace|@)/);
   await expect(feed).not.toHaveClass(/schedule--red/);
 
   await feed.getByRole('button', { name: 'Pause' }).click();

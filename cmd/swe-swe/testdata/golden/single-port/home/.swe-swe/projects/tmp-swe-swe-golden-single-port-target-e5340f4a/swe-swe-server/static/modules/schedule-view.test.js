@@ -31,11 +31,12 @@ test('the last run', () => {
     const last = (l) => lastText({ timeZone: SG, last: { dueAt: '2026-12-31T22:00:00Z', ...l } }, now, SG);
     assert.equal(lastText({}, now, SG), 'Last run: none yet');
     assert.equal(lastText({ problem: 'prompt is missing' }, now, SG), '');
-    assert.equal(last({ state: 'done', summary: '10 added' }), 'Last run: today 06:00 GMT+8, done. 10 added');
-    assert.equal(last({ state: 'running' }), 'Last run: today 06:00 GMT+8, not finished yet');
-    assert.equal(last({ state: 'skipped', error: 'more than 2 hours late' }), 'Last run: today 06:00 GMT+8, skipped. more than 2 hours late');
+    assert.equal(last({ state: 'done', summary: '10 added' }), 'Last run: today 06:00 GMT+8 - 10 added');
+    assert.equal(last({ state: 'done' }), 'Last run: today 06:00 GMT+8 - done');
+    assert.equal(last({ state: 'running' }), 'Last run: today 06:00 GMT+8 - not finished yet');
+    assert.equal(last({ state: 'skipped', error: 'more than 2 hours late' }), 'Last run: today 06:00 GMT+8 - skipped, more than 2 hours late');
     // Said as an alert, not twice.
-    assert.equal(last({ state: 'failed', error: 'no memory' }), 'Last run: today 06:00 GMT+8, failed');
+    assert.equal(last({ state: 'failed', error: 'no memory' }), 'Last run: today 06:00 GMT+8 - failed');
 });
 
 test('alerts say what is wrong, and only then', () => {

@@ -52,9 +52,10 @@ const STATES = {
 export function lastText(job, now, mine) {
     const last = job.last;
     if (!last) return job.problem ? '' : 'Last run: none yet';
-    const text = 'Last run: ' + jobTime(last.dueAt, job.timeZone, now, mine) + ', ' + (STATES[last.state] || last.state);
-    const more = last.summary || (last.state === 'skipped' ? last.error : '');
-    return more ? text + '. ' + more : text;
+    const text = 'Last run: ' + jobTime(last.dueAt, job.timeZone, now, mine);
+    if (last.state === 'done' && last.summary) return text + ' - ' + last.summary;
+    const more = last.state === 'skipped' && last.error ? ', ' + last.error : '';
+    return text + ' - ' + (STATES[last.state] || last.state) + more;
 }
 
 /** What is wrong, as a list of sentences. */
