@@ -2763,10 +2763,7 @@ func main() {
 	if err := registerOrchestrationTools(orchMCPSrv); err != nil {
 		log.Printf("WARNING: %v", err)
 	}
-	orchHandler := mcp.NewStreamableHTTPHandler(
-		func(r *http.Request) *mcp.Server { return orchMCPSrv },
-		&mcp.StreamableHTTPOptions{Stateless: true},
-	)
+	orchHandler := newOrchestrationHandler(orchMCPSrv)
 	// mcpAuthMiddleware authenticates by the per-session key and injects the
 	// resolved caller session UUID into the request context, so create_session
 	// can inherit the calling session's git credentials (see mcp_authkey.go).
