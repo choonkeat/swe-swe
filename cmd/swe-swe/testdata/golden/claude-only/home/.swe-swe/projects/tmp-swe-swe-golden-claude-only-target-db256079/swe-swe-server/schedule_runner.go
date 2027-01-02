@@ -627,10 +627,13 @@ func (s *scheduler) message(w *groupWork, r *scheduleRun) string {
 		return ""
 	}
 	when := r.DueAt.In(j.loc).Format("2006-01-02 15:04")
+	// The first line is the only thing in the chat that tells it from a message
+	// the user typed. What is for the agent comes last, and is short.
 	var b strings.Builder
-	fmt.Fprintf(&b, "[job %s, run %s]\n", r.Job, when)
+	fmt.Fprintf(&b, "**\u23f0 Scheduled** [job %s, run %s]", r.Job, when)
 	if r.Resume {
-		b.WriteString("Sent by the swe-swe scheduler: you were cut off by a restart during this run. It is the same run, not a new one.\n\n")
+		b.WriteString(", cut off by a restart\n\n")
+		b.WriteString("You were cut off during this run. It is the same run, not a new one. ")
 		b.WriteString("Check what was finished, including the action that was in progress at that moment, before you do anything else. ")
 		if j.AfterCrash == "ask" {
 			b.WriteString("Then tell the user what was finished and what was not, and ask whether to continue. Do not continue before they answer.")
@@ -638,21 +641,20 @@ func (s *scheduler) message(w *groupWork, r *scheduleRun) string {
 			b.WriteString("Then continue from there. Do not repeat anything that already happened.")
 		}
 	} else {
-		b.WriteString("Sent by the swe-swe scheduler: the user set this job up to run at this time.\n\n")
-		b.WriteString(strings.TrimSpace(j.Prompt))
+		b.WriteString("\n\n" + strings.TrimSpace(j.Prompt))
 	}
-	b.WriteString("\n\n")
+	b.WriteString("\n\n---\nFor the agent, from the swe-swe scheduler (the user set this job up):\n")
 	if now := scheduleNow(); now.Sub(r.DueAt) > 10*time.Minute {
-		fmt.Fprintf(&b, "This run is late: it is now %s.\n", now.In(j.loc).Format("2006-01-02 15:04"))
+		fmt.Fprintf(&b, "- This run is late: it is now %s.\n", now.In(j.loc).Format("2006-01-02 15:04"))
 	}
 	for _, old := range w.runs[r.Job] {
 		if old.open() && old != r && old.SentAt.Before(r.SentAt) {
-			fmt.Fprintf(&b, "The run of %s was never marked done. Deal with what is left of it together with this one.\n", old.DueAt.In(j.loc).Format("2006-01-02 15:04"))
+			fmt.Fprintf(&b, "- The run of %s was never marked done. Deal with what is left of it together with this one.\n", old.DueAt.In(j.loc).Format("2006-01-02 15:04"))
 		}
 	}
-	fmt.Fprintf(&b, "Start every message to the user about this run with [%s %s].\n", r.Job, when)
-	b.WriteString("If you are in the middle of another job, finish or park that one first. If a reply could belong to more than one job, ask which.\n")
-	fmt.Fprintf(&b, "When the run is finished, write one line that says what happened to this file: %s", runDonePath(r.Job, r.ID))
+	fmt.Fprintf(&b, "- Start each message about this run with [%s %s].\n", r.Job, when)
+	b.WriteString("- Finish or park any other job first. If a reply could be about another job, ask which.\n")
+	fmt.Fprintf(&b, "- When done, write one line on what happened to `%s`", runDonePath(r.Job, r.ID))
 	return b.String()
 }
 

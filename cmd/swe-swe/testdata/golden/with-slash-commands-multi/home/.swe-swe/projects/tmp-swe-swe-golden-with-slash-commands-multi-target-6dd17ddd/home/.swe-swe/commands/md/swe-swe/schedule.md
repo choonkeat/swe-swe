@@ -77,6 +77,6 @@ Say what will run, when it runs next (with the time zone), and that the
 
 ## If you ARE the scheduled run
 
-Your message starts with `[job <name>, run <time>]` and says which `.done` file to
+Your message starts with a clock and `Scheduled [job <name>, run <time>]` and says which `.done` file to
 write when you are finished. Write one line there, such as `10 added, 3 muted`. The
 user sees it on the homepage.

@@ -54,7 +54,7 @@ func newScheduleBox(t *testing.T, now string) *scheduleBox {
 			}
 			m := args.(map[string]string)
 			// With a sender the agent takes it for another agent's and declines.
-			if len(m) != 1 || !strings.Contains(m["text"], "Sent by the swe-swe scheduler") {
+			if len(m) != 1 || !strings.Contains(m["text"], "from the swe-swe scheduler") {
 				t.Errorf("message = %v", m)
 			}
 			b.sent = append(b.sent, m["text"])
@@ -200,7 +200,7 @@ func TestScheduleRunsAJobOnce(t *testing.T) {
 	b.tickAt("2027-01-01T06:00:10Z")
 	b.expect("due", 1, 1)
 	const id = "2027-01-01T0600+0000"
-	for _, want := range []string{"[job feed, run 2027-01-01 06:00]\n", "do feed", "the user set this job up", "[feed 2027-01-01 06:00]", runDonePath("feed", id)} {
+	for _, want := range []string{"**\u23f0 Scheduled** [job feed, run 2027-01-01 06:00]\n\ndo feed\n", "do feed", "the user set this job up", "[feed 2027-01-01 06:00]", runDonePath("feed", id)} {
 		if !strings.Contains(b.sent[0], want) {
 			t.Errorf("message lacks %q:\n%s", want, b.sent[0])
 		}

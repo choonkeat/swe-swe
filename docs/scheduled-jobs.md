@@ -9,7 +9,7 @@ and can run, pause or delete it.
 
 1. swe-swe-server looks at the jobs every 30 seconds.
 2. It sends the job's prompt as a chat message that starts with
-   `[job <name>, run <time>]`. Jobs with the same repo, branch, model and flags
+   a clock and `Scheduled [job <name>, run <time>]`. Jobs with the same repo, branch, model and flags
    share one session, which swe-swe starts when it is needed. The first run of a new
    day gets a fresh one, unless a run is unfinished or you have the session open.
 3. When the agent is finished it writes a line to the run's `.done` file. The
