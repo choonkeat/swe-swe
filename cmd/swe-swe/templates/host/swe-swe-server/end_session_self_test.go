@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"net/http"
 	"net/http/httptest"
 	"testing"
 
@@ -21,11 +20,7 @@ func endSessionSelfHarness(t *testing.T, sid string) *mcp.ClientSession {
 	if err := registerOrchestrationTools(srv); err != nil {
 		t.Fatalf("registerOrchestrationTools: %v", err)
 	}
-	handler := mcp.NewStreamableHTTPHandler(
-		func(r *http.Request) *mcp.Server { return srv },
-		&mcp.StreamableHTTPOptions{Stateless: true},
-	)
-	ts := httptest.NewServer(mcpAuthMiddleware(handler))
+	ts := httptest.NewServer(mcpAuthMiddleware(newOrchestrationHandler(srv)))
 	t.Cleanup(ts.Close)
 
 	client := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "0"}, nil)
