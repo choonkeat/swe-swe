@@ -1127,6 +1127,14 @@
         /* The panes toggle parts with the hidden attribute; the display rules
            above must not resurrect them. */
         .settings-env [hidden] { display: none !important; }
+        /* Scheduled jobs (schedules.js) */
+        #schedules[hidden], #schedules [hidden] { display: none !important; }
+        .schedule--red { border-color: #ef4444; }
+        .schedule__line { margin: 8px 0 0; font-size: 13px; color: var(--text-secondary); overflow-wrap: anywhere; }
+        .schedule__alert { margin: 8px 0 0; font-size: 13px; color: #ef4444; overflow-wrap: anywhere; }
+        .schedule .session-card__actions { margin-top: 14px; flex-wrap: wrap; }
+        .schedule .session-card__actions .btn-view { min-height: 36px; font-family: inherit; font-weight: 500; }
+
         /* Team portal: Settings section and homepage list */
         #portal-pane [hidden], #team-sessions[hidden], #team-recordings[hidden], #team-recordings [hidden] { display: none !important; }
         .portal__label {
@@ -3185,6 +3193,22 @@
             </section>
             </div>
 
+            <!-- Scheduled jobs; filled and shown by schedules.js only when
+                 there are any. -->
+            <section class="sessions-section" id="schedules" aria-labelledby="schedules-title" hidden>
+                <div class="section-header">
+                    <div class="section-header__left">
+                        <svg class="section-header__icon" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                            <circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="2"/>
+                            <path d="M12 7V12L15 14" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+                        </svg>
+                        <h2 class="section-header__title" id="schedules-title">Scheduled</h2>
+                    </div>
+                </div>
+                <p class="schedule__alert" id="schedules-alert" role="status" hidden></p>
+                <div class="sessions-list" id="schedules-list"></div>
+            </section>
+
             <!-- Sessions other machines share on the team portal; filled and
                  shown by portal.js only when a portal is set up. -->
             <section class="sessions-section" id="team-sessions" hidden>
@@ -3352,6 +3376,7 @@
     <script type="module" src="/homepage-preview-link.js"></script>
     <script type="module" src="/settings-gear.js"></script>
     <script type="module" src="/portal.js"></script>
+    <script type="module" src="/schedules.js"></script>
     <script type="module" src="/secrets.js"></script>
     <script type="module" src="/theme-mode.js"></script>
     <script type="module" src="/homepage-theme.js"></script>

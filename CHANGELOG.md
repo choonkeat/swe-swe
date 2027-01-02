@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## Unreleased
+
+### Features
+
+- **Scheduled jobs**: ask an agent to do something at set times, and it keeps running across restarts and crashes, with a list on the homepage.
+
 ## v2.51.0 - Name Tags
 
 ### Features

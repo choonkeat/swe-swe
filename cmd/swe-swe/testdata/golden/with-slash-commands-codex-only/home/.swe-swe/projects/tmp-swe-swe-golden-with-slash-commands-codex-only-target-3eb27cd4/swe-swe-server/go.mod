@@ -17,6 +17,8 @@ require (
 	github.com/hinshun/vt10x v0.0.0-20220301184237-5011da428d02
 )
 
+require github.com/robfig/cron/v3 v3.0.1
+
 require golang.org/x/text v0.21.0
 
 require golang.org/x/crypto v0.32.0
