@@ -4,6 +4,8 @@ import { test, expect } from './_helpers/reaper.js';
 // The homepage's Scheduled list. Jobs are files that agents write, so the test
 // writes them in the container the same way.
 
+test.use({ timezoneId: 'Asia/Singapore' });
+
 const DIR = '/home/app/.swe-swe/schedules';
 
 function inContainer(script) {
@@ -34,14 +36,16 @@ test('a job can be paused, resumed and deleted', async ({ page }) => {
   writeJob('feed', {});
   await page.goto('/');
   const feed = card(page, 'feed');
-  await expect(feed).toContainText(/Next run (today|tomorrow) 06:00, Singapore time/);
+  await expect(feed).toContainText(/Next run: (today|tomorrow) 06:00 GMT\+8/);
+  await expect(feed).toContainText('Last run: none yet');
+  await expect(feed.locator('.session-card__repo-text')).toHaveText(/^feed \S*(workspace|@)/);
   await expect(feed).not.toHaveClass(/schedule--red/);
 
   await feed.getByRole('button', { name: 'Pause' }).click();
-  await expect(feed).toContainText('Paused');
+  await expect(feed).toContainText('Next run: paused');
   expect(JSON.parse(inContainer(`cat ${DIR}/jobs/feed.json`))).toMatchObject({ paused: true, prompt: 'say hi' });
   await feed.getByRole('button', { name: 'Resume' }).click();
-  await expect(feed).toContainText('Next run');
+  await expect(feed).toContainText(/Next run: (today|tomorrow)/);
 
   page.once('dialog', (d) => d.dismiss());
   await feed.getByRole('button', { name: 'Delete' }).click();
@@ -68,7 +72,7 @@ test('run now: the run shows, also why it cannot start', async ({ page }) => {
   // Refused until the server has taken up running jobs, 5 seconds after its start.
   await expect(async () => {
     await card(page, 'feed').getByRole('button', { name: 'Run now' }).click();
-    await expect(card(page, 'feed')).toContainText('Last run today', { timeout: 2000 });
+    await expect(card(page, 'feed')).toContainText('Last run: today', { timeout: 2000 });
   }).toPass({ timeout: 20_000 });
   await expect(card(page, 'feed')).toContainText('There is no folder /no/such/folder', { ignoreCase: true, timeout: 20_000 });
 });

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -102,5 +103,28 @@ func TestSchedulesAPIActions(t *testing.T) {
 	post("/feed/delete", 404)
 	if got := listSchedules(t); len(got) != 0 {
 		t.Errorf("left: %v", got)
+	}
+}
+
+// The cards name a repo the way the session and recording cards do.
+func TestScheduleRepoLabel(t *testing.T) {
+	repo := filepath.Join(t.TempDir(), "workspace")
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main", repo},
+		{"-C", repo, "remote", "add", "origin", "https://github.com/ann/app.git"},
+		{"-C", repo, "-c", "user.name=t", "-c", "user.email=t@t.test", "commit", "-q", "--allow-empty", "-m", "x"},
+	} {
+		if out, err := exec.Command("git", args...).CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	if got := scheduleRepoLabel(repo, ""); got != "ann/app@main" {
+		t.Errorf("no branch: %q", got)
+	}
+	if got := scheduleRepoLabel(repo, "fix/side"); got != "ann/app@fix/side" {
+		t.Errorf("branch: %q", got)
+	}
+	if got := scheduleRepoLabel(t.TempDir()+"/plain", ""); got != "plain" {
+		t.Errorf("no git: %q", got)
 	}
 }

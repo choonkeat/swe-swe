@@ -4,30 +4,38 @@
  * @module schedule-view
  */
 
-/** "Tomorrow 06:00": a time as it is in the job's own time zone. */
-export function jobTime(iso, timeZone, now = new Date()) {
+/** The time zone this browser is set to. */
+const browserZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+
+const clock = (at, timeZone) => new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+
+/** "GMT+8", as it is at that moment: it moves with daylight saving. */
+function offset(at, timeZone) {
+    const part = new Intl.DateTimeFormat('en-GB', { timeZone, timeZoneName: 'shortOffset' }).formatToParts(at).find((p) => p.type === 'timeZoneName');
+    return /^GMT(\+0)?$/.test(part.value) ? 'UTC' : part.value; // browsers differ
+}
+
+/**
+ * "tomorrow 06:00 GMT+8", in the reader's own time zone. If the job keeps
+ * another one, its time there follows: "today 23:00 UTC (07:00 Asia/Singapore)".
+ */
+export function jobTime(iso, timeZone, now = new Date(), mine = browserZone()) {
     const at = new Date(iso);
-    const day = (d) => new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-    const clock = new Intl.DateTimeFormat('en-GB', { timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(at);
+    const day = (d) => new Intl.DateTimeFormat('en-CA', { timeZone: mine, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
     // Whole days apart on the calendar, whatever the clocks do.
     const apart = Math.round((Date.parse(day(at)) - Date.parse(day(now))) / 86400000);
     const names = { '-1': 'yesterday', 0: 'today', 1: 'tomorrow' };
-    const date = names[apart] || new Intl.DateTimeFormat('en-GB', { timeZone, weekday: 'short', day: 'numeric', month: 'short' }).format(at);
-    return date + ' ' + clock;
-}
-
-/** "Asia/Singapore" -> "Singapore time". */
-export function zoneName(timeZone) {
-    if (!timeZone || timeZone === 'UTC') return 'UTC';
-    return timeZone.split('/').pop().replace(/_/g, ' ') + ' time';
+    const date = names[apart] || new Intl.DateTimeFormat('en-GB', { timeZone: mine, weekday: 'short', day: 'numeric', month: 'short' }).format(at);
+    const there = timeZone && offset(at, timeZone) !== offset(at, mine) ? ' (' + clock(at, timeZone) + ' ' + timeZone + ')' : '';
+    return date + ' ' + clock(at, mine) + ' ' + offset(at, mine) + there;
 }
 
 /** When it runs next. */
-export function nextText(job, now) {
-    if (job.problem) return 'Not running: its file has a mistake';
-    if (job.paused) return 'Paused';
-    if (!job.next) return 'No next run';
-    return 'Next run ' + jobTime(job.next, job.timeZone, now) + ', ' + zoneName(job.timeZone);
+export function nextText(job, now, mine) {
+    if (job.problem) return 'Next run: none, its file has a mistake';
+    if (job.paused) return 'Next run: paused';
+    if (!job.next) return 'Next run: none';
+    return 'Next run: ' + jobTime(job.next, job.timeZone, now, mine);
 }
 
 const STATES = {
@@ -40,13 +48,14 @@ const STATES = {
     closed: 'session ended before it was marked done',
 };
 
-/** What became of the last run, '' if there was none. */
-export function lastText(job, now) {
+/** What became of the last run. */
+export function lastText(job, now, mine) {
     const last = job.last;
-    if (!last) return '';
-    const text = 'Last run ' + jobTime(last.dueAt, job.timeZone, now) + ': ' + (STATES[last.state] || last.state);
-    const more = last.summary || (last.state === 'skipped' ? last.error : '');
-    return more ? text + '. ' + more : text;
+    if (!last) return job.problem ? '' : 'Last run: none yet';
+    const text = 'Last run: ' + jobTime(last.dueAt, job.timeZone, now, mine);
+    if (last.state === 'done' && last.summary) return text + ' - ' + last.summary;
+    const more = last.state === 'skipped' && last.error ? ', ' + last.error : '';
+    return text + ' - ' + (STATES[last.state] || last.state) + more;
 }
 
 /** What is wrong, as a list of sentences. */
@@ -58,10 +67,10 @@ export function alerts(job) {
         .map((s) => s[0].toUpperCase() + s.slice(1) + '.');
 }
 
-/** Where it runs: folder, worktree, model. */
+/** Where it runs: repo@branch and model. */
 export function whereText(job) {
-    if (!job.repo) return '';
-    return [job.repo + (job.branch ? '@' + job.branch : ''), job.model].filter(Boolean).join(', ');
+    if (!job.where) return '';
+    return [job.where, job.model].filter(Boolean).join(', ');
 }
 
 /** The question before a job is deleted. */

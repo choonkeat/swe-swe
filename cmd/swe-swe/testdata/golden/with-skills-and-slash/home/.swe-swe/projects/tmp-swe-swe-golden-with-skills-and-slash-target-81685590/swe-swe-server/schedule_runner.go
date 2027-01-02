@@ -592,10 +592,7 @@ func (s *scheduler) openSession(w *groupWork, old *scheduleGroup, first *schedul
 	if info, err := os.Stat(p.RepoPath); err != nil || !info.IsDir() {
 		return nil, fmt.Errorf("there is no folder %s", p.RepoPath)
 	}
-	p.Name = "Scheduled jobs " + deriveDefaultSessionName(p.RepoPath)
-	if p.Branch != "" {
-		p.Name = "Scheduled jobs " + filepath.Base(p.RepoPath) + "@" + p.Branch
-	}
+	p.Name = "Scheduled jobs " + scheduleRepoLabel(p.RepoPath, p.Branch)
 	if resume && old != nil {
 		p.WorkDir, p.ExtraArgs = old.WorkDir, buildForkResumeArgs(p.Assistant, p.ExtraArgs, old.AgentSessionID)
 		if _, err := os.Stat(old.ChatLogPath); err == nil {
@@ -654,7 +651,7 @@ func (s *scheduler) message(w *groupWork, r *scheduleRun) string {
 	}
 	fmt.Fprintf(&b, "- Start each message about this run with [%s %s].\n", r.Job, when)
 	b.WriteString("- Finish or park any other job first. If a reply could be about another job, ask which.\n")
-	fmt.Fprintf(&b, "- When done, write one line on what happened to `%s`", runDonePath(r.Job, r.ID))
+	fmt.Fprintf(&b, "- When done, write the result to `%s`, as one short line for the homepage, such as \"10 added, 3 muted\"", runDonePath(r.Job, r.ID))
 	return b.String()
 }
 

@@ -33,7 +33,7 @@ type scheduleView struct {
 	Name     string           `json:"name"`
 	Prompt   string           `json:"prompt,omitempty"`
 	Repo     string           `json:"repo,omitempty"`
-	Branch   string           `json:"branch,omitempty"`
+	Where    string           `json:"where,omitempty"` // "owner/repo@branch", as on the session cards
 	Model    string           `json:"model,omitempty"`
 	Cron     string           `json:"cron,omitempty"`
 	TimeZone string           `json:"timeZone,omitempty"`
@@ -55,7 +55,7 @@ func scheduleList() ([]scheduleView, error) {
 	now := scheduleNow()
 	list := []scheduleView{}
 	for name, j := range jobs {
-		v := scheduleView{Name: name, Prompt: j.Prompt, Repo: j.RepoPath, Branch: j.Branch, Model: j.Model, Cron: j.Cron, TimeZone: j.TimeZone, Paused: j.Paused}
+		v := scheduleView{Name: name, Prompt: j.Prompt, Repo: j.RepoPath, Where: scheduleRepoLabel(j.RepoPath, j.Branch), Model: j.Model, Cron: j.Cron, TimeZone: j.TimeZone, Paused: j.Paused}
 		var st scheduleStatus
 		if err := readJSONFile(statusPath(name), &st); err == nil {
 			v.Note = st.Note
@@ -93,6 +93,17 @@ func scheduleList() ([]scheduleView, error) {
 	}
 	sort.Slice(list, func(a, b int) bool { return list[a].Name < list[b].Name })
 	return list, nil
+}
+
+// scheduleRepoLabel is "owner/repo@branch", named like any other session's repo.
+// Without a branch of its own, a job runs on whatever the repo has checked out.
+func scheduleRepoLabel(repoPath, branch string) string {
+	label := portalRepoLabels.get(repoPath)
+	if branch != "" {
+		label, _, _ = strings.Cut(label, "@")
+		label += "@" + branch
+	}
+	return label
 }
 
 func scheduleRunURL(r *scheduleRun) string {
