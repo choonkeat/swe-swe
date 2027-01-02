@@ -121,6 +121,10 @@ echo -e "${GREEN}[ok] Created Claude MCP configuration${NC}"
 # surface the user is actually looking at. Same agent-chat gating;
 # SWE_ALLOW_ARTIFACTS=1 opts out.
 #
+# Schedule guard: CronCreate, Claude's own scheduler, loses its jobs when the
+# session ends. Repeated jobs at a set hour are sent to /swe-swe:schedule.
+# SWE_ALLOW_CRONCREATE=1 opts out.
+#
 # Stop guard (same philosophy at turn-end): in an agent-chat session plain
 # response text is invisible, so a turn that ends without any user-visible
 # send looks like a crash. The Stop hook blocks the FIRST silent stop of a
@@ -148,6 +152,10 @@ cat > /home/app/.claude/hooks/swe-swe-artifact-guard.sh << 'ARTIFACTGUARDEOF'
 {{ARTIFACT_GUARD_SCRIPT}}
 ARTIFACTGUARDEOF
 chmod +x /home/app/.claude/hooks/swe-swe-artifact-guard.sh
+cat > /home/app/.claude/hooks/swe-swe-schedule-guard.sh << 'SCHEDULEGUARDEOF'
+{{SCHEDULE_GUARD_SCRIPT}}
+SCHEDULEGUARDEOF
+chmod +x /home/app/.claude/hooks/swe-swe-schedule-guard.sh
 cat > /home/app/.claude/hooks/swe-swe-chat-wake.sh << 'CHATWAKEEOF'
 {{CHAT_WAKE_SCRIPT}}
 CHATWAKEEOF
@@ -172,6 +180,15 @@ cat > /tmp/swe-claude-settings.json << 'SETTINGSEOF'
           {
             "type": "command",
             "command": "/home/app/.claude/hooks/swe-swe-artifact-guard.sh"
+          }
+        ]
+      },
+      {
+        "matcher": "CronCreate",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "/home/app/.claude/hooks/swe-swe-schedule-guard.sh"
           }
         ]
       }
@@ -226,12 +243,12 @@ cat > /tmp/swe-claude-settings.json << 'SETTINGSEOF'
 SETTINGSEOF
 if [ -s "$CLAUDE_SETTINGS" ] && command -v jq >/dev/null 2>&1; then
   # Merge idempotently into existing settings: drop any prior AskUserQuestion
-  # matcher, any prior artifact-guard entry (matched by command, so an old or
+  # matcher, any prior artifact-guard or schedule-guard entry (matched by command, so an old or
   # hand-widened matcher is replaced too) and any prior swe-swe-stop-guard
   # or swe-swe-chat-wake entry, append ours, preserve every other key and hook entry.
   TMP_SETTINGS=$(mktemp)
   if jq --slurpfile add /tmp/swe-claude-settings.json \
-       '.hooks.PreToolUse = (((.hooks.PreToolUse // []) | map(select(.matcher != "AskUserQuestion" and (((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-artifact-guard") | not)))) + ($add[0].hooks.PreToolUse)) | .hooks.Stop = (((.hooks.Stop // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-stop-guard") or contains("swe-swe-chat-wake")) | not))) + ($add[0].hooks.Stop)) | reduce ("SessionStart", "PostToolUse") as $ev (.; .hooks[$ev] = (((.hooks[$ev] // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-chat-wake") | not))) + ($add[0].hooks[$ev])))' \
+       '.hooks.PreToolUse = (((.hooks.PreToolUse // []) | map(select(.matcher != "AskUserQuestion" and (((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-artifact-guard") or contains("swe-swe-schedule-guard")) | not)))) + ($add[0].hooks.PreToolUse)) | .hooks.Stop = (((.hooks.Stop // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | (contains("swe-swe-stop-guard") or contains("swe-swe-chat-wake")) | not))) + ($add[0].hooks.Stop)) | reduce ("SessionStart", "PostToolUse") as $ev (.; .hooks[$ev] = (((.hooks[$ev] // []) | map(select(((.hooks // []) | map(.command // "") | join(" ")) | contains("swe-swe-chat-wake") | not))) + ($add[0].hooks[$ev])))' \
        "$CLAUDE_SETTINGS" > "$TMP_SETTINGS" 2>/dev/null; then
     mv "$TMP_SETTINGS" "$CLAUDE_SETTINGS"
   else
@@ -241,13 +258,13 @@ if [ -s "$CLAUDE_SETTINGS" ] && command -v jq >/dev/null 2>&1; then
   fi
 elif [ -s "$CLAUDE_SETTINGS" ]; then
   # File exists but jq is unavailable: do not risk clobbering it.
-  echo -e "${YELLOW}[warn] jq unavailable; left existing ~/.claude/settings.json untouched (AskUserQuestion/Artifact guards not installed)${NC}"
+  echo -e "${YELLOW}[warn] jq unavailable; left existing ~/.claude/settings.json untouched (AskUserQuestion/Artifact/CronCreate guards not installed)${NC}"
 else
   cp /tmp/swe-claude-settings.json "$CLAUDE_SETTINGS"
 fi
 rm -f /tmp/swe-claude-settings.json
 {{CHOWN_CLAUDE}}
-echo -e "${GREEN}[ok] Installed AskUserQuestion + Artifact + silent-stop guard hooks${NC}"
+echo -e "${GREEN}[ok] Installed AskUserQuestion + Artifact + CronCreate + silent-stop guard hooks${NC}"
 # {{ENDIF}}
 
 # {{IF PI}}

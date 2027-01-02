@@ -5,6 +5,9 @@ Ask an agent to do something at set times ("every day at 6am, ..."), or run
 restart or crash of swe-swe. The **Scheduled** list on the homepage shows every job
 and can run, pause or delete it.
 
+If Claude reaches for its own scheduler for a repeated job at a set hour, swe-swe
+stops it and points it here. That one forgets its jobs when the session ends.
+
 ## What happens when a job is due
 
 1. swe-swe-server looks at the jobs every 30 seconds.

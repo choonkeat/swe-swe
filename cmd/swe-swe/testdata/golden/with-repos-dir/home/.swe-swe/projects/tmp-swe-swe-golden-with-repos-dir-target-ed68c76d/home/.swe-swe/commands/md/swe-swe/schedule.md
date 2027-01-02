@@ -1,5 +1,5 @@
 ---
-description: Create, change, pause or delete a scheduled job that survives reboots and crashes
+description: Scheduled jobs that survive reboots and crashes. Use whenever the user wants something done at a set time or again and again (every day, each week, remind me every Friday), and to change, pause or delete such a job. Use this, not CronCreate, /loop or /schedule.
 ---
 
 Manage swe-swe's scheduled jobs: $ARGUMENTS

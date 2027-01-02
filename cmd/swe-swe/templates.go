@@ -9,7 +9,7 @@ import (
 
 // Claude hook guard scripts, single-sourced here so the container entrypoint
 // (via {{STOP_GUARD_SCRIPT}}/{{ASK_GUARD_SCRIPT}}/{{ARTIFACT_GUARD_SCRIPT}}/
-// {{CHAT_WAKE_SCRIPT}} placeholders) and dockerless init (writeDockerlessHooks) can never drift
+// {{SCHEDULE_GUARD_SCRIPT}}/{{CHAT_WAKE_SCRIPT}} placeholders) and dockerless init (writeDockerlessHooks) can never drift
 // apart.
 //
 //go:embed hook-scripts/swe-swe-stop-guard.sh
@@ -20,6 +20,9 @@ var askGuardScript string
 
 //go:embed hook-scripts/swe-swe-artifact-guard.sh
 var artifactGuardScript string
+
+//go:embed hook-scripts/swe-swe-schedule-guard.sh
+var scheduleGuardScript string
 
 //go:embed hook-scripts/swe-swe-chat-wake.sh
 var chatWakeScript string
@@ -1041,6 +1044,9 @@ su -s /bin/bash app -c "$(declare -f claude_mcp_setup); claude_mcp_setup"`
 		}
 		if strings.Contains(line, "{{ARTIFACT_GUARD_SCRIPT}}") {
 			line = strings.ReplaceAll(line, "{{ARTIFACT_GUARD_SCRIPT}}", strings.TrimRight(artifactGuardScript, "\n"))
+		}
+		if strings.Contains(line, "{{SCHEDULE_GUARD_SCRIPT}}") {
+			line = strings.ReplaceAll(line, "{{SCHEDULE_GUARD_SCRIPT}}", strings.TrimRight(scheduleGuardScript, "\n"))
 		}
 
 		if strings.Contains(line, "{{CHAT_WAKE_SCRIPT}}") {
