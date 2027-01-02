@@ -226,6 +226,8 @@ details.how > summary:hover { color: var(--text-primary); }
   color: var(--text-secondary);
 }
 
+.consequence p + p { margin-top: 0.4rem; }
+
 .consequence b, .warn b { color: var(--text-primary); }
 
 .warn {
@@ -687,6 +689,23 @@ code { font-family: var(--mono); color: var(--text-primary); }
       <p id="version-note-text">Needs swe-swe 2.38.0 or newer.</p>
     </div>
 
+    <div class="q" style="border-top:none;padding-top:0;">
+      <div class="q-head">
+        <input type="checkbox" id="c-keep-running">
+        <div>
+          <label class="q-label" for="c-keep-running">Keep it running, and upgrade on every restart</label>
+          <div class="q-sub">For a machine that is always on. Each restart ends all sessions.</div>
+          <div class="consequence" id="keep-running-yes" hidden>
+            <p id="keep-docker"><b>To upgrade:</b> run <code>npx -y swe-swe@latest down</code> in the project folder, in another terminal. "Shut down server" in Settings only restarts the same version.</p>
+            <p id="keep-host"><b>To upgrade:</b> press "Shut down server" in Settings. It comes back by itself, on the newest version.</p>
+            <p id="keep-tunnel"><b>Tunnel:</b> paste your tunnel lines again after each restart.</p>
+            <p><b>To stop:</b> press Ctrl-C. If it says it is restarting, press it again.</p>
+            <p>Closing the terminal or restarting the machine ends the loop. To survive that, use systemd or similar instead.</p>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div class="code-block"><button class="copy-btn" type="button" aria-label="Copy">Copy</button><pre><code id="script-out"></code></pre></div>
 
     <div class="pw-line">
@@ -847,7 +866,8 @@ code { font-family: var(--mono); color: var(--text-primary); }
     browserNoInbound: false,
     mcpOk: true,
     reach: 'anyport',
-    wildcardDomain: ''
+    wildcardDomain: '',
+    keepRunning: false
   };
 
 
@@ -860,7 +880,8 @@ code { font-family: var(--mono); color: var(--text-primary); }
   var HASH_FIELDS = {
     have: 'have', agents: 'agents', node: 'node', browserTools: 'tools',
     browserFallback: 'fallback', browserAddr: 'addr', browserNoInbound: 'noinbound',
-    mcpOk: 'mcp', reach: 'reach', wildcardDomain: 'domain'
+    mcpOk: 'mcp', reach: 'reach', wildcardDomain: 'domain',
+    keepRunning: 'keep'
   };
   var DEFAULTS = JSON.parse(JSON.stringify(state));
 
@@ -1011,7 +1032,44 @@ code { font-family: var(--mono); color: var(--text-primary); }
     return [npxAlias()];
   }
 
+  // The same commands as handScript, with `swe-swe up` in a loop. npx is
+  // spelled out rather than aliased, so this also works saved as a script.
+  function loopScript() {
+    var noNode = hostRuntime() && !state.node;
+    var cmd = noNode ? 'swe-swe' : 'npx -y swe-swe@latest';
+    var lines = noNode ? firstLines() : [];
+    if (installsBrowserTools()) lines.push(APT_LINE);
+    if (lines.length) lines.push('');
+    lines.push('# cd /path/to/project');
+    var env = ["SWE_SWE_PASSWORD='" + state.password + "'"];
+    var up = cmd + ' up';
+    if (!ordinary()) {
+      lines.push(cmd + ' init ' + initFlags());
+      lines.push('');
+      env = envPairs();
+      // init marks the setup as this version, so `up` sees nothing to upgrade
+      // and would start the image already built by an older one.
+      if (!hostRuntime()) up += ' --build';
+    }
+    // Only read with Docker; without it `up` always runs its own version.
+    if (!hostRuntime()) env.push('SWE_SWE_AUTO_UPGRADE=1');
+    env.forEach(function(pair) { lines.push('export ' + pair); });
+    if (ordinary()) lines.push('', '# then open http://localhost:1977');
+    lines.push('while true; do');
+    lines.push('  ' + up);
+    // Ctrl-C may not end the loop: when swe-swe handles it and exits by itself,
+    // the shell carries on. A Ctrl-C during the sleep always ends it.
+    lines.push("  echo 'Restarting in 10 seconds. Press Ctrl-C now to stop.'");
+    lines.push('  sleep 10');
+    // npx fetches the newest version itself. If this download fails, the next
+    // round starts the copy already installed.
+    if (noNode) lines.push('  ' + installSh());
+    lines.push('done');
+    return lines.join('\n');
+  }
+
   function handScript() {
+    if (state.keepRunning) return loopScript();
     if (ordinary()) return plainScript();
     var lines = firstLines();
     if (installsBrowserTools()) lines.push(APT_LINE);
@@ -1035,7 +1093,7 @@ code { font-family: var(--mono); color: var(--text-primary); }
   }
 
   function scriptNote() {
-    return ordinary() ? 'Everything left as it is, so these are the ordinary instructions.' : '';
+    return ordinary() && !state.keepRunning ? 'Everything left as it is, so these are the ordinary instructions.' : '';
   }
 
   // ---------- Rendering ----------
@@ -1108,6 +1166,10 @@ code { font-family: var(--mono); color: var(--text-primary); }
     el('version-note-text').textContent = onePortOnly()
       ? 'Needs swe-swe 2.39.0 or newer.'
       : 'Needs swe-swe 2.38.0 or newer.';
+    el('keep-running-yes').hidden = !state.keepRunning;
+    el('keep-docker').hidden = hostRuntime();
+    el('keep-host').hidden = !hostRuntime();
+    el('keep-tunnel').hidden = !needsTunnel();
     el('script-out').textContent = handScript();
     el('script-note').textContent = scriptNote();
     el('script-note').hidden = !scriptNote();
@@ -1136,6 +1198,7 @@ code { font-family: var(--mono); color: var(--text-primary); }
     el('c-browser-noinbound').checked = state.browserNoInbound;
     el('c-browser-addr').value = state.browserAddr;
     el('c-wildcard-domain').value = state.wildcardDomain;
+    el('c-keep-running').checked = state.keepRunning;
   }
 
   // ---------- Wiring ----------
@@ -1163,6 +1226,8 @@ code { font-family: var(--mono); color: var(--text-primary); }
   el('c-browser-noinbound').addEventListener('change', function() { state.browserNoInbound = this.checked; render(); });
   el('c-browser-addr').addEventListener('input', function() { state.browserAddr = this.value; render(); });
   el('c-wildcard-domain').addEventListener('input', function() { state.wildcardDomain = this.value; render(); });
+
+  el('c-keep-running').addEventListener('change', function() { state.keepRunning = this.checked; render(); });
 
   Array.prototype.forEach.call(document.querySelectorAll('input[name="browser-fallback"]'), function(r) {
     r.addEventListener('change', function() { if (this.checked) { state.browserFallback = this.value; render(); } });

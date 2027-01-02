@@ -317,3 +317,174 @@ test('the init line can be run again and again', async (t) => {
     assert.match(initLine, /--single-port/, 'the answers still ride along');
     await page.close();
 });
+
+// "Keep it running" wraps `swe-swe up` in a loop. Unticked, the page must give
+// exactly the script it gave before the box existed.
+const KEEP = '#c-keep-running';
+const LOOP_MESSAGE = "  echo 'Restarting in 10 seconds. Press Ctrl-C now to stop.'";
+
+async function maskedScript(page) {
+    const { script } = await snapshot(page);
+    return script.replace(/SWE_SWE_PASSWORD='[A-Za-z0-9]+'/, "SWE_SWE_PASSWORD='PW'").split('\n');
+}
+
+async function keepHelp(page) {
+    return page.evaluate(() => document.getElementById('keep-running-yes').innerText);
+}
+
+test('keep running: unticked by default, and unticking gives the old script back', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    assert.strictEqual(await page.isChecked(KEEP), false);
+    assert.deepStrictEqual(await maskedScript(page), [
+        "alias swe-swe='npx -y swe-swe@latest'",
+        '# cd /path/to/project',
+        "SWE_SWE_PASSWORD='PW' swe-swe up",
+        '',
+        '# then open http://localhost:1977',
+    ]);
+    assert.strictEqual(await page.isVisible('#keep-running-yes'), false);
+
+    for (const have of ['#have-docker', '#have-agents']) {
+        await page.click(have);
+        await pick(page, 'oneport');
+        const before = await maskedScript(page);
+        assert.ok(!before.join('\n').includes('while true'));
+        await page.check(KEEP);
+        assert.ok((await maskedScript(page)).join('\n').includes('while true'));
+        await page.uncheck(KEEP);
+        assert.deepStrictEqual(await maskedScript(page), before);
+    }
+    await page.close();
+});
+
+test('keep running, Docker, nothing else changed', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    await page.check(KEEP);
+    assert.deepStrictEqual(await maskedScript(page), [
+        '# cd /path/to/project',
+        "export SWE_SWE_PASSWORD='PW'",
+        'export SWE_SWE_AUTO_UPGRADE=1',
+        '',
+        '# then open http://localhost:1977',
+        'while true; do',
+        '  npx -y swe-swe@latest up',
+        LOOP_MESSAGE,
+        '  sleep 10',
+        'done',
+    ]);
+    assert.strictEqual((await snapshot(page)).note, '', 'no longer the ordinary instructions');
+    await page.close();
+});
+
+// init stamps the new version on the config, so after a re-run `up` sees
+// nothing to upgrade and would start the old image. --build covers that.
+test('keep running, Docker with flags: init once before the loop, up builds', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    await pick(page, 'oneport');
+    await page.check(KEEP);
+    assert.deepStrictEqual(await maskedScript(page), [
+        '# cd /path/to/project',
+        'npx -y swe-swe@latest init --single-port --previous-init-flags=ignore',
+        '',
+        "export SWE_SWE_PASSWORD='PW'",
+        'export SWE_PORT=1977',
+        'export SWE_SWE_AUTO_UPGRADE=1',
+        'while true; do',
+        '  npx -y swe-swe@latest up --build',
+        LOOP_MESSAGE,
+        '  sleep 10',
+        'done',
+    ]);
+    await page.close();
+});
+
+test('keep running, no Docker, Node, a browser elsewhere', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    await page.click('#have-agents');
+    await page.uncheck('#c-browsertools');
+    await page.check('input[name="browser-fallback"][value="remote"]');
+    await page.check('#c-browser-noinbound');
+    const other = await page.textContent('#other-machine-script');
+    await page.check(KEEP);
+    assert.deepStrictEqual(await maskedScript(page), [
+        '# cd /path/to/project',
+        'npx -y swe-swe@latest init --runtime=host --previous-init-flags=ignore',
+        '',
+        "export SWE_SWE_PASSWORD='PW'",
+        'export SWE_PORT=1977',
+        'export SWE_AGENT_VIEW=http://browser-box:9333',
+        'export SWE_AGENT_VIEW_TUNNEL=1',
+        'while true; do',
+        '  npx -y swe-swe@latest up',
+        LOOP_MESSAGE,
+        '  sleep 10',
+        'done',
+    ]);
+    assert.strictEqual(await page.textContent('#other-machine-script'), other);
+    await page.close();
+});
+
+// The download comes after the sleep: the copy installed at the top starts
+// first, and a failed download falls through to the copy already there.
+test('keep running, no Docker, no Node: downloads again before each restart', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    await page.click('#have-agents');
+    await page.uncheck('#c-node');
+    await page.uncheck('#c-browsertools');
+    await page.check(KEEP);
+    const install = 'curl -fsSL https://raw.githubusercontent.com/choonkeat/swe-swe/main/install.sh | sh';
+    assert.deepStrictEqual(await maskedScript(page), [
+        install,
+        'export PATH="$HOME/.local/bin:$PATH"',
+        'sudo apt-get install -y chromium xvfb x11vnc novnc websockify',
+        '',
+        '# cd /path/to/project',
+        'swe-swe init --runtime=host --previous-init-flags=ignore',
+        '',
+        "export SWE_SWE_PASSWORD='PW'",
+        'export SWE_PORT=1977',
+        'while true; do',
+        '  swe-swe up',
+        LOOP_MESSAGE,
+        '  sleep 10',
+        '  ' + install,
+        'done',
+    ]);
+    await page.close();
+});
+
+test('keep running: the help says how to upgrade this kind of setup', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    await page.check(KEEP);
+    let help = await keepHelp(page);
+    assert.match(help, /npx -y swe-swe@latest down/);
+    assert.match(help, /only restarts the same version/);
+    assert.match(help, /systemd/);
+    assert.ok(!/tunnel/i.test(help));
+
+    await pick(page, 'tunnel');
+    assert.match(await keepHelp(page), /paste your tunnel lines again/i);
+
+    await page.click('#have-agents');
+    help = await keepHelp(page);
+    assert.match(help, /comes back by itself/);
+    assert.ok(!help.includes('swe-swe@latest down'), '`down` does nothing without Docker');
+    await page.close();
+});
+
+test('keep running survives a reload', async (t) => {
+    if (skipReason) return t.skip(skipReason);
+    const page = await openPage();
+    await page.check(KEEP);
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => !!document.getElementById('script-out').textContent);
+    assert.strictEqual(await page.isChecked(KEEP), true);
+    assert.ok((await snapshot(page)).script.includes('while true'));
+    await page.close();
+});
